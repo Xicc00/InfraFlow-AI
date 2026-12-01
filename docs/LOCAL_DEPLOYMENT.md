@@ -29,15 +29,15 @@ Opening the file directly (`file://`) or from `http://localhost` needs no extra 
 
 ## 2. Using the GitHub Pages address with a local model
 
-If you open the app at `https://violet233333.github.io/InfraFlow-AI/` but want the AI to run on your own computer, tell Ollama to accept that address, then restart Ollama:
+If you open the app at `https://xicc00.github.io/InfraFlow-AI/` but want the AI to run on your own computer, tell Ollama to accept that address, then restart Ollama:
 
 ```bash
 # macOS
-launchctl setenv OLLAMA_ORIGINS "https://violet233333.github.io"
+launchctl setenv OLLAMA_ORIGINS "https://xicc00.github.io"
 # Windows (PowerShell), then restart Ollama
-setx OLLAMA_ORIGINS "https://violet233333.github.io"
+setx OLLAMA_ORIGINS "https://xicc00.github.io"
 # Linux / manual start
-OLLAMA_ORIGINS="https://violet233333.github.io" ollama serve
+OLLAMA_ORIGINS="https://xicc00.github.io" ollama serve
 ```
 
 Allow only the addresses you need; avoid `*`.

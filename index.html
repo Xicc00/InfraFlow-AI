@@ -205,6 +205,11 @@ table.req tr.sel{background:var(--blue-bg)}
 .modal.on{display:flex}
 .modal .box{background:#fff;border-radius:14px;padding:22px;max-width:480px;width:100%}
 .modal .f{margin-bottom:10px}
+.prov{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.prov label{border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13.5px;cursor:pointer;display:flex;gap:8px;align-items:flex-start}
+.prov label:has(input:checked){border-color:var(--navy);background:var(--blue-bg)}
+.prov input{margin-top:3px}
+code{background:#EEF1F5;border-radius:4px;padding:0 4px;font-size:12.5px}
 
 @media (max-width:1000px){
   .snapgrid{grid-template-columns:1fr 1fr}.snapgrid>.card:last-child{grid-column:span 2}
@@ -397,10 +402,22 @@ table.req tr.sel{background:var(--blue-bg)}
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal"><div class="box">
   <h2>AI settings (standalone mode)</h2>
-  <p class="lead">Outside Claude, this page can call Google Gemini with your own API key from Google AI Studio. The key is stored only in this browser.</p>
-  <div class="f"><label for="gk">Gemini API key</label><input id="gk" class="s" style="width:100%" type="password" autocomplete="off"></div>
-  <div class="f"><label for="gm">Model</label><input id="gm" class="s" style="width:100%"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="gclear">Clear key</button><button class="btn" id="gcancel">Cancel</button><button class="btn primary" id="gsave">Save</button></div>
+  <p class="lead">Choose where the AI runs. Settings are stored only in this browser.</p>
+  <div class="prov">
+    <label><input type="radio" name="prov" value="local"><span><b>Local model</b> — Ollama or LM Studio on this computer or a company server. No data leaves your network.</span></label>
+    <label><input type="radio" name="prov" value="gemini"><span><b>Cloud — Google Gemini</b> with your own API key from Google AI Studio.</span></label>
+  </div>
+  <div id="g-local">
+    <div class="f"><label for="lu">Server URL (OpenAI-compatible)</label><input id="lu" class="s" style="width:100%" placeholder="http://localhost:11434/v1"></div>
+    <div class="f"><label for="lm">Model (needs vision for Receipt Snap)</label><input id="lm" class="s" style="width:100%" placeholder="qwen3-vl:8b"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" id="ltest">Test connection</button><span class="small" id="lres"></span></div>
+    <p class="small" style="margin:8px 0 0">Setup: install Ollama → run <code>ollama pull qwen3-vl:8b</code> (or <code>qwen3-vl:4b</code> for 8 GB machines). Opening this file directly or from localhost works with no extra setup. For a GitHub Pages address, allow it with <code>OLLAMA_ORIGINS</code>.</p>
+  </div>
+  <div id="g-gemini">
+    <div class="f"><label for="gk">Gemini API key</label><input id="gk" class="s" style="width:100%" type="password" autocomplete="off"></div>
+    <div class="f"><label for="gm">Model</label><input id="gm" class="s" style="width:100%"></div>
+  </div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="gclear">Clear settings</button><button class="btn" id="gcancel">Cancel</button><button class="btn primary" id="gsave">Save</button></div>
 </div></div>
 
 <script>
@@ -443,14 +460,14 @@ function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch
 function lsGet(k){ try { return localStorage.getItem(k) || ""; } catch { return ""; } }
 function lsSet(k, v){ try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }
 
-/* ---------- AI engine: Claude (inside Claude) or Gemini (standalone, own key) ---------- */
+/* ---------- AI engine: Claude (inside Claude), or in standalone mode a local model (Ollama / LM Studio) or Gemini ---------- */
 const STANDALONE = !window.claude;
 let claudeSample = null, claudeImages = false;
 const claudeReady = STANDALONE ? Promise.resolve(null) : claude.use("sample").then(async s => {
   claudeSample = s; if (s) { try { claudeImages = !!(await s.limits())?.images; } catch { claudeImages = false; } } return s; }).catch(() => null);
 const blobToB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(b); });
 async function geminiCall(prompt, { images = [], json = false } = {}){
-  const key = lsGet("infraflow-gemini-key"), model = lsGet("infraflow-gemini-model") || "gemini-2.5-flash";
+  const key = lsGet("infraflow-gemini-key"), model = lsGet("infraflow-gemini-model") || "gemini-3.5-flash";
   const parts = [{ text: prompt }];
   for (const b of images) parts.push({ inline_data: { mime_type: b.type || "image/jpeg", data: await blobToB64(b) } });
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -459,6 +476,28 @@ async function geminiCall(prompt, { images = [], json = false } = {}){
   if (!r.ok) throw { code: r.status === 429 ? "rate_limited" : "http_" + r.status, message: await r.text() };
   const d = await r.json();
   return (d.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+}
+const LOCAL_URL = () => (lsGet("infraflow-local-url") || "http://localhost:11434/v1").replace(/\/+$/, "");
+const LOCAL_MODEL = () => lsGet("infraflow-local-model") || "qwen3-vl:8b";
+const provider = () => lsGet("infraflow-ai-provider") || (lsGet("infraflow-gemini-key") ? "gemini" : "");
+async function localCall(prompt, { images = [], json = false } = {}){
+  const content = images.length ? [{ type: "text", text: prompt }].concat(await Promise.all(images.map(async b => ({ type: "image_url", image_url: { url: `data:${b.type || "image/jpeg"};base64,${await blobToB64(b)}` } })))) : prompt;
+  const body = { model: LOCAL_MODEL(), messages: [{ role: "user", content }], stream: false, temperature: 0.2 };
+  if (json) body.response_format = { type: "json_object" };
+  let r;
+  try { r = await fetch(LOCAL_URL() + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  catch (e) { throw { code: "local_unreachable", message: String(e) }; }
+  if (!r.ok) throw { code: "http_" + r.status, message: await r.text() };
+  const d = await r.json();
+  return String(d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+async function localPing(){
+  try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
+    const r = await fetch(LOCAL_URL() + "/models", { signal: ctl.signal }); clearTimeout(tm);
+    if (!r.ok) return { ok: false, msg: "HTTP " + r.status };
+    const d = await r.json(); const ids = (d.data || []).map(m => m.id);
+    return { ok: true, ids, hasModel: !ids.length || ids.includes(LOCAL_MODEL()) };
+  } catch (e) { return { ok: false, msg: "not reachable" }; }
 }
 async function engine(){
   await claudeReady;
@@ -469,7 +508,12 @@ async function engine(){
       if (typeof claudeSample.json === "function" && !o.images) return claudeSample.json(p, opts);
       const r = await claudeSample(p, opts); return parseJSON(r.text); }
   };
-  if (STANDALONE && lsGet("infraflow-gemini-key")) return {
+  if (STANDALONE && provider() === "local") return {
+    name: "Local · " + LOCAL_MODEL(), vision: true, local: true,
+    text: async (p, o = {}) => { const t = await localCall(p); o.onText && o.onText({ text: t }); return t; },
+    json: async (p, o = {}) => parseJSON(await localCall(p, { images: o.images || [], json: true }))
+  };
+  if (STANDALONE && provider() === "gemini" && lsGet("infraflow-gemini-key")) return {
     name: "Gemini", vision: true,
     text: async (p, o = {}) => { const t = await geminiCall(p); o.onText && o.onText({ text: t }); return t; },
     json: async (p, o = {}) => parseJSON(await geminiCall(p, { images: o.images || [], json: true }))
@@ -480,16 +524,21 @@ function parseJSON(t){ const m = String(t || "").match(/\{[\s\S]*\}/); if (!m) t
 function aiErr(e){
   if (e && e.code === "not_granted") return "AI access was not granted for this page.";
   if (e && e.code === "rate_limited") return "The assistant is busy right now. Please wait a moment and try again.";
+  if (e && e.code === "local_unreachable") return "The local model server is not reachable. Start Ollama (or LM Studio) and check ⚙ AI settings.";
+  if (e && e.code === "http_404") return "The local model was not found. Pull it first, e.g. ollama pull " + LOCAL_MODEL() + ".";
   return "The assistant is not available right now. Please try again.";
 }
 async function paintEngine(){
   const e = await engine();
   $("#enginedot").className = "dot " + (e ? "on" : "off");
   $("#enginetxt").textContent = e ? `AI: ${e.name}` : "AI: offline (rules only)";
+  if (e && e.local) { const p = await localPing();
+    if (!p.ok) { $("#enginedot").className = "dot off"; $("#enginetxt").textContent = "AI: local model not reachable";
+      const n = $("#ainotice"); n.style.display = "block"; n.innerHTML = `The local model server at <code>${esc(LOCAL_URL())}</code> is not reachable. Start Ollama (or LM Studio), then reload. Rule checks, sample receipts (pre-read), the dashboards and insights still work.`; return; } }
   $("#settingsbtn").style.display = STANDALONE ? "" : "none";
   const n = $("#ainotice");
   if (!e) { n.style.display = "block"; n.innerHTML = STANDALONE
-      ? 'AI is offline. Click <b>⚙ AI settings</b> to add a Gemini API key from Google AI Studio. Rule checks, sample receipts (pre-read), the dashboards and insights still work.'
+      ? 'AI is offline. Click <b>⚙ AI settings</b> to use a <b>local model</b> (Ollama / LM Studio — data stays on your computer) or a Gemini API key. Rule checks, sample receipts (pre-read), the dashboards and insights still work.'
       : "AI features are not available in this view. Rule checks, sample receipts (pre-read), the dashboards and insights still work."; }
   else n.style.display = "none";
 }
@@ -1059,10 +1108,20 @@ ${JSON.stringify(data)}`;
 };
 
 /* ---------- settings (standalone) ---------- */
-$("#settingsbtn").onclick = () => { $("#gk").value = lsGet("infraflow-gemini-key"); $("#gm").value = lsGet("infraflow-gemini-model") || "gemini-2.5-flash"; $("#modal").classList.add("on"); $("#gk").focus(); };
+function showProv(){ const p = ($$('input[name="prov"]').find(x => x.checked) || {}).value || "local"; $("#g-local").style.display = p === "local" ? "" : "none"; $("#g-gemini").style.display = p === "gemini" ? "" : "none"; }
+$$('input[name="prov"]').forEach(x => x.onchange = showProv);
+$("#settingsbtn").onclick = () => { const p = provider() || "local"; $$('input[name="prov"]').forEach(x => x.checked = x.value === p);
+  $("#gk").value = lsGet("infraflow-gemini-key"); $("#gm").value = lsGet("infraflow-gemini-model") || "gemini-3.5-flash";
+  $("#lu").value = lsGet("infraflow-local-url") || "http://localhost:11434/v1"; $("#lm").value = lsGet("infraflow-local-model") || "qwen3-vl:8b"; $("#lres").textContent = "";
+  showProv(); $("#modal").classList.add("on"); };
 $("#gcancel").onclick = () => $("#modal").classList.remove("on");
-$("#gsave").onclick = () => { lsSet("infraflow-gemini-key", $("#gk").value.trim()); lsSet("infraflow-gemini-model", $("#gm").value.trim()); $("#modal").classList.remove("on"); paintEngine(); toast("AI settings saved in this browser"); };
-$("#gclear").onclick = () => { lsSet("infraflow-gemini-key", ""); $("#gk").value = ""; paintEngine(); toast("Key removed"); };
+$("#ltest").onclick = async () => { lsSet("infraflow-local-url", $("#lu").value.trim()); lsSet("infraflow-local-model", $("#lm").value.trim()); $("#lres").textContent = "Testing…";
+  const p = await localPing(); $("#lres").innerHTML = p.ok ? (p.hasModel ? `✔ Connected — model <b>${esc(LOCAL_MODEL())}</b> found` : `⚠ Connected, but <b>${esc(LOCAL_MODEL())}</b> is not installed. Available: ${esc(p.ids.slice(0, 6).join(", "))}`) : `✖ ${esc(p.msg)} — is Ollama running?`; };
+$("#gsave").onclick = () => { const p = ($$('input[name="prov"]').find(x => x.checked) || {}).value || "local";
+  lsSet("infraflow-ai-provider", p); lsSet("infraflow-gemini-key", $("#gk").value.trim()); lsSet("infraflow-gemini-model", $("#gm").value.trim());
+  lsSet("infraflow-local-url", $("#lu").value.trim()); lsSet("infraflow-local-model", $("#lm").value.trim());
+  $("#modal").classList.remove("on"); paintEngine(); toast("AI settings saved in this browser"); };
+$("#gclear").onclick = () => { ["infraflow-ai-provider","infraflow-gemini-key","infraflow-gemini-model","infraflow-local-url","infraflow-local-model"].forEach(k => lsSet(k, "")); $("#modal").classList.remove("on"); paintEngine(); toast("AI settings cleared"); };
 $("#modal").onclick = e => { if (e.target.id === "modal") $("#modal").classList.remove("on"); };
 
 renderReport();

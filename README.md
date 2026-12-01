@@ -50,12 +50,19 @@ The design follows the three layers in *Agentic Reasoning for Large Language Mod
 ### Option A — inside Claude (no setup)
 The page detects Claude automatically and uses it for answers and receipt OCR.
 
-### Option B — standalone (GitHub Pages or a local browser)
-1. Open `index.html` in a browser, or publish this repository with **GitHub Pages** (Settings → Pages → deploy from the `main` branch, root folder).
-2. Click **⚙ AI settings**, paste a **Gemini API key** from Google AI Studio, and keep the default model or type another Gemini model name.
+### Option B — fully local, no cloud (recommended for privacy)
+1. Install [Ollama](https://ollama.com) and pull a vision model: `ollama pull qwen3-vl:8b` (or `qwen3-vl:4b` on smaller machines).
+2. Open `index.html` directly from disk.
+3. Click **⚙ AI settings** → **Local model** → **Test connection** → **Save**.
+
+Questions, receipt photos and answers stay on your computer. The same setup works on a company server (on-premise). Full guide: [`docs/LOCAL_DEPLOYMENT.md`](docs/LOCAL_DEPLOYMENT.md).
+
+### Option B2 — standalone with Google Gemini (cloud)
+1. Open `index.html`, or publish this repository with **GitHub Pages** (Settings → Pages → deploy from the `main` branch, root folder).
+2. Click **⚙ AI settings** → **Cloud — Google Gemini**, paste a Gemini API key from Google AI Studio, and keep the default model or type another Gemini model name.
 3. The key is stored only in your browser (`localStorage`). Never commit a key to the repository.
 
-Without a key, the page still works in "rules only" mode: sample receipts use pre-read values, and the rule checks, dashboards and insights work.
+Without any AI configured, the page still works in "rules only" mode: sample receipts use pre-read values, and the rule checks, dashboards and insights work.
 
 ### Option C — rebuild it in Google AI Studio
 Paste [`docs/InfraFlow_AI_Build_Spec_v3.md`](docs/InfraFlow_AI_Build_Spec_v3.md) into **Google AI Studio → Build**. The spec contains the layout, prompts, JSON schemas, rule table, simulated data, acceptance tests and the full knowledge base.
@@ -93,6 +100,7 @@ See [`docs/InfraFlow_AI_Business_Model_Canvas.pdf`](docs/InfraFlow_AI_Business_M
 
 ```
 index.html                         the MVP (single self-contained page)
+docs/LOCAL_DEPLOYMENT.md                  run the AI fully on-premise (Ollama / LM Studio)
 knowledge-base/travel_expense_policy.md   the policy the AI answers from (fictional)
 docs/InfraFlow_AI_Build_Spec_v3.md        build specification for Google AI Studio
 docs/InfraFlow_AI_Business_Model_Canvas.* one-page Business Model Canvas

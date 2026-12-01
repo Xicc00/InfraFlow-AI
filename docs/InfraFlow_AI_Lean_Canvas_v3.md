@@ -1,0 +1,18 @@
+# InfraFlow AI — Lean Canvas (v3)
+
+The AI admin desk for every department. Pilot document: the business travel & expense policy. Updated after the consultation feedback (December 2026). Formerly "AdminFlow AI".
+
+| Step | Content |
+| --- | --- |
+| **1. Problem** | Evidence: ≈19% of working hours go to tracking down information (McKinsey Global Institute 2012, based on IDC estimates); 19% of expense reports contain errors or missing information, ≈18 min and ≈$52 to fix each (GBTA Foundation 2015). Departments use different words for the same thing ("cost center code" = "project code" = "budget code") → rejected forms and delays. Long rulebooks → the same questions again and again, answered by hand by Admin staff. Receipts are rejected for small, avoidable reasons. Big process changes trigger middle-management resistance. |
+| Existing alternatives | Rulebook search and follow-up calls (slow); intranet FAQ / wiki (static, no checks); general AI chatbots (don't know company rules); expense management systems (big rollout → resistance). |
+| **2. Customer Segments** | Mid-sized companies in Korea (about 300–2,000 employees) with a central Admin/Finance team. Buyer: department head or Admin/Finance leader. Users: employees. Beneficiaries: Admin staff, executives. |
+| Early adopters | Departments with the heaviest question load (pilot: Sales, Marketing) and companies with foreign employees. |
+| Market size | ≈3,900 companies with 300+ regular employees (MOEL 2023); 3.09 million employees (KOSIS 2023) ≈ ₩220 billion per year at ≈ ₩6,000 per employee per month. Year-3 goal: 40 companies ≈ ₩1.2 billion per year. |
+| **3. Unique Value Proposition** | "Ask, snap and check — grounded in your own company rules." High-level concept: a policy-aware AI admin desk, sold department by department. |
+| **4. Solution** | **Ask** (MVP core): RAG answers with the policy section cited, glossary for department words, "not found" instead of guessing. **Receipt Snap** (MVP): photo → AI OCR → only the 2–4 rules that matter (replaces the 12-field pre-check). **Track** (Phase 2): approval status from the company's system. **Executive KPIs + Department Insights**. |
+| **5. Channels** | Free 3-week pilot in one department → KPI report → go / no-go. Land and expand: Department Plan → more departments → Company Package. Partners: groupware marketplaces, consulting/accounting firms. Teams / Slack / KakaoWork bot in Phase 2. |
+| **6. Revenue Streams** | Pilot free (3 weeks, 1 department). Department Plan ₩300,000 per department per month, billed annually (≈ ₩6,000 per employee). Company Package ₩30M per year (up to 10 departments). Company pays. All prices are hypotheses to test. |
+| **7. Cost Structure** | LLM and OCR API usage, hosting; onboarding and customer success; product development and security; sales and partner commissions. AI cost ≈ ₩10 per answer and ≈ ₩5 per receipt → ≈ ₩3,000 per department per month (≈1% of the price; Gemini Flash standard pricing from January 2027). |
+| **8. Key Metrics** | Repeat questions to Admin −40% by pilot week 3 (stretch −60%); CSAT ≥ 80%; answer accuracy (spot-check) ≥ 90%; ≥ 6 of 8 pilot users active weekly; hours freed → FTE capacity; receipts passing first time; questions per user and policy gaps per department. Hypothesis to measure: on busy days repeat inquiries take up to 80% of Admin time. |
+| **9. Unfair Advantage** | Department-level learning loop (questions, ratings and failed receipts improve each customer's knowledge base); low-resistance pilot playbook; domain insight from admin management; trustworthy by design (citations, rule checks, spot-checks). |

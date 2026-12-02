@@ -38,7 +38,7 @@ export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 2
           return (
             <g key={d.label} onMouseMove={(e) => t.show(e, d.tip || `${d.label}: ${fmt(d.value)}`)} onMouseLeave={t.hide}>
               <rect x={x - gap / 2} y={T} width={bw + gap} height={H - B - T} fill="transparent" />
-              <path d={bar(x, H - B, bw, Math.max(0, h))} fill={d.color || C.s1} />
+              <path className="grow" style={{ animationDelay: `${i * 90}ms` }} d={bar(x, H - B, bw, Math.max(0, h))} fill={d.color || C.s1} />
               <text x={x + bw / 2} y={y(d.value) - 6} textAnchor="middle" className="val">{fmt(d.value)}</text>
               <text x={x + bw / 2} y={H - B + 17} textAnchor="middle" className="ax">{d.label}</text>
             </g>
@@ -85,7 +85,7 @@ export function StackedBars({ groups, series, percent, target, label, height = 2
             const y1 = y(acc), y2 = y(acc + v), last = j === arr.length - 1;
             acc += v;
             const h = Math.max(0, y1 - y2 - (last ? 0 : 2));
-            return <path key={s.key} d={last ? bar(x, y1, bw, y1 - y2) : `M${x},${y1} v${-h} h${bw} v${h} z`} fill={s.color} />;
+            return <path key={s.key} className="grow" style={{ animationDelay: `${i * 90 + j * 60}ms` }} d={last ? bar(x, y1, bw, y1 - y2) : `M${x},${y1} v${-h} h${bw} v${h} z`} fill={s.color} />;
           });
           const tip = `${g.label}: ` + series.map((s) => `${g[s.key] || 0} ${s.label.toLowerCase()}`).join(" · ");
           return (

@@ -5,7 +5,7 @@ import {
   LuSettings, LuLogOut, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
 } from "react-icons/lu";
 import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useRoute } from "./lib.jsx";
-import { Btn, ErrorBox, Spinner } from "./ui.jsx";
+import { Btn, ErrorBox, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
 import Ask from "./pages/Ask.jsx";
 import Receipts from "./pages/Receipts.jsx";
@@ -56,12 +56,21 @@ function Login({ config, onLogin }) {
         <Logo light />
         <h1>One place to ask, check and approve.</h1>
         <p>InfraFlow AI answers policy questions with sources, reads receipts, checks them against the rules and routes approvals — so the Admin team stops answering the same question twenty times a week.</p>
-        <ul>
-          <li><LuMessagesSquare /> Answers from your own policies, with the section it used</li>
-          <li><LuReceipt /> Receipt OCR + rule checks before Finance sees them</li>
-          <li><LuCheckCheck /> Approvers get an AI recommendation, not a pile of PDFs</li>
-          <li><LuChartColumn /> Executives see where questions concentrate</li>
-        </ul>
+        <div className="scene" aria-hidden="true">
+          <div className="sc-receipt">
+            <b>HOTEL SAKURA</b><i /><i /><i className="w" /><i />
+            <div className="sc-total"><span>TOTAL</span><span>¥79,400</span></div>
+            <div className="sc-scan" />
+          </div>
+          <div className="sc-flow">
+            <div className="sc-field f1"><small>Merchant</small>Hotel Sakura Shinjuku, Tokyo</div>
+            <div className="sc-field f2"><small>Total</small>₩754,300 for 2 nights</div>
+            <div className="sc-check c1"><span className="ok">✓</span>Itemized receipt attached<em>§9.1</em></div>
+            <div className="sc-check c2"><span className="warn">!</span>27,150 KRW over the Tokyo cap<em>§5</em></div>
+            <div className="sc-ai c3"><span>AI</span>Review: hotel above cap, the rest is within policy</div>
+          </div>
+          <div className="sc-seal"><Seal kind="approve" name="Choi" date="12.02" /></div>
+        </div>
         <p className="foot">{config.company} · fictional demo data · v{config.version}</p>
       </div>
       <div className="login-form">

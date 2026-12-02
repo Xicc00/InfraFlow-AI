@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LuPlus, LuArrowLeft, LuSend, LuTrash2, LuPencil, LuCamera, LuInbox, LuThumbsUp, LuThumbsDown, LuCheck, LuUndo2, LuBan, LuWallet, LuSparkles, LuReceipt, LuFileText } from "react-icons/lu";
 import { api, ago, fdate, go, krw, num, toast, useApi, useApp } from "../lib.jsx";
-import { Btn, Card, Checks, Empty, ErrorBox, Field, Modal, PageHead, Pill, RecBadge, Spinner, Status, Verdict } from "../ui.jsx";
+import { Btn, Card, Checks, Empty, ErrorBox, Field, Modal, PageHead, Pill, RecBadge, Seal, Spinner, Status, Verdict } from "../ui.jsx";
 import { CAT_ICON, ExpenseFields, fixInput } from "./Receipts.jsx";
 
 function ReportForm({ initial, onSave, onClose, title }) {
@@ -155,6 +155,7 @@ export function ReportBody({ r, reload, embedded }) {
     <>
       <div className={embedded ? "" : "detail-grid"}>
         <div className="col">
+          <ApprovalBoxes r={r} />
           <Card title="Trip" action={r.can_edit && <Btn size="sm" icon={LuPencil} onClick={() => setEdit(true)}>Edit</Btn>}>
             <dl className="kv">
               <dt>Purpose</dt><dd>{r.purpose || "—"}</dd>
@@ -202,23 +203,6 @@ export function ReportBody({ r, reload, embedded }) {
           {r.ai && !r.my_approval_id && (
             <Card title={<><LuSparkles /> What the approver sees</>}><RecBadge rec={r.ai.rec} /><p className="small">{r.ai.summary}</p></Card>
           )}
-          <Card title="Approval route" sub="§3: by total claim">
-            <ol className="route">
-              <li className="done"><b>Submitted</b><small>{r.submitted_at ? `${fdate(r.submitted_at)} ${r.submitted_at.slice(11, 16)}` : "not yet"}</small></li>
-              {(pre.chain || []).map((label, i) => {
-                const a = (r.approvals || []).filter((x) => x.step === i + 1).slice(-1)[0];
-                const cls = a ? (a.decision === "approve" ? "done" : a.decision ? "bad" : "now") : "";
-                return (
-                  <li key={label} className={cls}>
-                    <b>{label}</b>
-                    <small>{a ? `${a.approver}${a.decision ? ` · ${a.decision === "approve" ? "approved" : a.decision === "return" ? "returned" : "rejected"} ${ago(a.decided_at)}` : ` · waiting since ${ago(a.created_at)}`}` : "—"}</small>
-                    {a && a.comment && <q>{a.comment}</q>}
-                  </li>
-                );
-              })}
-              <li className={r.payment_date ? (r.stage === "Paid" ? "done" : "now") : ""}><b>Paid with payroll</b><small>{r.payment_date ? fdate(r.payment_date, true) : "25th of the month (§12.1)"}</small></li>
-            </ol>
-          </Card>
         </div>
       </div>
       {edit && <ReportForm title="Edit trip" initial={{ ...r, overseas: !!r.overseas }} onClose={() => setEdit(false)}
@@ -227,6 +211,44 @@ export function ReportBody({ r, reload, embedded }) {
       {adding && <AddFromInbox reportId={r.id} onClose={() => setAdding(false)} onDone={reload} />}
       {submitting && <SubmitModal r={r} onClose={() => setSubmitting(false)} onDone={() => { setSubmitting(false); reload(); }} />}
     </>
+  );
+}
+
+const stampDate = (ts) => (ts ? `${ts.slice(5, 7)}.${ts.slice(8, 10)}` : "");
+const isFresh = (ts) => !!ts && Date.now() - new Date(ts.replace(" ", "T") + "+09:00").getTime() < 20000;
+
+/* 결재란 — the approval boxes of a Korean paper form: one box per approver, stamped when they decide (§3). */
+export function ApprovalBoxes({ r }) {
+  const pre = r.precheck || {};
+  const chain = pre.chain && pre.chain.length ? pre.chain : ["Direct Manager"];
+  const steps = chain.map((label, i) => ({ label, a: (r.approvals || []).filter((x) => x.step === i + 1).slice(-1)[0] }));
+  const sub = r.submitted_at && r.status !== "draft";
+  const lastName = (n) => (n || "").split(" ")[0];
+  return (
+    <section className="card gyeol-card">
+      <div className="gyeol">
+        <div className="gyeol-side"><b>결재</b><span>Approval</span></div>
+        <div className="gbox">
+          <div className="gbox-h">Employee</div>
+          <div className="gbox-b">{sub ? <Seal kind="submit" name={lastName(r.employee)} date={stampDate(r.submitted_at)} /> : <span className="gbox-empty">draft</span>}</div>
+          <div className="gbox-f">{r.employee}</div>
+        </div>
+        {steps.map(({ label, a }) => (
+          <div key={label} className={`gbox ${a && !a.decision ? "now" : ""}`}>
+            <div className="gbox-h">{label}</div>
+            <div className="gbox-b">
+              {a && a.decision ? <Seal kind={a.decision} name={lastName(a.approver)} date={stampDate(a.decided_at)} fresh={isFresh(a.decided_at)} />
+                : a ? <span className="gbox-wait">waiting<br />{ago(a.created_at)}</span> : <span className="gbox-empty">—</span>}
+            </div>
+            <div className="gbox-f">{a ? a.approver : "not yet"}</div>
+          </div>
+        ))}
+      </div>
+      {(r.approvals || []).filter((a) => a.comment).map((a) => <p key={a.id} className="gyeol-note"><b>{a.approver}:</b> {a.comment}</p>)}
+      <p className="gyeol-pay">{r.payment_date
+        ? <>{r.stage === "Paid" ? "Paid" : "Will be paid"} with payroll on <b>{fdate(r.payment_date, true)}</b> (§12.1)</>
+        : <>Route by total claim (§3). Approved reports are paid with payroll on the 25th (§12.1).</>}</p>
+    </section>
   );
 }
 

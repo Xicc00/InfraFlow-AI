@@ -23,7 +23,8 @@ export default function Approvals() {
   const [sel, setSel] = useState(null);
   const [bulk, setBulk] = useState(false);
   const list = data || [];
-  useEffect(() => { if (list.length && !list.some((x) => x.id === sel)) setSel(list[0].id); if (!list.length) setSel(null); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // keep the report you just decided on screen, so you see your seal land; pick the next one yourself
+  useEffect(() => { if (list.length && sel === null) setSel(list[0].id); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const clean = list.filter((x) => tab === "pending" && x.ai_rec === "approve" && !x.warnings && !x.errors);
   const changed = () => { reload(); refresh(); };
   const narrow = typeof window !== "undefined" && window.innerWidth < 980;
@@ -33,7 +34,7 @@ export default function Approvals() {
       <PageHead title="Approvals" sub="Every report arrives pre-checked against the policy, with an AI recommendation and the reasons"
         actions={clean.length > 0 && <Btn kind="primary" icon={LuCheckCheck} onClick={() => setBulk(true)}>Approve {clean.length} clean report{clean.length > 1 ? "s" : ""}</Btn>} />
       <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["done", "Decided"]]} value={tab} onChange={(t) => { setTab(t); setSel(null); }} />
-      {loading && !data ? <Spinner /> : !list.length ? (
+      {loading && !data ? <Spinner /> : !list.length && !sel ? (
         <Card><Empty icon={LuInbox} title={tab === "pending" ? "Nothing waiting — inbox zero" : "No decisions yet"}>{tab === "pending" ? "New reports appear here with an AI pre-check." : ""}</Empty></Card>
       ) : (
         <div className="appr">

@@ -67,12 +67,12 @@ export default function Insights() {
       </div>
 
       <div className="kpis">
-        <Stat icon={LuTrendingDown} label="Repeat questions to Admin" value={`−${k.tally_reduction}%`} sub={`${t.base} → ${t.w3} per week · target −40%`} status={ok(k.tally_reduction >= 40)} />
-        <Stat icon={LuSmile} label="Satisfaction (CSAT)" value={`${k.csat}%`} sub={`${k.csat_sat} of ${k.csat_n} ratings · target ≥ 80%`} status={ok(k.csat >= 80)} />
-        <Stat icon={LuShieldCheck} label="Answer accuracy" value={`${k.accuracy}%`} sub={`${k.accuracy_correct} of ${k.accuracy_n} spot-checked · target ≥ 90%`} status={ok(k.accuracy >= 90)} />
-        <Stat icon={LuClock} label="Admin time freed (week 3)" value={`${k.w3_hours} h/wk`} sub={`${k.w3_resolved} questions × ${d.min_per_question} min`} />
-        <Stat icon={LuReceipt} label="Receipts pre-checked" value={k.receipts} sub={`${k.issues_caught} issues caught before Finance · ${k.receipts_pass}% clean first time`} />
-        <Stat icon={LuUsers} label="Weekly active users" value={`${k.wau_w3} of ${d.pilot_users}`} sub={`weeks 1–3: ${w.slice(0, 3).map((x) => x.wau).join(" · ")} · target ≥ 6`} status={ok(w.slice(0, 3).every((x) => x.wau >= 6))} />
+        <Stat animate icon={LuTrendingDown} label="Repeat questions to Admin" value={`−${k.tally_reduction}%`} sub={`${t.base} → ${t.w3} per week · target −40%`} status={ok(k.tally_reduction >= 40)} />
+        <Stat animate icon={LuSmile} label="Satisfaction (CSAT)" value={`${k.csat}%`} sub={`${k.csat_sat} of ${k.csat_n} ratings · target ≥ 80%`} status={ok(k.csat >= 80)} />
+        <Stat animate icon={LuShieldCheck} label="Answer accuracy" value={`${k.accuracy}%`} sub={`${k.accuracy_correct} of ${k.accuracy_n} spot-checked · target ≥ 90%`} status={ok(k.accuracy >= 90)} />
+        <Stat animate icon={LuClock} label="Admin time freed (week 3)" value={`${k.w3_hours} h/wk`} sub={`${k.w3_resolved} questions × ${d.min_per_question} min`} />
+        <Stat animate icon={LuReceipt} label="Receipts pre-checked" value={k.receipts} sub={`${k.issues_caught} issues caught before Finance · ${k.receipts_pass}% clean first time`} />
+        <Stat animate icon={LuUsers} label="Weekly active users" value={`${k.wau_w3} of ${d.pilot_users}`} sub={`weeks 1–3: ${w.slice(0, 3).map((x) => x.wau).join(" · ")} · target ≥ 6`} status={ok(w.slice(0, 3).every((x) => x.wau >= 6))} />
       </div>
 
       <div className="grid2">

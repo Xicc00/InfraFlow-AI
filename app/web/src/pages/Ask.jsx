@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles } from "react-icons/lu";
 import { api, toast, useApi, useApp } from "../lib.jsx";
-import { Answer, Btn, CsatButtons, Field, Highlight, Modal, PageHead, Pill, Typing } from "../ui.jsx";
+import { Answer, Btn, CsatButtons, Field, Highlight, Modal, PageHead, Pill, Typing, useTypewriter } from "../ui.jsx";
+
+function Typed({ text, fresh, onCite, onGrow, children }) {
+  const [shown, done] = useTypewriter(text, fresh);
+  useEffect(() => { if (fresh && onGrow) onGrow(); }, [shown.length, done]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <>{<Answer text={shown} onCite={onCite} />}{!done && <span className="caret" aria-hidden="true" />}{done && <div className="arrive">{children}</div>}</>;
+}
 
 function SourcePanel({ msg, active, setActive }) {
   if (!msg) return <div className="src-empty"><LuBookOpen /><b>Sources appear here</b><span className="muted small">Every answer shows the policy sections it used, with the matching words highlighted.</span></div>;
@@ -51,7 +57,7 @@ export default function Ask() {
     setMsgs((m) => [...m, { role: "user", text: question }]);
     try {
       const r = await api("/api/ask", { method: "POST", body: { question } });
-      const msg = { role: "bot", ...r };
+      const msg = { role: "bot", ...r, fresh: true };
       setMsgs((m) => [...m, msg]); setSel(msg); setActive(null);
       if (r.warning) toast(r.warning, "warn");
     } catch (e) {
@@ -85,8 +91,8 @@ export default function Ask() {
               <div key={i} className={`msg bot ${sel === m ? "sel" : ""} ${m.old ? "old" : ""}`} onClick={() => !m.error && setSel(m)}>
                 <span className="bot-av"><LuBot /></span>
                 <div>
-                  {m.error ? <p className="bad-c"><LuTriangleAlert /> {m.error}</p> : <Answer text={m.answer} onCite={(ref) => { setSel(m); setActive(ref); }} />}
-                  {!m.error && (
+                  {m.error ? <p className="bad-c"><LuTriangleAlert /> {m.error}</p> : (
+                  <Typed text={m.answer} fresh={m.fresh} onGrow={() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }} onCite={(ref) => { setSel(m); setActive(ref); }}>
                     <div className="msg-meta">
                       {!m.old && <span className="muted small">{m.mode === "ai" ? <><LuSparkles /> {m.provider} · {(m.latency_ms / 1000).toFixed(1)}s</> : m.provider}</span>}
                       {m.found && !m.old && (m.sources || []).length > 0 && <button className="link small only-m" onClick={() => setSel(m)}>{m.sources.length} sources</button>}
@@ -97,8 +103,9 @@ export default function Ask() {
                         </Btn>
                       )}
                     </div>
+                    {sel === m && m.found && (m.sources || []).length > 0 && <div className="only-m inline-src"><SourcePanel msg={m} active={active} setActive={setActive} /></div>}
+                  </Typed>
                   )}
-                  {sel === m && m.found && (m.sources || []).length > 0 && <div className="only-m inline-src"><SourcePanel msg={m} active={active} setActive={setActive} /></div>}
                 </div>
               </div>
             ))}

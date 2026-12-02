@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuX, LuLoaderCircle } from "react-icons/lu";
 import { CSAT, REC } from "./lib.jsx";
 
@@ -165,12 +165,68 @@ export function Highlight({ text, terms = [] }) {
   return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : <Fragment key={i}>{p}</Fragment>))}</>;
 }
 
-export function Stat({ label, value, sub, status, icon: I }) {
+export function Stat({ label, value, sub, status, icon: I, animate }) {
   return (
     <div className="stat">
       <div className="stat-l">{I && <I />}{label}</div>
-      <div className="stat-v">{value}</div>
+      <div className="stat-v">{animate && typeof value === "string" ? <CountUp text={value} /> : value}</div>
       {(sub || status) && <div className="stat-s">{sub && <span>{sub}</span>}{status}</div>}
     </div>
+  );
+}
+
+const reduced = () => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* Animates the first number inside a string once ("−55%", "3.1 h/wk", "7 of 8"). */
+export function CountUp({ text, ms = 900 }) {
+  const m = String(text).match(/-?\d+(?:\.\d+)?/);
+  const target = m ? parseFloat(m[0]) : null;
+  const decimals = m && m[0].includes(".") ? m[0].split(".")[1].length : 0;
+  const [v, setV] = useState(target === null || reduced() ? target : 0);
+  useEffect(() => {
+    if (target === null || reduced()) { setV(target); return undefined; }
+    let raf; const t0 = performance.now();
+    const step = (t) => { const p = Math.min(1, (t - t0) / ms); setV(target * (1 - Math.pow(1 - p, 3))); if (p < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  if (target === null) return <>{text}</>;
+  return <>{text.slice(0, m.index)}{Number(v).toFixed(decimals)}{text.slice(m.index + m[0].length)}</>;
+}
+
+/* Reveals a new AI answer progressively (about one second), so the answer visibly "arrives". */
+export function useTypewriter(text, on) {
+  const [n, setN] = useState(on && !reduced() ? 0 : (text || "").length);
+  const done = n >= (text || "").length;
+  useEffect(() => {
+    if (!on || reduced() || !text) { setN((text || "").length); return undefined; }
+    let raf; const t0 = performance.now(); const total = Math.min(1400, 300 + text.length * 4);
+    const step = (t) => { const p = Math.min(1, (t - t0) / total); setN(Math.round(text.length * p)); if (p < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [text, on]);
+  return [(text || "").slice(0, n), done];
+}
+
+/* The approval seal (인주 stamp). `fresh` plays the stamping motion — used right after a decision. */
+export function Seal({ kind = "approve", name = "", date = "", fresh }) {
+  const id = useRef(`ink${Math.random().toString(36).slice(2, 8)}`).current;
+  const word = { approve: "승인", return: "반려", reject: "부결", submit: "제출" }[kind];
+  const ring = { approve: "APPROVED", return: "RETURNED", reject: "REJECTED", submit: "SUBMITTED" }[kind];
+  return (
+    <svg className={`seal ${kind} ${fresh && !reduced() ? "fresh" : ""}`} viewBox="0 0 100 100" role="img" aria-label={`${ring} by ${name} ${date}`}>
+      <defs>
+        <filter id={id}><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="2.2" /></filter>
+        <path id={`${id}p`} d="M 50,50 m -34,0 a 34,34 0 1,1 68,0" />
+      </defs>
+      <g filter={`url(#${id})`}>
+        <circle cx="50" cy="50" r="45" fill="none" strokeWidth="4" />
+        <circle cx="50" cy="50" r="38" fill="none" strokeWidth="1.2" />
+        <text fontSize="9" fontWeight="700" letterSpacing="2.4"><textPath href={`#${id}p`} startOffset="50%" textAnchor="middle">{ring}</textPath></text>
+        <text x="50" y="60" fontSize="22" fontWeight="800" textAnchor="middle">{word}</text>
+        <text x="50" y="76" fontSize="8.5" fontWeight="700" textAnchor="middle">{name}</text>
+        <text x="50" y="86" fontSize="7.5" textAnchor="middle">{date}</text>
+      </g>
+    </svg>
   );
 }

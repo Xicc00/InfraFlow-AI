@@ -36,6 +36,8 @@ nano /opt/infraflow/app/.env      # set GEMINI_API_KEY=...   (Ctrl+O, Enter, Ctr
 cd /opt/infraflow/app && docker compose up -d
 ```
 
+   The default model is `gemini-4-hydrogen` with a low thinking level (fast answers). To change it later, edit
+   `GEMINI_MODEL` / `GEMINI_THINKING` in `.env` and run the same `docker compose up -d --force-recreate`.
 3. Sign in as **Admin desk** → **Settings** → **AI engine** → **Test**. "Answered in … ms" means it works.
    If you see *region* errors, the server is in an unsupported region — create it in Singapore/Tokyo/Seoul.
 

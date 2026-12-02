@@ -86,5 +86,30 @@ def main():
         mock.shutdown()
 
 
+def gemini_request_check():
+    """The Gemini request uses the configured model, a low thinking level and a generous output budget."""
+    os.environ.update(DATA_DIR=tempfile.mkdtemp(), GEMINI_API_KEY="test-key", GEMINI_MODEL="gemini-4-hydrogen", GEMINI_THINKING="low")
+    sys.path.insert(0, str(st.APP))
+    from infraflow import ai
+    sent = {}
+
+    def fake_post(url, body, headers):
+        sent.update(url=url, body=body)
+        return {"candidates": [{"content": {"parts": [{"text": "…", "thought": True}, {"text": "pong"}]}, "finishReason": "STOP"}]}
+    ai._post = fake_post
+    text, _, _ = ai.complete("ping", max_tokens=20, provider="gemini", user_id="t")
+    gen = sent["body"]["generationConfig"]
+    assert text == "pong" and "gemini-4-hydrogen:generateContent" in sent["url"], sent["url"]
+    assert gen["thinkingConfig"] == {"thinkingLevel": "low"} and gen["maxOutputTokens"] >= 8192, gen
+    ai._post = lambda *a: {"candidates": [{"content": {"parts": []}, "finishReason": "MAX_TOKENS"}]}
+    try:
+        ai.complete("ping", provider="gemini", user_id="t")
+        raise AssertionError("empty answer must raise")
+    except ai.AIError as e:
+        assert e.code == "empty"
+    print("✓ Gemini request: gemini-4-hydrogen, thinkingLevel low, output budget ≥ 8192, thought parts skipped, empty answer → fallback")
+
+
 if __name__ == "__main__":
     main()
+    gemini_request_check()

@@ -119,16 +119,23 @@ def _gemini(prompt, images, json_mode, max_tokens):
     for u in images:
         mime, data = _split_data_url(u)
         parts.append({"inline_data": {"mime_type": mime, "data": data}})
-    gen = {"maxOutputTokens": max_tokens}
+    # Gemini 3/4 "think" before answering and thinking tokens count as output tokens:
+    # a tight maxOutputTokens returns an empty answer, so keep the budget generous and the thinking level low.
+    gen = {"maxOutputTokens": min(32000, max(8192, max_tokens * 8))}
     if json_mode:
         gen["responseMimeType"] = "application/json"
-    d = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{config.GEMINI_MODEL}:generateContent",
+    if config.GEMINI_THINKING and not re.match(r"gemini-(1|2)\b|gemini-(1|2)\.", config.GEMINI_MODEL):
+        gen["thinkingConfig"] = {"thinkingLevel": config.GEMINI_THINKING}
+    d = _post(f"{config.GEMINI_BASE_URL}/v1beta/models/{config.GEMINI_MODEL}:generateContent",
               {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen},
               {"x-goog-api-key": config.GEMINI_API_KEY})
     cands = d.get("candidates") or []
     if not cands:
-        raise AIError("empty", json.dumps(d)[:300])
-    return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []))
+        raise AIError("empty", json.dumps(d.get("promptFeedback") or d)[:300])
+    text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []) if not p.get("thought"))
+    if not text.strip():
+        raise AIError("empty", f"finishReason={cands[0].get('finishReason')}")
+    return text
 
 
 def _openai(prompt, images, json_mode, max_tokens):
@@ -152,8 +159,10 @@ def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=No
         raise AIError("offline", "No AI model is configured.")
     _check_limits(user_id)
     t = time.time()
-    text = ENGINES[pid](prompt, list(images), json_mode, max_tokens)
-    return text.strip(), pid, int((time.time() - t) * 1000)
+    text = ENGINES[pid](prompt, list(images), json_mode, max_tokens).strip()
+    if not text:
+        raise AIError("empty", "The model returned no text.")
+    return text, pid, int((time.time() - t) * 1000)
 
 
 def parse_json(text: str):
@@ -177,7 +186,7 @@ def test(pid: str):
                 "unreachable": "Server could not reach the provider (network / URL).",
                 "http_401": "API key rejected.", "http_403": "API key rejected or region blocked.",
                 "http_404": "Model not found — check the model name (for Ollama: ollama pull <model>).",
-                "rate_limited": "Rate limited."}.get(e.code, "")
+                "rate_limited": "Rate limited.", "empty": "The model returned no text (check the model name / thinking level)."}.get(e.code, "")
         return {"ok": False, "message": f"{e.code}: {hint or str(e)[:200]}"}
 
 

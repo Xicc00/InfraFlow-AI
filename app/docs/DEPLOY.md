@@ -20,7 +20,7 @@ Alibaba console → your instance → **Remote connection (Workbench)**, or from
 ## 3. Install (one command)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Violet233333/InfraFlow-AI/main/app/deploy/setup-ubuntu.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Xicc00/InfraFlow-AI/main/app/deploy/setup-ubuntu.sh | sudo bash
 ```
 
 It installs Docker, clones the repository to `/opt/infraflow`, creates `/opt/infraflow/app/.env` with a random secret, builds

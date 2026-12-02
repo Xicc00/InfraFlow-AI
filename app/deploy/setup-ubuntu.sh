@@ -2,9 +2,9 @@
 # One-command install of InfraFlow AI on a fresh Ubuntu 22.04 / 24.04 server (e.g. Alibaba Cloud ECS, AWS, any VPS).
 #   sudo bash setup-ubuntu.sh
 # or directly from GitHub:
-#   curl -fsSL https://raw.githubusercontent.com/Violet233333/InfraFlow-AI/main/app/deploy/setup-ubuntu.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/Xicc00/InfraFlow-AI/main/app/deploy/setup-ubuntu.sh | sudo bash
 set -euo pipefail
-REPO="${REPO:-https://github.com/Violet233333/InfraFlow-AI.git}"
+REPO="${REPO:-https://github.com/Xicc00/InfraFlow-AI.git}"
 DIR="${DIR:-/opt/infraflow}"
 [ "$(id -u)" -eq 0 ] || { echo "Please run as root (sudo)."; exit 1; }
 

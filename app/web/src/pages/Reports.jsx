@@ -79,7 +79,7 @@ function EditExpense({ e, reportId, onClose, onSaved }) {
   return (
     <Modal wide title={`Edit · ${e.merchant || e.category}`} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" loading={busy} onClick={save}>Save line</Btn></>}>
       <div className="edit-grid">
-        <div>{e.receipt_url ? <img className="thumb-lg" src={e.receipt_url} alt="Receipt" /> : <Pill>Paper receipt on file</Pill>}<ExpenseFields f={f} setField={setField} /></div>
+        <div>{e.receipt_url ? <img className="thumb-lg" src={e.receipt_url} alt="Receipt" /> : <Pill>Paper receipt on file</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} /></div>
         <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField)} /></div>
       </div>
     </Modal>
@@ -175,7 +175,7 @@ export function ReportBody({ r, reload, embedded }) {
                     <tr key={e.id}>
                       <td><span className="cat"><I /></span></td>
                       <td><b>{e.merchant || e.category}</b> {e.receipt_url && <a href={e.receipt_url} target="_blank" rel="noreferrer" className="small">receipt</a>}
-                        <div className="muted small">{fdate(e.date)} {e.time} · {e.category}{e.category === "Hotel" ? ` · ${e.nights} night(s)` : ""}{["Meal", "Client Entertainment"].includes(e.category) ? ` · ${e.persons} people` : ""}</div>
+                        <div className="muted small">{fdate(e.date)} {e.time}{e.extra.usedDate ? ` (used ${fdate(e.extra.usedDate)}${e.extra.usedTime ? " " + e.extra.usedTime : ""})` : ""} · {e.category}{e.category === "Hotel" ? ` · ${e.nights} night(s)` : ""}{["Meal", "Client Entertainment"].includes(e.category) ? ` · ${e.persons} people` : ""}</div>
                         {probs.map((c, i) => <div key={i} className={`line-flag ${c.sev}`}>{c.text} <span className="ref">{c.ref}</span></div>)}
                       </td>
                       <td className="r">{krw(e.amount_krw)}{e.currency !== "KRW" && <div className="muted small">{num(e.amount, e.currency === "USD" ? 2 : 0)} {e.currency}</div>}</td>

@@ -61,6 +61,17 @@ def normalize(v: dict, today: dt.date) -> dict:
             "nights": to_int(v.get("nights"), 0), "persons": to_int(v.get("persons"), 1)}
 
 
+def used_on(raw: dict, f: dict) -> dict:
+    """When the service was used (travel date, boarding time) — kept apart from the receipt's transaction date."""
+    out = {}
+    ud, ut = str(raw.get("used_date") or ""), str(raw.get("used_time") or "")
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", ud) and ud != f["date"]:
+        out["usedDate"] = ud
+    if re.match(r"^\d{1,2}:\d{2}", ut) and ut[:5].zfill(5) != f["time"]:
+        out["usedTime"] = ut[:5].zfill(5)
+    return out
+
+
 def loc_info(f):
     city = (f.get("city") or "").lower().strip()
     korea = any(k in city for k in KOREA) or (not city and f.get("currency") == "KRW")
@@ -86,10 +97,10 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("RECEIPT_MISSING", "warn", "No receipt — a Missing Receipt Declaration signed by your Direct Manager is attached (max. 2 per year).", "§9.3")
         else:
             add("RECEIPT_MISSING", "error", f"A receipt is required for {fmt(krw)} KRW (30,000 KRW or more). Attach it, or use a Missing Receipt Declaration.", "§9.1, §9.3", "missing")
-    d = parse_date(f["date"])
+    d = parse_date(extra.get("usedDate") or f["date"])
     if trip and d and trip.get("start") and trip.get("end"):
         if d < trip["start"] - dt.timedelta(days=1) or d > trip["end"] + dt.timedelta(days=1):
-            add("OUTSIDE_TRIP", "warn", f"Dated {f['date']}, outside the trip ({trip['start']} – {trip['end']}). Only the business portion is paid.", "§1.2")
+            add("OUTSIDE_TRIP", "warn", f"Used on {d.isoformat()}, outside the trip ({trip['start']} – {trip['end']}). Only the business portion is paid.", "§1.2")
     if not korea:
         add("OVERSEAS", "info", "Overseas expense — the report needs a Pre-Approval Number (PA-YYYY-NNN).", "§2.1")
     cat = f["category"]
@@ -103,16 +114,17 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("HOTEL_CAP", "warn", f"{fmt(per)} KRW per night is {fmt(per - cap[0])} KRW above the {cap[1]} cap for {loc} ({n} night{'s' if n > 1 else ''}). "
                 "You pay the difference unless your Department Head approved an exception before booking.", "§5, §5.1")
     elif cat == "Taxi":
+        tm = extra.get("usedTime") or f.get("time") or ""
         try:
-            h = int((f.get("time") or "").split(":")[0])
+            h = int(tm.split(":")[0])
         except ValueError:
             h = None
         if h is not None and (h >= 22 or h < 6):
-            add("TAXI_OK", "ok", f"Taxi at {f['time']} — late-night taxis (22:00–06:00) are allowed.", "§7.2")
+            add("TAXI_OK", "ok", f"Taxi at {tm} — late-night taxis (22:00–06:00) are allowed.", "§7.2")
         elif extra.get("taxiReason") in TAXI_REASONS:
             add("TAXI_OK", "ok", f"Taxi reason: {extra['taxiReason']}.", "§7.2")
         else:
-            add("TAXI_REASON", "warn", f"Taxi{(' at ' + f['time']) if f.get('time') else ''} is outside 22:00–06:00. Choose a valid reason, or use public transport.", "§7.2", "taxi")
+            add("TAXI_REASON", "warn", f"Taxi{(' at ' + tm) if tm else ''} is outside 22:00–06:00. Choose a valid reason, or use public transport.", "§7.2", "taxi")
     elif cat == "Meal":
         if f.get("persons", 1) > 1:
             add("MEAL_PER_DIEM", "warn", f"A meal for {f['persons']} people — if it was a client meal, change the category to Client Entertainment. Your own meals are covered by the per diem.", "§6.2, §8", "category")

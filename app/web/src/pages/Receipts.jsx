@@ -29,13 +29,18 @@ export function fixInput(extra, setExtra, setField) {
   };
 }
 
-export function ExpenseFields({ f, setField }) {
+const USED = ["Taxi", "Public Transport", "Airfare", "Hotel"];
+export function ExpenseFields({ f, setField, extra, setExtra }) {
   const inp = (k, l, type = "text", props = {}) => (
     <Field label={l}><input type={type} value={f[k] ?? ""} onChange={(e) => setField(k, type === "number" ? Number(e.target.value) : e.target.value)} {...props} /></Field>);
   return (
     <div className="fields">
       {inp("merchant", "Merchant")}{inp("city", "City")}
-      {inp("date", "Date", "date")}{inp("time", "Time", "time")}
+      {inp("date", "Receipt date", "date")}{inp("time", "Receipt time", "time")}
+      {setExtra && USED.includes(f.category) && <>
+        <Field label={f.category === "Hotel" ? "Check-out date" : "Used on (travel date)"} hint="for the policy checks"><input type="date" value={extra.usedDate || ""} onChange={(e) => setExtra({ ...extra, usedDate: e.target.value })} /></Field>
+        <Field label={f.category === "Taxi" ? "Boarding time" : "Departure time"} hint="blank = same as receipt"><input type="time" value={extra.usedTime || ""} onChange={(e) => setExtra({ ...extra, usedTime: e.target.value })} /></Field>
+      </>}
       {inp("total", "Total", "number", { min: 0, step: "any" })}
       <Field label="Currency"><select value={f.currency} onChange={(e) => setField("currency", e.target.value)}>
         {[...new Set(["KRW", "USD", "JPY", f.currency])].map((c) => <option key={c}>{c}</option>)}</select></Field>
@@ -48,10 +53,11 @@ export function ExpenseFields({ f, setField }) {
 
 function ScanPanel({ scan, reports, onClose, onSaved }) {
   const [f, setF] = useState(scan.fields);
-  const [extra, setExtra] = useState({});
+  const [extra, setExtra] = useState(scan.extra || {});
   const [checks, setChecks] = useState(scan.checks);
   const [dest, setDest] = useState(() => {
-    const m = reports.find((r) => r.start_date && scan.fields.date >= r.start_date && scan.fields.date <= r.end_date);
+    const d = (scan.extra && scan.extra.usedDate) || scan.fields.date;
+    const m = reports.find((r) => r.start_date && d >= r.start_date && d <= r.end_date);
     return m ? String(m.id) : "";
   });
   const [saving, setSaving] = useState(false);
@@ -85,7 +91,7 @@ function ScanPanel({ scan, reports, onClose, onSaved }) {
         <div>
           <p className="small muted">Source: <Pill kind="ai">{scan.source}</Pill> — check and correct anything the AI misread.</p>
           {scan.warning && <p className="small warn-c">{scan.warning}</p>}
-          <ExpenseFields f={f} setField={setField} />
+          <ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} />
         </div>
         <div>
           <Verdict verdict={v} errors={errs} warnings={warns} />

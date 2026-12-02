@@ -250,17 +250,16 @@ def save_image(data_url: str):
 
 
 OCR_PROMPT = """Read this receipt image (OCR). Return JSON only, with these keys:
-{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM" (24h), "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
+{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM", "used_date": "YYYY-MM-DD", "used_time": "HH:MM", "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
 Rules:
-- date and time are when the service was USED, not when the receipt was printed or issued.
-  Train / bus / flight tickets: the travel (boarding) date and the departure time. Taxi: the boarding time.
-  Hotel: the check-out date. Restaurant: the meal date and time.
+- date / time = the transaction (issue / payment) date and time printed on the receipt — the accounting date that matches the card statement.
+- used_date / used_time = when the service was used: train / bus / flight tickets → travel (boarding) date and departure time;
+  taxi → boarding time; hotel → check-out date; restaurant → meal date and time. If it is the same as the issue date, repeat it.
 - city: for train / bus / flight tickets use the DESTINATION city; otherwise the city where it happened.
-- Korean receipts: 승차일 / 탑승일 = travel date, 출발 = departure, 도착 = arrival (destination),
-  발행일시 / 발권일 = issue time (NOT the travel date), 운임 / 합계 / 결제금액 = total.
-  Japanese receipts: 合計 = total, ご利用日 = date of use.
+- Korean receipts: 발행일시 / 발권일 / 거래일시 = issue (transaction) time; 승차일 / 탑승일 = travel date; 출발 = departure;
+  도착 = arrival (destination); 운임 / 합계 / 결제금액 = total. Japanese receipts: 合計 = total, ご利用日 = date of use.
 - Use "Meal" for restaurant receipts — the employee decides if it was client entertainment.
-- If a value is not on the receipt, use null. Do not guess."""
+- 24-hour times. If a value is not on the receipt, use null. Do not guess."""
 
 
 @api()
@@ -291,23 +290,26 @@ async def scan(request, user):
     if sample and not image:
         image = ai.b64_of_file(config.SEED_DIR / "receipts" / f"{sample}.jpg")
     name, h = save_image(image)
-    fields, source, warn = None, "", None
+    fields, source, warn, extra = None, "", None, {}
     if ai.active() != "offline":
         try:
             text, prov, ms, model = await run_in_threadpool(ai.complete, OCR_PROMPT, [image], True, 500, user["id"])
-            fields = rules.normalize(ai.parse_json(text), db.today())
+            raw = ai.parse_json(text)
+            fields = rules.normalize(raw, db.today())
+            extra = rules.used_on(raw, fields)
             source = f"AI OCR · {model} ({ms / 1000:.1f}s)"
         except ai.AIError as e:
             warn = ai_message(e)
     if not fields and sample:
         fields, source = rules.normalize(seed.SAMPLES[sample]["fields"], db.today()), "Pre-read sample (AI offline)"
+        extra = dict(seed.SAMPLES[sample].get("extra", {}))
     if not fields:
         fields, source = rules.normalize({}, db.today()), "Manual entry (AI offline)"
     report = None
     if b.get("report_id"):
         report = db.q1("SELECT * FROM reports WHERE id=? AND user_id=?", int(b["report_id"]), user["id"])
-    checks = services.compute_checks(fields, {}, user["id"], name, h, report)
-    return {"fields": fields, "source": source, "warning": warn, "receipt": name, "receipt_hash": h,
+    checks = services.compute_checks(fields, extra, user["id"], name, h, report)
+    return {"fields": fields, "extra": extra, "source": source, "warning": warn, "receipt": name, "receipt_hash": h,
             "receipt_url": services.receipt_url(name), "checks": checks}
 
 

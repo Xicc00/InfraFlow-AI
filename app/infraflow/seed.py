@@ -11,8 +11,9 @@ SAMPLES = {
                     "currency": "JPY", "category": "Hotel", "city": "Tokyo", "nights": 2, "persons": 1}},
     "taxi_seoul": {"label": "Late taxi", "fields": {"merchant": "Seoul private taxi", "date": "2026-11-28", "time": "23:12", "total": 38500,
                    "currency": "KRW", "category": "Taxi", "city": "Seoul", "nights": 0, "persons": 1}},
-    "ktx_ticket": {"label": "KTX ticket", "fields": {"merchant": "KORAIL KTX 103", "date": "2026-11-30", "time": "07:30", "total": 23700,
-                   "currency": "KRW", "category": "Public Transport", "city": "Daejeon", "nights": 0, "persons": 1}},
+    "ktx_ticket": {"label": "KTX ticket", "fields": {"merchant": "KORAIL KTX 103", "date": "2026-11-29", "time": "21:05", "total": 23700,
+                   "currency": "KRW", "category": "Public Transport", "city": "Daejeon", "nights": 0, "persons": 1},
+                   "extra": {"usedDate": "2026-11-30", "usedTime": "07:30"}},
     "dinner_seoul": {"label": "Client dinner", "fields": {"merchant": "Hanok Table", "date": "2026-11-24", "time": "19:48", "total": 236000,
                      "currency": "KRW", "category": "Meal", "city": "Seoul", "nights": 0, "persons": 4}},
 }
@@ -320,7 +321,7 @@ def seed_reports(U, T):
         (SAMPLES["dinner_seoul"]["fields"] | {"category": "Client Entertainment"}, {}, _copy_sample("dinner_seoul"))])
     _flow(rep, [(None, 0, "")], W(T - dt.timedelta(days=1), 15), note="Attendee list will follow — the client sent it by email.")
     rep = _report(U["minji"], "Daejeon partner workshop", "Workshop with the Daejeon R&D partner", "Daejeon", 0, dt.date(2026, 11, 30), dt.date(2026, 11, 30), lines=[
-        (SAMPLES["ktx_ticket"]["fields"], {}, _copy_sample("ktx_ticket")),
+        (SAMPLES["ktx_ticket"]["fields"], dict(SAMPLES["ktx_ticket"]["extra"]), _copy_sample("ktx_ticket")),
         ({"merchant": "Daejeon Taxi", "date": "2026-11-30", "time": "14:20", "total": 18000, "currency": "KRW", "category": "Taxi", "city": "Daejeon"}, {})])
     _flow(rep, [(None, 0, "")], W(T, 9))
 

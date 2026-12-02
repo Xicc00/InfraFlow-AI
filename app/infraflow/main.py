@@ -250,8 +250,17 @@ def save_image(data_url: str):
 
 
 OCR_PROMPT = """Read this receipt image (OCR). Return JSON only, with these keys:
-{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM" (24h; for taxis the boarding time; for hotels the issue time), "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
-Use "Meal" for restaurant receipts — the employee decides if it was client entertainment. If a value is not on the receipt, use null. Do not guess."""
+{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM" (24h), "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
+Rules:
+- date and time are when the service was USED, not when the receipt was printed or issued.
+  Train / bus / flight tickets: the travel (boarding) date and the departure time. Taxi: the boarding time.
+  Hotel: the check-out date. Restaurant: the meal date and time.
+- city: for train / bus / flight tickets use the DESTINATION city; otherwise the city where it happened.
+- Korean receipts: 승차일 / 탑승일 = travel date, 출발 = departure, 도착 = arrival (destination),
+  발행일시 / 발권일 = issue time (NOT the travel date), 운임 / 합계 / 결제금액 = total.
+  Japanese receipts: 合計 = total, ご利用日 = date of use.
+- Use "Meal" for restaurant receipts — the employee decides if it was client entertainment.
+- If a value is not on the receipt, use null. Do not guess."""
 
 
 @api()

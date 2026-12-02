@@ -107,7 +107,18 @@ def gemini_request_check():
         raise AssertionError("empty answer must raise")
     except ai.AIError as e:
         assert e.code == "empty"
-    print("✓ Gemini request: gemini-4-hydrogen, thinkingLevel low, output budget ≥ 8192, thought parts skipped, empty answer → fallback")
+    calls = []
+
+    def busy(url, body, headers):
+        calls.append(url.split("/models/")[1].split(":")[0])
+        if "hydrogen" in url:
+            raise ai.AIError("http_503", "This model is currently experiencing high demand.")
+        return {"candidates": [{"content": {"parts": [{"text": "pong"}]}}]}
+    ai._post = busy
+    ai.time.sleep = lambda s: None
+    text, _, _ = ai.complete("ping", provider="gemini", user_id="t")
+    assert text == "pong" and calls == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash"], calls
+    print("✓ Gemini request: gemini-4-hydrogen, thinkingLevel low, output budget ≥ 8192, thought parts skipped, empty answer → fallback; 503 → retry → gemini-3.8-flash")
 
 
 if __name__ == "__main__":

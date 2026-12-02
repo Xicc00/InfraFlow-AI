@@ -60,6 +60,8 @@ CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-haiku-5-5")
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-4-hydrogen")
 GEMINI_THINKING = env("GEMINI_THINKING", "low")      # low | medium | high (Gemini 3+); "low" keeps answers fast
+# If the main model is overloaded (HTTP 503/429/500), retry once, then try these in order:
+GEMINI_FALLBACK_MODELS = [m.strip() for m in env("GEMINI_FALLBACK_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
 GEMINI_BASE_URL = env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
 OPENAI_BASE_URL = env("OPENAI_BASE_URL").rstrip("/")   # e.g. http://ollama:11434/v1 (Ollama) or http://host:1234/v1 (LM Studio)
 OPENAI_API_KEY = env("OPENAI_API_KEY")

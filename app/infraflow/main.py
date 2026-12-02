@@ -29,6 +29,7 @@ class HTTPError(Exception):
 
 def ai_message(e: ai.AIError) -> str:
     return {"rate_limited": "The AI is busy or the usage limit was reached. Please try again in a moment.",
+            "http_503": "The AI model is overloaded right now (Google side).",
             "offline": "No AI model is configured on the server.", "region": "The AI provider does not serve this server's region.",
             "unreachable": "The AI server could not be reached."}.get(e.code, "The AI is not available right now. Please try again.")
 
@@ -898,6 +899,8 @@ class SecurityHeaders:
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    import logging
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     db.init()
     db.set_setting("company", COMPANY)
     if config.SEED_DEMO:

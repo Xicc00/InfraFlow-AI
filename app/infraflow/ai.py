@@ -9,6 +9,7 @@ API keys are read from the server environment only. They are never sent to the b
 """
 import base64
 import json
+import logging
 import re
 import threading
 import time
@@ -16,6 +17,8 @@ import urllib.error
 import urllib.request
 
 from . import config, db
+
+log = logging.getLogger("infraflow.ai")
 
 
 class AIError(Exception):
@@ -114,7 +117,11 @@ def _claude(prompt, images, json_mode, max_tokens):
     return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
 
 
-def _gemini(prompt, images, json_mode, max_tokens):
+TRANSIENT = {"http_503", "http_500", "http_502", "http_504", "rate_limited", "unreachable", "empty"}
+LAST = {"model": ""}   # which model actually answered (shown by the Settings test)
+
+
+def _gemini_once(model, prompt, images, json_mode, max_tokens):
     parts = [{"text": prompt}]
     for u in images:
         mime, data = _split_data_url(u)
@@ -124,9 +131,9 @@ def _gemini(prompt, images, json_mode, max_tokens):
     gen = {"maxOutputTokens": min(32000, max(8192, max_tokens * 8))}
     if json_mode:
         gen["responseMimeType"] = "application/json"
-    if config.GEMINI_THINKING and not re.match(r"gemini-(1|2)\b|gemini-(1|2)\.", config.GEMINI_MODEL):
+    if config.GEMINI_THINKING and not re.match(r"gemini-(1|2)\b|gemini-(1|2)\.", model):
         gen["thinkingConfig"] = {"thinkingLevel": config.GEMINI_THINKING}
-    d = _post(f"{config.GEMINI_BASE_URL}/v1beta/models/{config.GEMINI_MODEL}:generateContent",
+    d = _post(f"{config.GEMINI_BASE_URL}/v1beta/models/{model}:generateContent",
               {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen},
               {"x-goog-api-key": config.GEMINI_API_KEY})
     cands = d.get("candidates") or []
@@ -136,6 +143,26 @@ def _gemini(prompt, images, json_mode, max_tokens):
     if not text.strip():
         raise AIError("empty", f"finishReason={cands[0].get('finishReason')}")
     return text
+
+
+def _gemini(prompt, images, json_mode, max_tokens):
+    """Main model with one retry, then the fallback models — a busy model should not break a live demo."""
+    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    last = None
+    for i, model in enumerate(models):
+        for attempt in range(2 if i == 0 else 1):
+            try:
+                text = _gemini_once(model, prompt, images, json_mode, max_tokens)
+                LAST["model"] = model
+                return text
+            except AIError as e:
+                last = e
+                log.warning("gemini %s failed (%s): %s", model, e.code, str(e)[:200])
+                if i == 0 and e.code not in TRANSIENT:
+                    raise
+                if attempt == 0 and i == 0:
+                    time.sleep(1.5)
+    raise last
 
 
 def _openai(prompt, images, json_mode, max_tokens):
@@ -159,7 +186,11 @@ def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=No
         raise AIError("offline", "No AI model is configured.")
     _check_limits(user_id)
     t = time.time()
-    text = ENGINES[pid](prompt, list(images), json_mode, max_tokens).strip()
+    try:
+        text = ENGINES[pid](prompt, list(images), json_mode, max_tokens).strip()
+    except AIError as e:
+        log.warning("AI call to %s failed: %s %s", pid, e.code, str(e)[:300])
+        raise
     if not text:
         raise AIError("empty", "The model returned no text.")
     return text, pid, int((time.time() - t) * 1000)
@@ -179,14 +210,16 @@ def test(pid: str):
     if not configured(pid):
         return {"ok": False, "message": "Not configured on the server (.env)."}
     try:
+        LAST["model"] = ""
         text, _, ms = complete('Reply with the single word "pong".', max_tokens=20, provider=pid, user_id="admin-test")
-        return {"ok": True, "message": f"Answered in {ms} ms: {text[:40]}"}
+        via = f" by {LAST['model']}" + (" (main model busy → fallback)" if pid == "gemini" and LAST["model"] != config.GEMINI_MODEL else "") if pid == "gemini" else ""
+        return {"ok": True, "message": f"Answered in {ms} ms{via}: {text[:40]}"}
     except AIError as e:
         hint = {"region": "This server's region is not supported by the provider (choose Singapore / Japan / Korea).",
                 "unreachable": "Server could not reach the provider (network / URL).",
                 "http_401": "API key rejected.", "http_403": "API key rejected or region blocked.",
                 "http_404": "Model not found — check the model name (for Ollama: ollama pull <model>).",
-                "rate_limited": "Rate limited.", "empty": "The model returned no text (check the model name / thinking level)."}.get(e.code, "")
+                "rate_limited": "Rate limited.", "http_503": "The model is overloaded right now (and so were the fallbacks) — try again in a minute.", "empty": "The model returned no text (check the model name / thinking level)."}.get(e.code, "")
         return {"ok": False, "message": f"{e.code}: {hint or str(e)[:200]}"}
 
 

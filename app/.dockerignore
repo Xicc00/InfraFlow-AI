@@ -4,3 +4,5 @@ web/node_modules/
 tests/
 **/__pycache__/
 *.pyc
+certs/
+well-known/

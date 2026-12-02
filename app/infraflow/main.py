@@ -274,6 +274,15 @@ async def sample_image(request):
     return FileResponse(config.SEED_DIR / "receipts" / f"{key}.jpg", headers={"Cache-Control": "public, max-age=86400"})
 
 
+async def well_known(request):
+    """Certificate validation files (put them in WELL_KNOWN_DIR/<kind>/ on the server)."""
+    kind, name = request.path_params["kind"], request.path_params["name"]
+    p = config.WELL_KNOWN_DIR / kind / name
+    if kind not in ("pki-validation", "acme-challenge") or not re.match(r"^[A-Za-z0-9_.-]{1,128}$", name) or not p.is_file():
+        return Response("Not found", 404, media_type="text/plain")
+    return FileResponse(p, media_type="text/plain")
+
+
 async def receipt_file(request):
     name = request.path_params["name"]
     if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", name) or request.query_params.get("s") != auth.sign(name):
@@ -882,6 +891,7 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
+routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 if STATIC_DIR.exists():
     routes.append(Mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web"))

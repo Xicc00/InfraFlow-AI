@@ -59,6 +59,16 @@ Point a domain (A record) to the server IP, then in `.env` set `DOMAIN=infraflow
 `docker compose --profile https up -d`. Caddy gets a free certificate automatically. (Phone cameras work over plain HTTP too,
 because receipts are picked with the normal file picker.)
 
+### HTTPS without a domain (certificate for the IP address, e.g. ZeroSSL)
+
+1. Choose **file upload / HTTP** validation. Put the downloaded file on the server:
+   `sudo mkdir -p /opt/infraflow/app/well-known/pki-validation` and save it there under its exact name
+   (it is then served at `http://<ip>/.well-known/pki-validation/<name>.txt`), then let the CA verify.
+2. When the certificate is issued, put the files in `/opt/infraflow/app/certs/`:
+   `cat certificate.crt ca_bundle.crt > fullchain.crt` and `private.key`, then `sudo chmod 644 certs/*`.
+3. Open port **443** in the security group and run `docker compose --profile https-ip up -d`.
+   `https://<ip>` now works; `http://<ip>` keeps working (and keeps serving renewal files).
+
 ## 7. Optional: on-premise model (data never leaves the company)
 
 For a company pilot that must not send data to a cloud API, run the model inside the company network:

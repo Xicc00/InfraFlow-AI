@@ -1,6 +1,7 @@
 # Start:        docker compose up -d --build
 # Local model:  docker compose --profile local-ai up -d   (then set OPENAI_BASE_URL=http://ollama:11434/v1 in .env)
-# HTTPS:        set DOMAIN and PORT=127.0.0.1:8080 in .env, then docker compose --profile https up -d
+# HTTPS (domain): set DOMAIN and PORT=127.0.0.1:8080 in .env, then docker compose --profile https up -d
+# HTTPS (IP certificate, e.g. ZeroSSL): put fullchain.crt + private.key in ./certs, then docker compose --profile https-ip up -d
 services:
   app:
     build: .
@@ -9,10 +10,32 @@ services:
     env_file: .env
     environment:
       DATA_DIR: /data
+      WELL_KNOWN_DIR: /well-known
     ports:
       - "${PORT:-80}:8000"
     volumes:
       - infraflow-data:/data
+      - ./well-known:/well-known:ro      # certificate validation files (/.well-known/pki-validation/...)
+
+  app-https:         # the same app on port 443 with your own certificate (IP or domain); port 80 keeps working
+    image: infraflow-ai:latest
+    profiles: ["https-ip"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      WELL_KNOWN_DIR: /well-known
+      SEED_DEMO: "false"
+    command: ["uvicorn", "infraflow.main:app", "--host", "0.0.0.0", "--port", "8443", "--proxy-headers",
+              "--ssl-certfile", "/certs/fullchain.crt", "--ssl-keyfile", "/certs/private.key"]
+    ports:
+      - "443:8443"
+    volumes:
+      - infraflow-data:/data
+      - ./certs:/certs:ro
+      - ./well-known:/well-known:ro
+    depends_on:
+      - app
 
   ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
     image: ollama/ollama:latest

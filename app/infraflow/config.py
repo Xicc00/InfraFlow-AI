@@ -28,6 +28,8 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "infraflow.db"
 STATIC_DIR = BASE / "static"
+# Domain/IP ownership files for certificate authorities (ZeroSSL: /.well-known/pki-validation/<file>.txt)
+WELL_KNOWN_DIR = pathlib.Path(env("WELL_KNOWN_DIR", str(DATA_DIR / "well-known")))
 SEED_DIR = BASE / "seed"
 
 

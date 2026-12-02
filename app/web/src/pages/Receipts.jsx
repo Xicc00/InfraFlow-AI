@@ -13,7 +13,7 @@ export function fixInput(extra, setExtra, setField) {
   return (c) => {
     if (c.input === "taxi") return (
       <select value={extra.taxiReason || ""} onChange={(e) => setExtra({ ...extra, taxiReason: e.target.value })}>
-        <option value="">Choose a reason (§7.2)…</option>{TAXI.map((t) => <option key={t}>{t}</option>)}
+        <option value="">Choose a reason (§7.2)…</option>{TAXI.map((t) => <option key={t} value={t}>{t}</option>)}
       </select>);
     if (c.input === "ent") return (
       <div className="fix-grid">
@@ -21,7 +21,7 @@ export function fixInput(extra, setExtra, setField) {
         <input placeholder="Attendees: Tanaka (ABC Corp), Sato (ABC Corp), Kim Minji" value={extra.attendees || ""} onChange={(e) => setExtra({ ...extra, attendees: e.target.value })} />
       </div>);
     if (c.input === "cabin") return (
-      <select value={extra.cabin || "Economy"} onChange={(e) => setExtra({ ...extra, cabin: e.target.value })}><option>Economy</option><option>Business</option></select>);
+      <select value={extra.cabin || "Economy"} onChange={(e) => setExtra({ ...extra, cabin: e.target.value })}><option value="Economy">Economy</option><option value="Business">Business</option></select>);
     if (c.input === "missing") return (
       <label className="check-inline"><input type="checkbox" checked={!!extra.missingDeclaration} onChange={(e) => setExtra({ ...extra, missingDeclaration: e.target.checked })} /> I attach a Missing Receipt Declaration signed by my manager (§9.3)</label>);
     if (c.input === "category" && setField) return <Btn size="sm" onClick={() => setField("category", "Client Entertainment")}>Change to Client Entertainment</Btn>;
@@ -43,8 +43,8 @@ export function ExpenseFields({ f, setField, extra, setExtra }) {
       </>}
       {inp("total", "Total", "number", { min: 0, step: "any" })}
       <Field label="Currency"><select value={f.currency} onChange={(e) => setField("currency", e.target.value)}>
-        {[...new Set(["KRW", "USD", "JPY", f.currency])].map((c) => <option key={c}>{c}</option>)}</select></Field>
-      <Field label="Category"><select value={f.category} onChange={(e) => setField("category", e.target.value)}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+        {[...new Set(["KRW", "USD", "JPY", f.currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+      <Field label="Category"><select value={f.category} onChange={(e) => setField("category", e.target.value)}>{CATS.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
       {f.category === "Hotel" && inp("nights", "Nights", "number", { min: 1 })}
       {["Meal", "Client Entertainment"].includes(f.category) && inp("persons", "People", "number", { min: 1 })}
     </div>

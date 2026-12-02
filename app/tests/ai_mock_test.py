@@ -1,0 +1,90 @@
+"""Exercises every AI code path against a fake OpenAI-compatible server (stands in for Ollama / LM Studio).
+
+    cd app && python tests/ai_mock_test.py
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import smoke_test as st  # noqa: E402
+
+MOCK_PORT = 8766
+SEEN = []
+
+
+class Mock(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        msg = body["messages"][0]["content"]
+        text = msg if isinstance(msg, str) else next(p["text"] for p in msg if p["type"] == "text")
+        has_image = not isinstance(msg, str) and any(p["type"] == "image_url" for p in msg)
+        SEEN.append({"json": "response_format" in body, "image": has_image, "head": text[:60]})
+        if has_image:
+            out = json.dumps({"merchant": "Hotel Sakura Shinjuku", "date": "2026-11-28", "time": "10:12", "total": "¥79,400", "currency": "jpy",
+                              "category": "Hotel", "city": "Tokyo", "nights": 2, "persons": 1})
+        elif "Employee question" in text:
+            out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
+        elif "approver" in text.lower():
+            out = "Seo Yuna's Tokyo trip totals 2.2M KRW. All checks pass (§5, §8). Approve."
+        else:
+            out = "1. Add an FAQ on roaming (§9).\nNext department to onboard: Sales.\nFor executives: CSAT 84%."
+        data = json.dumps({"choices": [{"message": {"content": out}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main():
+    mock = HTTPServer(("127.0.0.1", MOCK_PORT), Mock)
+    threading.Thread(target=mock.serve_forever, daemon=True).start()
+    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "openai", "OPENAI_BASE_URL": f"http://127.0.0.1:{MOCK_PORT}/v1",
+           "OPENAI_MODEL": "mock-vl", "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": ""}
+    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "infraflow.main:app", "--port", str(st.PORT), "--log-level", "warning"], cwd=st.APP, env=env)
+    try:
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(st.BASE + "/api/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.25)
+        emp = st.login("minji")
+        a = st.call("POST", "/api/ask", emp, {"question": "What is the hotel limit in Tokyo?"})
+        assert a["mode"] == "ai" and "<think>" not in a["answer"] and a["sources"][0]["ref"] == "§5" and a["sources"][0]["cited"], a
+        s = st.call("POST", "/api/receipts/scan", emp, {"sample": "hotel_tokyo"})
+        assert s["source"].startswith("AI OCR") and s["fields"]["total"] == 79400 and s["fields"]["currency"] == "JPY", s
+        assert SEEN[-1]["json"] and SEEN[-1]["image"]
+        rep = next(r for r in st.call("GET", "/api/reports", emp) if r["status"] == "draft")
+        st.call("POST", "/api/expenses", emp, {"fields": s["fields"], "receipt": s["receipt"], "receipt_hash": s["receipt_hash"], "report_id": rep["id"]})
+        sub = st.call("POST", f"/api/reports/{rep['id']}/submit", emp, {"note": "Conference hotel was full."})
+        assert sub["ai"]["summary"].startswith("Seo Yuna") or "Approve" in sub["ai"]["summary"], sub["ai"]
+        assert sub["ai"]["rec"] == "review", "the rules decide, not the model"
+        adm = st.login("soyeon")
+        t = st.call("GET", "/api/tickets?all=1&status=open", adm)[0]
+        assert st.call("POST", f"/api/tickets/{t['id']}/draft", adm)["draft"]
+        assert "Next department" in st.call("POST", "/api/insights/ai", adm)["text"]
+        assert st.call("POST", "/api/admin/ai/test", adm, {"provider": "openai"})["ok"]
+        st.call("PUT", "/api/admin/ai", adm, {"provider": "offline"})
+        off = st.call("POST", "/api/ask", emp, {"question": "What is the hotel limit in Tokyo?"})
+        assert off["mode"] == "extractive", off
+        print(f"✓ AI paths OK ({len(SEEN)} model calls): answer with citations, vision OCR → JSON, approver summary, ticket draft, insights, test, offline switch")
+    finally:
+        srv.terminate()
+        srv.wait(5)
+        mock.shutdown()
+
+
+if __name__ == "__main__":
+    main()

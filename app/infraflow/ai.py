@@ -1,0 +1,185 @@
+"""AI provider layer. One interface, four engines:
+
+  claude  – Anthropic Messages API (cloud)
+  gemini  – Google Gemini API (cloud)
+  openai  – any OpenAI-compatible server: Ollama, LM Studio, vLLM (on-premise: data stays in the company)
+  offline – no model; the app still works with rules + extractive answers
+
+API keys are read from the server environment only. They are never sent to the browser.
+"""
+import base64
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from . import config, db
+
+
+class AIError(Exception):
+    def __init__(self, code, message=""):
+        super().__init__(message or code)
+        self.code = code
+
+
+PROVIDERS = {
+    "claude": {"name": "Claude", "kind": "cloud"},
+    "gemini": {"name": "Gemini", "kind": "cloud"},
+    "openai": {"name": config.OPENAI_LABEL, "kind": "on-premise"},
+}
+
+
+def configured(pid: str) -> bool:
+    return {"claude": bool(config.ANTHROPIC_API_KEY), "gemini": bool(config.GEMINI_API_KEY),
+            "openai": bool(config.OPENAI_BASE_URL)}.get(pid, False)
+
+
+def model_of(pid: str) -> str:
+    return {"claude": config.CLAUDE_MODEL, "gemini": config.GEMINI_MODEL, "openai": config.OPENAI_MODEL}.get(pid, "")
+
+
+def active() -> str:
+    """Admin choice (Settings) > AI_PROVIDER env > first configured provider > offline."""
+    choice = db.get_setting("ai_provider") or config.AI_PROVIDER
+    if choice == "offline":
+        return "offline"
+    if choice in PROVIDERS and configured(choice):
+        return choice
+    for pid in ("claude", "gemini", "openai"):
+        if configured(pid):
+            return pid
+    return "offline"
+
+
+def status():
+    act = active()
+    return {"active": act, "label": f"{PROVIDERS[act]['name']} · {model_of(act)}" if act != "offline" else "Offline (rules + policy quotes)",
+            "providers": [{"id": k, "name": v["name"], "kind": v["kind"], "configured": configured(k), "model": model_of(k)}
+                          for k, v in PROVIDERS.items()]}
+
+
+# ---------- usage limits (protect the API key on a public demo server) ----------
+_lock = threading.Lock()
+_user_hits: dict = {}
+_day = {"date": "", "n": 0}
+
+
+def _check_limits(user_id):
+    with _lock:
+        t = time.time()
+        hits = [h for h in _user_hits.get(user_id, []) if t - h < 3600]
+        if len(hits) >= config.AI_USER_HOURLY_LIMIT:
+            raise AIError("rate_limited", "Hourly AI limit reached for this user. Try again later.")
+        d = db.today().isoformat()
+        if _day["date"] != d:
+            _day.update(date=d, n=0)
+        if _day["n"] >= config.AI_DAILY_LIMIT:
+            raise AIError("rate_limited", "Daily AI limit for this server reached.")
+        hits.append(t)
+        _user_hits[user_id] = hits
+        _day["n"] += 1
+
+
+def _post(url, body, headers):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=config.AI_TIMEOUT) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace")[:500]
+        code = "rate_limited" if e.code == 429 else ("region" if "location is not supported" in msg.lower() else f"http_{e.code}")
+        raise AIError(code, msg)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise AIError("unreachable", str(e))
+
+
+def _split_data_url(u: str):
+    m = re.match(r"data:([^;]+);base64,(.*)", u, re.S)
+    if not m:
+        raise AIError("bad_image")
+    return m.group(1), m.group(2)
+
+
+def _claude(prompt, images, json_mode, max_tokens):
+    content = []
+    for u in images:
+        mime, data = _split_data_url(u)
+        content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
+    content.append({"type": "text", "text": prompt + ("\nReturn only valid JSON." if json_mode else "")})
+    d = _post("https://api.anthropic.com/v1/messages",
+              {"model": config.CLAUDE_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]},
+              {"x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
+    return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+
+
+def _gemini(prompt, images, json_mode, max_tokens):
+    parts = [{"text": prompt}]
+    for u in images:
+        mime, data = _split_data_url(u)
+        parts.append({"inline_data": {"mime_type": mime, "data": data}})
+    gen = {"maxOutputTokens": max_tokens}
+    if json_mode:
+        gen["responseMimeType"] = "application/json"
+    d = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{config.GEMINI_MODEL}:generateContent",
+              {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen},
+              {"x-goog-api-key": config.GEMINI_API_KEY})
+    cands = d.get("candidates") or []
+    if not cands:
+        raise AIError("empty", json.dumps(d)[:300])
+    return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []))
+
+
+def _openai(prompt, images, json_mode, max_tokens):
+    content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images] if images else prompt
+    body = {"model": config.OPENAI_MODEL, "messages": [{"role": "user", "content": content}], "temperature": 0.2,
+            "max_tokens": max_tokens, "stream": False}
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"} if config.OPENAI_API_KEY else {}
+    d = _post(config.OPENAI_BASE_URL + "/chat/completions", body, headers)
+    text = (d.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+
+
+ENGINES = {"claude": _claude, "gemini": _gemini, "openai": _openai}
+
+
+def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=None, provider=None):
+    pid = provider or active()
+    if pid == "offline":
+        raise AIError("offline", "No AI model is configured.")
+    _check_limits(user_id)
+    t = time.time()
+    text = ENGINES[pid](prompt, list(images), json_mode, max_tokens)
+    return text.strip(), pid, int((time.time() - t) * 1000)
+
+
+def parse_json(text: str):
+    m = re.search(r"\{[\s\S]*\}", text or "")
+    if not m:
+        raise AIError("bad_json", text[:200])
+    try:
+        return json.loads(m.group(0))
+    except ValueError as e:
+        raise AIError("bad_json", str(e))
+
+
+def test(pid: str):
+    if not configured(pid):
+        return {"ok": False, "message": "Not configured on the server (.env)."}
+    try:
+        text, _, ms = complete('Reply with the single word "pong".', max_tokens=20, provider=pid, user_id="admin-test")
+        return {"ok": True, "message": f"Answered in {ms} ms: {text[:40]}"}
+    except AIError as e:
+        hint = {"region": "This server's region is not supported by the provider (choose Singapore / Japan / Korea).",
+                "unreachable": "Server could not reach the provider (network / URL).",
+                "http_401": "API key rejected.", "http_403": "API key rejected or region blocked.",
+                "http_404": "Model not found — check the model name (for Ollama: ollama pull <model>).",
+                "rate_limited": "Rate limited."}.get(e.code, "")
+        return {"ok": False, "message": f"{e.code}: {hint or str(e)[:200]}"}
+
+
+def b64_of_file(path, mime="image/jpeg"):
+    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()

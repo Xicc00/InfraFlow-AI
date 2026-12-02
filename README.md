@@ -8,6 +8,13 @@ InfraFlow AI is an AI business model and working MVP built for the final-term as
 - **Status:** working MVP prototype; the simulated pilot data is sample data
 - **Previous name:** AdminFlow AI
 
+> **New — the full application ([`app/`](app/README.md)).** Beyond the one-page demo, InfraFlow AI is now a working multi-user product:
+> sign-in with four roles (employee, manager, Admin desk, executive), receipt OCR into expense reports with per diem and approval chain,
+> approvals with an AI recommendation, Admin-desk tickets that become FAQ answers, document upload, and live KPIs for executives.
+> It runs on a laptop, on any Docker server, or fully on-premise with a local model. Deploy guide: [app/docs/DEPLOY.md](app/docs/DEPLOY.md).
+>
+> ![Approvals with AI recommendations](assets/screenshots/app-approvals.png)
+
 ![Ask the policy](assets/screenshots/ask.png)
 
 ## The problem
@@ -99,7 +106,8 @@ See [`docs/InfraFlow_AI_Business_Model_Canvas.pdf`](docs/InfraFlow_AI_Business_M
 ## Repository
 
 ```
-index.html                         the MVP (single self-contained page)
+app/                                      full application: API, web app, Docker, tests (see app/README.md)
+index.html                                the one-page MVP demo (single self-contained page)
 docs/LOCAL_DEPLOYMENT.md                  run the AI fully on-premise (Ollama / LM Studio)
 knowledge-base/travel_expense_policy.md   the policy the AI answers from (fictional)
 docs/InfraFlow_AI_Build_Spec_v3.md        build specification for Google AI Studio

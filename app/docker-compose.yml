@@ -1,0 +1,40 @@
+# Start:        docker compose up -d --build
+# Local model:  docker compose --profile local-ai up -d   (then set OPENAI_BASE_URL=http://ollama:11434/v1 in .env)
+# HTTPS:        set DOMAIN and PORT=127.0.0.1:8080 in .env, then docker compose --profile https up -d
+services:
+  app:
+    build: .
+    image: infraflow-ai:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    ports:
+      - "${PORT:-80}:8000"
+    volumes:
+      - infraflow-data:/data
+
+  ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
+    image: ollama/ollama:latest
+    profiles: ["local-ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+
+  caddy:             # optional automatic HTTPS (needs a domain pointing at this server)
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  infraflow-data:
+  ollama:
+  caddy:

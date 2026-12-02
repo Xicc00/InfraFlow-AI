@@ -1,0 +1,67 @@
+"""Browser test of the core demo flow (dev only: needs `pip install playwright && playwright install chromium`).
+Employee scans a receipt into a report and submits it; the manager approves it.   python tests/ui_flow_test.py"""
+import asyncio
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+from playwright.async_api import async_playwright
+
+sys.path.insert(0, os.path.dirname(__file__))
+import smoke_test as st  # noqa: E402
+
+
+async def flow():
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        pg = await (await b.new_context(viewport={"width": 1366, "height": 900})).new_page()
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        await pg.goto(st.BASE)
+        await pg.click("text=Employee")                                   # one-click demo login
+        await pg.wait_for_selector("text=Good")
+        await pg.goto(st.BASE + "/#/receipts")
+        await pg.click(".samples button >> nth=0")                          # Tokyo hotel sample
+        await pg.wait_for_selector("text=Rules check")
+        await pg.wait_for_selector("text=above the 250 USD cap")
+        await pg.click("button:has-text('Add to report')")
+        await pg.wait_for_selector("text=Open report")
+        await pg.click("text=Open report")
+        await pg.wait_for_selector("text=Pre-check before you submit")
+        await pg.click("button:has-text('Submit for approval')")
+        await pg.fill(".modal textarea", "The conference hotel was full.")
+        await pg.click(".modal button:has-text('Submit')")
+        await pg.wait_for_selector("text=Direct Manager review")
+        await pg.click("button[aria-label='Sign out']")
+        await pg.click("text=Manager · approver")
+        await pg.wait_for_selector("text=Waiting for me")
+        await pg.click(".appr-card:has-text('Kim Minji'):has-text('Tokyo client')")
+        await pg.wait_for_selector(".decide")
+        await pg.click(".decide button:has-text('Approve')")
+        await pg.wait_for_selector("text=Approved")
+        await b.close()
+        assert not errors, errors
+        print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves")
+
+
+def main():
+    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "offline", "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "", "OPENAI_BASE_URL": ""}
+    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "infraflow.main:app", "--port", str(st.PORT), "--log-level", "warning"], cwd=st.APP, env=env)
+    try:
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(st.BASE + "/api/health", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.25)
+        asyncio.run(flow())
+    finally:
+        srv.terminate()
+        srv.wait(5)
+
+
+if __name__ == "__main__":
+    main()

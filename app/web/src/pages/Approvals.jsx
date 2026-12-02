@@ -1,0 +1,77 @@
+import { useEffect, useState } from "react";
+import { LuCheckCheck, LuClock, LuInbox } from "react-icons/lu";
+import { api, ago, fdate, krw, toast, useApi, useApp } from "../lib.jsx";
+import { Btn, Card, Empty, Modal, PageHead, Pill, RecBadge, Spinner, Tabs } from "../ui.jsx";
+import { ReportBody } from "./Reports.jsx";
+
+function Detail({ id, onChanged }) {
+  const { data: r, loading, reload } = useApi(`/api/reports/${id}`);
+  if (loading && !r) return <Spinner />;
+  if (!r) return null;
+  return (
+    <div className="appr-detail">
+      <div className="appr-head"><h2>{r.title}</h2><span className="muted">{r.code} · {r.employee} · {r.department}</span></div>
+      <ReportBody r={r} embedded reload={() => { reload(); onChanged(); }} />
+    </div>
+  );
+}
+
+export default function Approvals() {
+  const { refresh } = useApp();
+  const [tab, setTab] = useState("pending");
+  const { data, loading, reload } = useApi(`/api/approvals?status=${tab}`);
+  const [sel, setSel] = useState(null);
+  const [bulk, setBulk] = useState(false);
+  const list = data || [];
+  useEffect(() => { if (list.length && !list.some((x) => x.id === sel)) setSel(list[0].id); if (!list.length) setSel(null); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clean = list.filter((x) => tab === "pending" && x.ai_rec === "approve" && !x.warnings && !x.errors);
+  const changed = () => { reload(); refresh(); };
+  const narrow = typeof window !== "undefined" && window.innerWidth < 980;
+
+  return (
+    <>
+      <PageHead title="Approvals" sub="Every report arrives pre-checked against the policy, with an AI recommendation and the reasons"
+        actions={clean.length > 0 && <Btn kind="primary" icon={LuCheckCheck} onClick={() => setBulk(true)}>Approve {clean.length} clean report{clean.length > 1 ? "s" : ""}</Btn>} />
+      <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["done", "Decided"]]} value={tab} onChange={(t) => { setTab(t); setSel(null); }} />
+      {loading && !data ? <Spinner /> : !list.length ? (
+        <Card><Empty icon={LuInbox} title={tab === "pending" ? "Nothing waiting — inbox zero" : "No decisions yet"}>{tab === "pending" ? "New reports appear here with an AI pre-check." : ""}</Empty></Card>
+      ) : (
+        <div className="appr">
+          <div className="appr-list">
+            {list.map((x) => (
+              <button key={x.approval_id} className={`appr-card ${sel === x.id ? "on" : ""}`} onClick={() => (narrow ? (window.location.hash = `/reports/${x.id}`) : setSel(x.id))}>
+                <div className="row between"><b>{x.employee}</b><span className="amt">{krw(x.total_krw)}</span></div>
+                <div className="muted small">{x.department} · {x.title} · {fdate(x.start_date)}–{fdate(x.end_date)}</div>
+                <div className="row gap wrap mt">
+                  <RecBadge rec={x.ai_rec} />
+                  <Pill>{x.label}</Pill>
+                  {x.decision ? <Pill kind={x.decision === "approve" ? "ok" : "warn"}>{x.decision === "approve" ? "Approved" : x.decision === "return" ? "Returned" : "Rejected"} {ago(x.decided_at)}</Pill>
+                    : <Pill kind={x.overdue ? "bad" : ""}><LuClock /> {x.waiting_days ? `${x.waiting_days} business day${x.waiting_days > 1 ? "s" : ""}` : "today"}{x.overdue ? " · overdue (§3.1)" : ""}</Pill>}
+                </div>
+                {x.flags.length > 0 && <ul className="flags">{x.flags.slice(0, 2).map((f, i) => <li key={i} className={f.sev}>{f.text}</li>)}</ul>}
+              </button>
+            ))}
+          </div>
+          {!narrow && <div className="appr-main">{sel ? <Detail key={sel + tab} id={sel} onChanged={changed} /> : <Card><Empty title="Select a report" /></Card>}</div>}
+        </div>
+      )}
+      {bulk && <BulkModal items={clean} onClose={() => setBulk(false)} onDone={() => { setBulk(false); changed(); }} />}
+    </>
+  );
+}
+
+function BulkModal({ items, onClose, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    for (const x of items) { try { await api(`/api/approvals/${x.approval_id}/decide`, { method: "POST", body: { decision: "approve", comment: "" } }); } catch (e) { toast(e.message, "bad"); } }
+    toast(`${items.length} report(s) approved`); setBusy(false); onDone();
+  };
+  return (
+    <Modal title="Approve clean reports" onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" loading={busy} onClick={go}>Approve {items.length}</Btn></>}>
+      <p>These reports passed every policy check (no errors, no warnings) and the AI recommends approving them:</p>
+      <ul className="list">{items.map((x) => <li key={x.id}><span><b>{x.employee}</b> · {x.title}</span><span>{krw(x.total_krw)}</span></li>)}</ul>
+      <p className="muted small">Reports above 1,000,000 KRW still go to the next approver in the chain (§3).</p>
+    </Modal>
+  );
+}

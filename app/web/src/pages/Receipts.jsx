@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from "react";
+import { LuCamera, LuUpload, LuHotel, LuCar, LuTrainFront, LuPlane, LuUtensils, LuWine, LuReceipt, LuTrash2, LuSparkles, LuSave, LuX, LuInbox } from "react-icons/lu";
+import { api, fdate, fileToDataURL, go, krw, num, toast, useApi } from "../lib.jsx";
+import { Btn, Card, Checks, CsatButtons, Empty, Field, PageHead, Pill, Spinner, Typing, Verdict } from "../ui.jsx";
+
+export const CAT_ICON = { Hotel: LuHotel, Taxi: LuCar, "Public Transport": LuTrainFront, Airfare: LuPlane, Meal: LuUtensils, "Client Entertainment": LuWine, Other: LuReceipt };
+const CATS = Object.keys(CAT_ICON);
+const RATES = { KRW: 1, USD: 1400, JPY: 9.5 };
+const TAXI = ["Carrying equipment or samples", "No public transport available"];
+
+/* shared fix-it controls under a rule check */
+export function fixInput(extra, setExtra, setField) {
+  return (c) => {
+    if (c.input === "taxi") return (
+      <select value={extra.taxiReason || ""} onChange={(e) => setExtra({ ...extra, taxiReason: e.target.value })}>
+        <option value="">Choose a reason (§7.2)…</option>{TAXI.map((t) => <option key={t}>{t}</option>)}
+      </select>);
+    if (c.input === "ent") return (
+      <div className="fix-grid">
+        <input placeholder="Business purpose, e.g. 2027 campaign contract" value={extra.purpose || ""} onChange={(e) => setExtra({ ...extra, purpose: e.target.value })} />
+        <input placeholder="Attendees: Tanaka (ABC Corp), Sato (ABC Corp), Kim Minji" value={extra.attendees || ""} onChange={(e) => setExtra({ ...extra, attendees: e.target.value })} />
+      </div>);
+    if (c.input === "cabin") return (
+      <select value={extra.cabin || "Economy"} onChange={(e) => setExtra({ ...extra, cabin: e.target.value })}><option>Economy</option><option>Business</option></select>);
+    if (c.input === "missing") return (
+      <label className="check-inline"><input type="checkbox" checked={!!extra.missingDeclaration} onChange={(e) => setExtra({ ...extra, missingDeclaration: e.target.checked })} /> I attach a Missing Receipt Declaration signed by my manager (§9.3)</label>);
+    if (c.input === "category" && setField) return <Btn size="sm" onClick={() => setField("category", "Client Entertainment")}>Change to Client Entertainment</Btn>;
+    return null;
+  };
+}
+
+export function ExpenseFields({ f, setField }) {
+  const inp = (k, l, type = "text", props = {}) => (
+    <Field label={l}><input type={type} value={f[k] ?? ""} onChange={(e) => setField(k, type === "number" ? Number(e.target.value) : e.target.value)} {...props} /></Field>);
+  return (
+    <div className="fields">
+      {inp("merchant", "Merchant")}{inp("city", "City")}
+      {inp("date", "Date", "date")}{inp("time", "Time", "time")}
+      {inp("total", "Total", "number", { min: 0, step: "any" })}
+      <Field label="Currency"><select value={f.currency} onChange={(e) => setField("currency", e.target.value)}>
+        {[...new Set(["KRW", "USD", "JPY", f.currency])].map((c) => <option key={c}>{c}</option>)}</select></Field>
+      <Field label="Category"><select value={f.category} onChange={(e) => setField("category", e.target.value)}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+      {f.category === "Hotel" && inp("nights", "Nights", "number", { min: 1 })}
+      {["Meal", "Client Entertainment"].includes(f.category) && inp("persons", "People", "number", { min: 1 })}
+    </div>
+  );
+}
+
+function ScanPanel({ scan, reports, onClose, onSaved }) {
+  const [f, setF] = useState(scan.fields);
+  const [extra, setExtra] = useState({});
+  const [checks, setChecks] = useState(scan.checks);
+  const [dest, setDest] = useState(() => {
+    const m = reports.find((r) => r.start_date && scan.fields.date >= r.start_date && scan.fields.date <= r.end_date);
+    return m ? String(m.id) : "";
+  });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null);
+  const t = useRef(null);
+  useEffect(() => {
+    clearTimeout(t.current);
+    t.current = setTimeout(() => {
+      api("/api/receipts/check", { method: "POST", body: { fields: f, extra, receipt: scan.receipt, receipt_hash: scan.receipt_hash, report_id: dest || null } })
+        .then((r) => setChecks(r.checks)).catch(() => {});
+    }, 350);
+  }, [f, extra, dest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setField = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const errs = checks.filter((c) => c.sev === "error").length, warns = checks.filter((c) => c.sev === "warn").length;
+  const v = errs ? "error" : warns ? "warn" : "ok";
+  const krwv = RATES[f.currency] ? f.total * RATES[f.currency] : null;
+  const save = async () => {
+    setSaving(true);
+    try {
+      const e = await api("/api/expenses", { method: "POST", body: { fields: f, extra, receipt: scan.receipt, receipt_hash: scan.receipt_hash, source: scan.source, report_id: dest || null } });
+      setSaved(e); onSaved();
+      toast(dest ? "Added to the report" : "Saved to your receipt inbox");
+    } catch (e) { toast(e.message, "bad"); }
+    setSaving(false);
+  };
+  return (
+    <Card className="scan" title={<><LuSparkles /> Receipt check</>} action={<button className="icon-btn" onClick={onClose} aria-label="Close"><LuX /></button>}>
+      <div className="steps"><span className="done">1 Upload</span><span className="done">2 AI reads it</span><span className={saved ? "done" : "on"}>3 Rules check</span></div>
+      <div className="scan-grid">
+        <div className="scan-img"><img src={scan.receipt_url} alt="Receipt" /></div>
+        <div>
+          <p className="small muted">Source: <Pill kind="ai">{scan.source}</Pill> — check and correct anything the AI misread.</p>
+          {scan.warning && <p className="small warn-c">{scan.warning}</p>}
+          <ExpenseFields f={f} setField={setField} />
+        </div>
+        <div>
+          <Verdict verdict={v} errors={errs} warnings={warns} />
+          <Checks items={checks} renderInput={fixInput(extra, setExtra, setField)} />
+          <div className="save-row">
+            <div className="small"><b>{krwv === null ? "—" : krw(krwv)}</b>{f.currency !== "KRW" && <span className="muted"> ({num(f.total, f.currency === "USD" ? 2 : 0)} {f.currency})</span>}</div>
+            <Field label="Add to">
+              <select value={dest} onChange={(e) => setDest(e.target.value)} disabled={!!saved}>
+                <option value="">Receipt inbox (decide later)</option>
+                {reports.map((r) => <option key={r.id} value={r.id}>{r.code} · {r.title || r.destination}</option>)}
+              </select>
+            </Field>
+            {saved ? (
+              <div className="saved">
+                <Pill kind="ok">Saved</Pill>
+                {dest && <Btn size="sm" onClick={() => go(`/reports/${dest}`)}>Open report</Btn>}
+                <CsatButtons label="Was this check helpful?" onRate={(c) => api(`/api/expenses/${saved.id}/csat`, { method: "POST", body: { csat: c } }).then(() => toast("Thanks for the rating"))} />
+              </div>
+            ) : <Btn kind="primary" icon={LuSave} loading={saving} disabled={errs > 0 && !!dest} onClick={save}>{dest ? "Add to report" : "Save to inbox"}</Btn>}
+            {errs > 0 && dest && !saved && <span className="hint">Fix the errors first, or save to the inbox and finish later.</span>}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export default function Receipts() {
+  const samples = useApi("/api/samples");
+  const inbox = useApi("/api/expenses");
+  const reps = useApi("/api/reports");
+  const [scan, setScan] = useState(null);
+  const [reading, setReading] = useState(null);
+  const [over, setOver] = useState(false);
+  const fileRef = useRef(null), camRef = useRef(null);
+  const editable = (reps.data || []).filter((r) => ["draft", "returned"].includes(r.status));
+
+  const start = async (body, preview) => {
+    setScan(null); setReading(preview);
+    try { setScan(await api("/api/receipts/scan", { method: "POST", body })); }
+    catch (e) { toast(e.message, "bad"); }
+    setReading(null);
+  };
+  const onFile = async (file) => {
+    if (!file) return;
+    try { const d = await fileToDataURL(file); start({ image: d }, d); } catch (e) { toast(e.message, "bad"); }
+  };
+  const move = async (e, rid) => {
+    try { await api(`/api/expenses/${e.id}`, { method: "PATCH", body: { report_id: Number(rid) } }); toast("Moved to the report"); inbox.reload(); }
+    catch (x) { toast(x.message, "bad"); }
+  };
+  const del = async (e) => { if (!confirm("Delete this receipt?")) return; await api(`/api/expenses/${e.id}`, { method: "DELETE" }); inbox.reload(); };
+
+  return (
+    <>
+      <PageHead title="Receipts" sub="Snap or upload a receipt — the AI reads it, the policy rules check it before Finance sees it" />
+      {!scan && !reading && (
+        <div className="grid2 upload-row">
+          <div className={`drop ${over ? "over" : ""}`} onClick={() => fileRef.current.click()} role="button" tabIndex={0}
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && fileRef.current.click()}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}>
+            <LuUpload /><b>Drop a receipt photo here</b><span className="muted small">or click to choose · JPG / PNG · resized in your browser before upload</span>
+            <div className="row gap center" onClick={(e) => e.stopPropagation()}>
+              <Btn icon={LuCamera} onClick={() => camRef.current.click()}>Take a photo</Btn>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
+          </div>
+          <Card title="Try a sample receipt" sub="Fictional receipts for the demo">
+            <div className="samples">
+              {(samples.data || []).map((s) => (
+                <button key={s.key} onClick={() => start({ sample: s.key }, s.url)}><img src={s.url} alt="" />{s.label}</button>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+      {reading && (
+        <Card className="scan">
+          <div className="steps"><span className="done">1 Upload</span><span className="on">2 AI reads it</span><span>3 Rules check</span></div>
+          <div className="scan-grid reading"><div className="scan-img"><img src={reading} alt="Receipt being read" /><div className="scanline" /></div><div><Typing /> <span className="muted">Reading merchant, date, total, currency…</span></div></div>
+        </Card>
+      )}
+      {scan && <ScanPanel scan={scan} reports={editable} onClose={() => setScan(null)} onSaved={() => { inbox.reload(); reps.reload(); }} />}
+
+      <Card title={<><LuInbox /> Receipt inbox</>} sub="Checked receipts not yet in a report" pad={false}>
+        {inbox.loading ? <div className="card-b"><Spinner /></div> : (inbox.data || []).length === 0 ? (
+          <div className="card-b"><Empty icon={LuReceipt} title="Inbox is empty">Scanned receipts you don't add to a report wait here.</Empty></div>
+        ) : (
+          <table className="tbl">
+            <thead><tr><th>Receipt</th><th>Date</th><th className="r">Amount</th><th>Check</th><th>Move to report</th><th /></tr></thead>
+            <tbody>
+              {inbox.data.map((e) => {
+                const I = CAT_ICON[e.category] || LuReceipt;
+                const errs = e.checks.filter((c) => c.sev === "error").length, warns = e.checks.filter((c) => c.sev === "warn").length;
+                return (
+                  <tr key={e.id}>
+                    <td><span className="cat"><I /></span> <b>{e.merchant || e.category}</b><div className="muted small">{e.category} · {e.city}</div></td>
+                    <td>{fdate(e.date)}</td>
+                    <td className="r">{krw(e.amount_krw)}{e.currency !== "KRW" && <div className="muted small">{num(e.amount, 2)} {e.currency}</div>}</td>
+                    <td><Verdict compact verdict={e.verdict} errors={errs} warnings={warns} /></td>
+                    <td>{editable.length ? <select defaultValue="" onChange={(x) => x.target.value && move(e, x.target.value)}><option value="">Choose…</option>{editable.map((r) => <option key={r.id} value={r.id}>{r.code} · {r.title}</option>)}</select> : <a href="#/reports" className="small">Create a report</a>}</td>
+                    <td><button className="icon-btn" onClick={() => del(e)} aria-label="Delete"><LuTrash2 /></button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </>
+  );
+}

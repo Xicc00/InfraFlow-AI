@@ -1,0 +1,176 @@
+import { Fragment, useEffect, useState } from "react";
+import { LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuX, LuLoaderCircle } from "react-icons/lu";
+import { CSAT, REC } from "./lib.jsx";
+
+export function Btn({ kind = "", size = "", icon: I, children, loading, ...p }) {
+  return (
+    <button className={`btn ${kind} ${size}`} disabled={loading || p.disabled} {...p}>
+      {loading ? <LuLoaderCircle className="spin" /> : I ? <I /> : null}
+      {children && <span>{children}</span>}
+    </button>
+  );
+}
+
+export const Pill = ({ kind = "", children, title }) => <span className={`pill ${kind}`} title={title}>{children}</span>;
+
+export function Card({ title, sub, action, children, className = "", pad = true }) {
+  return (
+    <section className={`card ${className}`}>
+      {(title || action) && (
+        <header className="card-h">
+          <div>{title && <h3>{title}</h3>}{sub && <p className="muted small">{sub}</p>}</div>
+          {action}
+        </header>
+      )}
+      <div className={pad ? "card-b" : ""}>{children}</div>
+    </section>
+  );
+}
+
+export function PageHead({ title, sub, actions }) {
+  return (
+    <div className="page-head">
+      <div><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>
+      {actions && <div className="row gap">{actions}</div>}
+    </div>
+  );
+}
+
+export const Spinner = ({ label = "Loading…" }) => <div className="spinner"><LuLoaderCircle className="spin" /> {label}</div>;
+export const Typing = () => <span className="typing" aria-label="AI is thinking"><i /><i /><i /></span>;
+
+export function Empty({ icon: I, title, children }) {
+  return <div className="empty">{I && <I />}<b>{title}</b>{children && <div className="muted small">{children}</div>}</div>;
+}
+
+export function ErrorBox({ error, retry }) {
+  if (!error) return null;
+  return <div className="alert bad"><LuCircleX /> <span>{error}</span>{retry && <button className="link" onClick={retry}>Retry</button>}</div>;
+}
+
+export function Modal({ title, onClose, children, wide, footer }) {
+  useEffect(() => {
+    const f = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", f);
+    document.body.classList.add("noscroll");
+    return () => { window.removeEventListener("keydown", f); document.body.classList.remove("noscroll"); };
+  }, [onClose]);
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Close"><LuX /></button></header>
+        <div className="modal-b">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, hint, children, className = "" }) {
+  return <label className={`field ${className}`}><span className="lbl">{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
+}
+
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map(([k, l, n]) => (
+        <button key={k} role="tab" aria-selected={value === k} className={value === k ? "on" : ""} onClick={() => onChange(k)}>
+          {l}{n ? <span className="count">{n}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const SEV = { ok: [LuCircleCheck, "ok"], warn: [LuTriangleAlert, "warn"], error: [LuCircleX, "bad"], info: [LuInfo, "info"] };
+export function SevIcon({ sev }) { const [I, c] = SEV[sev] || SEV.info; return <I className={`sev ${c}`} />; }
+
+export function Verdict({ verdict, errors = 0, warnings = 0, compact }) {
+  const v = verdict === "error"
+    ? ["bad", `Fix ${errors} thing${errors > 1 ? "s" : ""}`, "Errors would get this rejected by Finance."]
+    : verdict === "warn" ? ["warn", "OK — with a note for your approver", `${warnings} warning${warnings > 1 ? "s" : ""}: they don't block you, but the approver sees them.`]
+      : ["ok", "Good to go", "Follows the policy."];
+  if (compact) return <Pill kind={v[0]}>{verdict === "error" ? `${errors} error${errors > 1 ? "s" : ""}` : verdict === "warn" ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "Within policy"}</Pill>;
+  return <div className={`verdict ${v[0]}`}><SevIcon sev={verdict === "error" ? "error" : verdict} /><div><b>{v[1]}</b><span>{v[2]}</span></div></div>;
+}
+
+/* Rule results; `renderInput(check)` lets a page put a fix-it control under a check (taxi reason, attendees…) */
+export function Checks({ items, renderInput, hideOk }) {
+  const order = { error: 0, warn: 1, info: 2, ok: 3 };
+  const list = [...(items || [])].filter((i) => !(hideOk && i.sev === "ok")).sort((a, b) => order[a.sev] - order[b.sev]);
+  if (!list.length) return <p className="muted small">No checks.</p>;
+  return (
+    <ul className="checks">
+      {list.map((c, i) => (
+        <li key={c.id + i} className={c.sev}>
+          <div className="r"><SevIcon sev={c.sev} /><span className="t">{c.text}</span><span className="ref">{c.ref}</span></div>
+          {renderInput && c.input && <div className="fix">{renderInput(c)}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function RecBadge({ rec, big }) {
+  const r = REC[rec];
+  if (!r) return null;
+  return <span className={`rec ${r.cls} ${big ? "big" : ""}`}><SevIcon sev={r.cls === "bad" ? "error" : r.cls} />AI: {r.label}</span>;
+}
+
+const STATUS = { draft: "", submitted: "info", approved: "ok", returned: "warn", rejected: "bad", open: "warn", answered: "ok", closed: "" };
+export const Status = ({ s, children }) => <Pill kind={STATUS[s] ?? ""}>{children || s}</Pill>;
+
+export function CsatButtons({ value, onRate, label = "Was this helpful?" }) {
+  const [v, setV] = useState(value || null);
+  return (
+    <div className="csat">
+      <span>{label}</span>
+      {CSAT.map(([k, e, l]) => (
+        <button key={k} className={v === k ? "on" : ""} disabled={!!v} title={l} aria-label={l} onClick={() => { setV(k); onRate(k); }}>{e}</button>
+      ))}
+    </div>
+  );
+}
+
+/* --- answer text: **bold**, bullet lines and clickable citations like (§5) or (FAQ-2) --- */
+const CITE_RE = /(§\d+(?:\.\d+)?|FAQ-\d+|D\d+\.\d+)/g;
+function inline(text, onCite, key) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((p, i) => {
+    if (p.startsWith("**") && p.endsWith("**")) return <b key={key + "b" + i}>{p.slice(2, -2)}</b>;
+    return p.split(CITE_RE).map((q, j) => (j % 2 === 1
+      ? <button key={key + i + "c" + j} className="cite" onClick={() => onCite && onCite(q.split(".")[0].startsWith("D") ? q : q.replace(/\.\d+$/, ""))}>{q}</button>
+      : <Fragment key={key + i + "t" + j}>{q}</Fragment>));
+  });
+}
+export function Answer({ text, onCite }) {
+  const lines = (text || "").replace(/\r/g, "").split("\n");
+  const out = [];
+  let list = [];
+  const flush = () => { if (list.length) { out.push(<ul key={"u" + out.length}>{list}</ul>); list = []; } };
+  lines.forEach((l, i) => {
+    const m = l.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
+    if (m) list.push(<li key={i}>{inline(m[1], onCite, "l" + i)}</li>);
+    else { flush(); if (l.trim()) out.push(<p key={i}>{inline(l, onCite, "p" + i)}</p>); }
+  });
+  flush();
+  return <div className="answer">{out}</div>;
+}
+
+/* highlight query terms inside a source excerpt (why did the AI pick this?) */
+export function Highlight({ text, terms = [] }) {
+  const t = terms.filter((x) => x && x.length > 2).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!t.length) return <>{text}</>;
+  const re = new RegExp(`(${t.join("|")})`, "gi");
+  return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : <Fragment key={i}>{p}</Fragment>))}</>;
+}
+
+export function Stat({ label, value, sub, status, icon: I }) {
+  return (
+    <div className="stat">
+      <div className="stat-l">{I && <I />}{label}</div>
+      <div className="stat-v">{value}</div>
+      {(sub || status) && <div className="stat-s">{sub && <span>{sub}</span>}{status}</div>}
+    </div>
+  );
+}

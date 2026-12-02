@@ -1,0 +1,118 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+
+/* ---------------- API ---------------- */
+const TOKEN_KEY = "infraflow-token";
+export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
+export const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } };
+
+export async function api(path, { method = "GET", body } = {}) {
+  const t = getToken();
+  let r;
+  try {
+    r = await fetch(path, { method, headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw Object.assign(new Error("Cannot reach the server. Check your connection."), { status: 0 });
+  }
+  let data = null;
+  try { data = await r.json(); } catch { /* empty body */ }
+  if (r.status === 401 && path !== "/api/auth/login") { setToken(null); window.dispatchEvent(new Event("infraflow:logout")); }
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, data });
+  return data;
+}
+
+export function useApi(path) {
+  const [s, set] = useState({ data: null, error: null, loading: true });
+  const alive = useRef(true);
+  const load = useCallback(async () => {
+    if (!path) return;
+    set((x) => ({ ...x, loading: true }));
+    try { const data = await api(path); if (alive.current) set({ data, error: null, loading: false }); }
+    catch (e) { if (alive.current) set({ data: null, error: e.message, loading: false }); }
+  }, [path]);
+  useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, [load]);
+  return { ...s, reload: load, setData: (data) => set((x) => ({ ...x, data: typeof data === "function" ? data(x.data) : data })) };
+}
+
+/* ---------------- router (hash based: works on any static host) ---------------- */
+export function useRoute() {
+  const get = () => (window.location.hash.slice(1) || "/home").split("?")[0];
+  const [h, setH] = useState(get);
+  useEffect(() => { const f = () => { setH(get()); window.scrollTo(0, 0); }; window.addEventListener("hashchange", f); return () => window.removeEventListener("hashchange", f); }, []);
+  const parts = h.split("/").filter(Boolean);
+  return { path: h, page: parts[0] || "home", id: parts[1], sub: parts[2] };
+}
+export const go = (p) => { window.location.hash = p; };
+
+/* ---------------- app context ---------------- */
+export const AppCtx = createContext(null);
+export const useApp = () => useContext(AppCtx);
+
+/* ---------------- toast ---------------- */
+let toastFn = () => {};
+export const toast = (msg, kind = "ok") => toastFn(msg, kind);
+export function Toaster() {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    toastFn = (msg, kind) => {
+      const id = Math.random();
+      setItems((x) => [...x, { id, msg, kind }]);
+      setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), 3600);
+    };
+  }, []);
+  return <div className="toasts" role="status" aria-live="polite">{items.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>)}</div>;
+}
+
+/* ---------------- formatting ---------------- */
+export const krw = (n) => `₩${Math.round(n || 0).toLocaleString("en-US")}`;
+export const num = (n, d = 0) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function fdate(s, withYear = false) {
+  if (!s) return "—";
+  const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+  return `${MON[m - 1]} ${d}${withYear ? ", " + y : ""}`;
+}
+export function ftime(s) { return s && s.length > 11 ? s.slice(11, 16) : ""; }
+export function ago(s) {
+  if (!s) return "";
+  const t = new Date(s.replace(" ", "T") + "+09:00").getTime();
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  return d < 14 ? `${d}d ago` : fdate(s);
+}
+export const ROLE_LABEL = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
+export const REC = {
+  approve: { label: "Approve", cls: "ok", text: "All lines pass the policy checks." },
+  review: { label: "Review", cls: "warn", text: "Within policy except the warnings below." },
+  return: { label: "Return", cls: "bad", text: "Errors must be fixed by the employee." },
+};
+export const CSAT = [["sat", "😊", "Satisfied"], ["neu", "😐", "Neutral"], ["unsat", "☹️", "Not satisfied"]];
+
+/* read a File into a (down-scaled) JPEG data URL — receipts are re-encoded in the browser so uploads stay small */
+export function fileToDataURL(file, max = 1600) {
+  return new Promise((res, rej) => {
+    if (!file.type.startsWith("image/")) return rej(new Error("Please choose an image file (JPG, PNG, HEIC→JPG)."));
+    const r = new FileReader();
+    r.onerror = () => rej(new Error("Could not read the file."));
+    r.onload = () => {
+      const img = new Image();
+      img.onerror = () => rej(new Error("This image format is not supported by your browser."));
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL("image/jpeg", 0.86));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+export function fileToBase64(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onerror = () => rej(new Error("Could not read the file.")); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(file); });
+}

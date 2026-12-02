@@ -114,11 +114,12 @@ def _claude(prompt, images, json_mode, max_tokens):
     d = _post("https://api.anthropic.com/v1/messages",
               {"model": config.CLAUDE_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]},
               {"x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
-    return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+    return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text"), config.CLAUDE_MODEL
 
 
 TRANSIENT = {"http_503", "http_500", "http_502", "http_504", "rate_limited", "unreachable", "empty"}
-LAST = {"model": ""}   # which model actually answered (shown by the Settings test)
+COOLDOWN_S = 60
+_busy: dict = {}   # model → time it last answered "overloaded"; skipped for COOLDOWN_S so users don't wait on it
 
 
 def _gemini_once(model, prompt, images, json_mode, max_tokens):
@@ -146,22 +147,23 @@ def _gemini_once(model, prompt, images, json_mode, max_tokens):
 
 
 def _gemini(prompt, images, json_mode, max_tokens):
-    """Main model with one retry, then the fallback models — a busy model should not break a live demo."""
+    """Newest model first; a model that just said "overloaded" is skipped for a minute and the next one answers."""
     models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
+    now = time.time()
+    ready = [m for m in models if now - _busy.get(m, 0) > COOLDOWN_S] or models[-1:]
     last = None
-    for i, model in enumerate(models):
-        for attempt in range(2 if i == 0 else 1):
-            try:
-                text = _gemini_once(model, prompt, images, json_mode, max_tokens)
-                LAST["model"] = model
-                return text
-            except AIError as e:
-                last = e
-                log.warning("gemini %s failed (%s): %s", model, e.code, str(e)[:200])
-                if i == 0 and e.code not in TRANSIENT:
-                    raise
-                if attempt == 0 and i == 0:
-                    time.sleep(1.5)
+    for i, model in enumerate(ready):
+        try:
+            text = _gemini_once(model, prompt, images, json_mode, max_tokens)
+            _busy.pop(model, None)
+            return text, model
+        except AIError as e:
+            last = e
+            log.warning("gemini %s failed (%s): %s", model, e.code, str(e)[:200])
+            if e.code in TRANSIENT:
+                _busy[model] = time.time()
+            elif model == config.GEMINI_MODEL:
+                raise          # wrong key / bad request: falling back would hide the real problem
     raise last
 
 
@@ -174,7 +176,7 @@ def _openai(prompt, images, json_mode, max_tokens):
     headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"} if config.OPENAI_API_KEY else {}
     d = _post(config.OPENAI_BASE_URL + "/chat/completions", body, headers)
     text = (d.get("choices") or [{}])[0].get("message", {}).get("content") or ""
-    return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+    return re.sub(r"<think>[\s\S]*?</think>", "", text).strip(), config.OPENAI_MODEL
 
 
 ENGINES = {"claude": _claude, "gemini": _gemini, "openai": _openai}
@@ -187,13 +189,14 @@ def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=No
     _check_limits(user_id)
     t = time.time()
     try:
-        text = ENGINES[pid](prompt, list(images), json_mode, max_tokens).strip()
+        text, model = ENGINES[pid](prompt, list(images), json_mode, max_tokens)
+        text = text.strip()
     except AIError as e:
         log.warning("AI call to %s failed: %s %s", pid, e.code, str(e)[:300])
         raise
     if not text:
         raise AIError("empty", "The model returned no text.")
-    return text, pid, int((time.time() - t) * 1000)
+    return text, pid, int((time.time() - t) * 1000), model
 
 
 def parse_json(text: str):
@@ -210,9 +213,8 @@ def test(pid: str):
     if not configured(pid):
         return {"ok": False, "message": "Not configured on the server (.env)."}
     try:
-        LAST["model"] = ""
-        text, _, ms = complete('Reply with the single word "pong".', max_tokens=20, provider=pid, user_id="admin-test")
-        via = f" by {LAST['model']}" + (" (main model busy → fallback)" if pid == "gemini" and LAST["model"] != config.GEMINI_MODEL else "") if pid == "gemini" else ""
+        text, _, ms, model = complete('Reply with the single word "pong".', max_tokens=20, provider=pid, user_id="admin-test")
+        via = f" by {model}" + (" (newest model busy → fallback)" if pid == "gemini" and model != config.GEMINI_MODEL else "")
         return {"ok": True, "message": f"Answered in {ms} ms{via}: {text[:40]}"}
     except AIError as e:
         hint = {"region": "This server's region is not supported by the provider (choose Singapore / Japan / Korea).",

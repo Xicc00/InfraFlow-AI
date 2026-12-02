@@ -97,7 +97,7 @@ def gemini_request_check():
         sent.update(url=url, body=body)
         return {"candidates": [{"content": {"parts": [{"text": "…", "thought": True}, {"text": "pong"}]}, "finishReason": "STOP"}]}
     ai._post = fake_post
-    text, _, _ = ai.complete("ping", max_tokens=20, provider="gemini", user_id="t")
+    text, _, _, model = ai.complete("ping", max_tokens=20, provider="gemini", user_id="t")
     gen = sent["body"]["generationConfig"]
     assert text == "pong" and "gemini-4-hydrogen:generateContent" in sent["url"], sent["url"]
     assert gen["thinkingConfig"] == {"thinkingLevel": "low"} and gen["maxOutputTokens"] >= 8192, gen
@@ -107,6 +107,7 @@ def gemini_request_check():
         raise AssertionError("empty answer must raise")
     except ai.AIError as e:
         assert e.code == "empty"
+    ai._busy.clear()
     calls = []
 
     def busy(url, body, headers):
@@ -116,9 +117,16 @@ def gemini_request_check():
         return {"candidates": [{"content": {"parts": [{"text": "pong"}]}}]}
     ai._post = busy
     ai.time.sleep = lambda s: None
-    text, _, _ = ai.complete("ping", provider="gemini", user_id="t")
-    assert text == "pong" and calls == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash"], calls
-    print("✓ Gemini request: gemini-4-hydrogen, thinkingLevel low, output budget ≥ 8192, thought parts skipped, empty answer → fallback; 503 → retry → gemini-3.8-flash")
+    text, _, _, model = ai.complete("ping", provider="gemini", user_id="t")
+    assert (text, model) == ("pong", "gemini-3.8-flash") and calls == ["gemini-4-hydrogen", "gemini-3.8-flash"], calls
+    calls.clear()
+    ai.complete("ping", provider="gemini", user_id="t")          # within a minute: the busy model is skipped
+    assert calls == ["gemini-3.8-flash"], calls
+    ai._busy["gemini-4-hydrogen"] -= 61                           # a minute later: the newest model is tried again
+    calls.clear()
+    ai.complete("ping", provider="gemini", user_id="t")
+    assert calls[0] == "gemini-4-hydrogen", calls
+    print("✓ Gemini request: gemini-4-hydrogen, thinkingLevel low, output budget ≥ 8192, thought parts skipped, empty answer → fallback; 503 → gemini-3.8-flash, busy model skipped for 60 s")
 
 
 if __name__ == "__main__":

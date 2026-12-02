@@ -120,8 +120,8 @@ If the employee wrote a note, mention it. Plain English, no headings, under 80 w
 
 Report data (JSON): {json.dumps(data, ensure_ascii=False)}"""
     try:
-        text, pid, _ = ai.complete(prompt, max_tokens=300, user_id=user_id)
-        return text or base, pid
+        text, pid, _, model = ai.complete(prompt, max_tokens=300, user_id=user_id)
+        return text or base, model
     except ai.AIError:
         return base, "rules"
 

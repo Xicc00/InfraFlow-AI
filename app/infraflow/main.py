@@ -166,11 +166,11 @@ async def ask(request, user):
     if not question:
         raise HTTPError(400, "Type a question first.")
     r = kb.retrieve(question)
-    mode, provider, ms, warn = "extractive", "rules", 0, None
+    mode, provider, model, ms, warn = "extractive", "rules", "", 0, None
     text = None
     if ai.active() != "offline":
         try:
-            text, provider, ms = await run_in_threadpool(ai.complete, ask_prompt(question, r["chunks"]), (), False, 700, user["id"])
+            text, provider, ms, model = await run_in_threadpool(ai.complete, ask_prompt(question, r["chunks"]), (), False, 700, user["id"])
             mode = "ai"
         except ai.AIError as e:
             warn = ai_message(e) + " Showing the matching policy text instead."
@@ -181,8 +181,8 @@ async def ask(request, user):
     topic = r["topic"] if found and r["topic"] else ("gap" if not found else "other")
     qid = db.insert("questions", user_id=user["id"], department_id=user["department_id"], text=question, answer=text,
                     sources=json.dumps([{k: s[k] for k in ("ref", "title", "doc", "kind")} for s in sources], ensure_ascii=False),
-                    topic=topic, found=1 if found else 0, provider=provider, latency_ms=ms, created_at=db.now_s())
-    return {"id": qid, "answer": text, "found": found, "sources": sources, "mode": mode, "provider": ai.status()["label"] if mode == "ai" else "Offline · policy quotes",
+                    topic=topic, found=1 if found else 0, provider=model or provider, latency_ms=ms, created_at=db.now_s())
+    return {"id": qid, "answer": text, "found": found, "sources": sources, "mode": mode, "provider": f"{ai.PROVIDERS[provider]['name']} · {model}" if mode == "ai" else "Offline · policy quotes",
             "latency_ms": ms, "warning": warn, "tokens": r["tokens"][:12],
             "glossary": [{"term": g["term"], "matched": g["matched"]} for g in r["glossary_hits"]]}
 
@@ -285,9 +285,9 @@ async def scan(request, user):
     fields, source, warn = None, "", None
     if ai.active() != "offline":
         try:
-            text, prov, ms = await run_in_threadpool(ai.complete, OCR_PROMPT, [image], True, 500, user["id"])
+            text, prov, ms, model = await run_in_threadpool(ai.complete, OCR_PROMPT, [image], True, 500, user["id"])
             fields = rules.normalize(ai.parse_json(text), db.today())
-            source = f"AI OCR · {ai.PROVIDERS[prov]['name']} ({ms / 1000:.1f}s)"
+            source = f"AI OCR · {model} ({ms / 1000:.1f}s)"
         except ai.AIError as e:
             warn = ai_message(e)
     if not fields and sample:
@@ -565,8 +565,8 @@ Employee note: {t['detail'] or '-'}
 
 Policy excerpts:
 {chr(10).join(f"[{c['ref']}] {c['title']}: {c['text'][:900]}" for c in r['chunks'][:4])}"""
-    text, prov, _ = await run_in_threadpool(ai.complete, prompt, (), False, 400, user["id"])
-    return {"draft": text, "mode": prov}
+    text, prov, _, model = await run_in_threadpool(ai.complete, prompt, (), False, 400, user["id"])
+    return {"draft": text, "mode": model}
 
 
 @api("admin")
@@ -721,8 +721,8 @@ Use only the data below. Plain English, no headings, under 170 words.
 
 Data (JSON):
 {json.dumps(data, ensure_ascii=False, default=str)}"""
-    text, prov, _ = await run_in_threadpool(ai.complete, prompt, (), False, 600, user["id"])
-    return {"text": text, "mode": prov}
+    text, prov, _, model = await run_in_threadpool(ai.complete, prompt, (), False, 600, user["id"])
+    return {"text": text, "mode": model}
 
 
 @api("admin")

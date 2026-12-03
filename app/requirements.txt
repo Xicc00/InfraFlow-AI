@@ -1,5 +1,6 @@
-starlette>=0.46,<2
-uvicorn>=0.30
-PyJWT>=2.8
-pypdf>=5.0
-python-docx>=1.1
+# Exact versions the test suite runs against (tests/*.py); update them together and re-run the tests.
+starlette==1.7.0
+uvicorn==0.54.0
+PyJWT==2.15.0
+pypdf==6.17.0
+python-docx==1.2.0

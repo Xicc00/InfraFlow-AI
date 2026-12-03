@@ -5,8 +5,7 @@ The AI reads receipts and explains; these rules decide what is within policy.
 import datetime as dt
 import re
 
-from . import i18n
-from .config import RATES
+from . import fx, i18n
 
 CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Other"]
 # Tier A = the "Grade 가" cities of the Korean public overseas-travel table (Moscow left out: special travel advisory, §17.1)
@@ -17,14 +16,30 @@ PER_DIEM_USD = {"A": 100, "other": 70}   # §6.1 — overseas per diem by city t
 KOREA = ["seoul", "busan", "incheon", "daejeon", "daegu", "gwangju", "ulsan", "suwon", "sejong", "jeju", "seongnam",
          "goyang", "changwon", "pohang", "jeonju", "cheongju", "gangneung", "yeosu", "gyeongju", "korea", "서울", "부산", "대전"]
 CAPS = {"Seoul": (180000, "180,000", "KRW"), "Other Korea": (120000, "120,000", "KRW"),
-        "Overseas Tier A": (250 * RATES["USD"], "250", "USD"), "Overseas Other": (180 * RATES["USD"], "180", "USD")}
+        "Overseas Tier A": (250, "250", "USD"), "Overseas Other": (180, "180", "USD")}
+USD_FALLBACK = 1400
+# §13.3: merchant types the corporate card must not be used for (most are blocked by the card company anyway)
+CARD_BLOCKED = ["karaoke", "노래방", "noraebang", "bar ", " bar", "pub", "club", "클럽", "단란주점", "유흥", "golf", "골프", "casino", "카지노",
+                "lottery", "로또", "sauna", "사우나", "massage", "마사지", "beauty", "미용", "gift card", "상품권", "cash advance", "현금서비스"]
+PAYMENTS = ("personal", "corporate")
+
+
+def usd_rate(on=None):
+    return fx.rate("USD", on) or USD_FALLBACK
+
+
+def cap_krw(loc, on=None):
+    amount, _, unit = CAPS[loc]
+    return amount if unit == "KRW" else amount * usd_rate(on)
 TAXI_REASONS = ["Carrying equipment or samples", "No public transport available"]
 ISSUE_LABEL = {
     "COST_CENTER": "Cost Center Code missing or wrong format (§11)", "LATE": "Submitted more than 30 days after the trip (§10)",
     "PREAPPROVAL": "Pre-Approval Number missing (§2)", "HOTEL_CAP": "Hotel above the nightly cap (§5)",
     "TAXI_REASON": "Taxi without a valid reason (§7.2)", "ENT_ATTENDEES": "Client entertainment without attendees / purpose (§8.1)",
     "ENT_PER_PERSON": "Client entertainment above 50,000 KRW per person (§8.2)",
-    "MEAL_PER_DIEM": "Personal meal claimed separately (per diem, §6.2)", "CURRENCY": "Unsupported currency (§9.2)",
+    "MEAL_PER_DIEM": "Personal meal claimed separately (per diem, §6.2)", "CURRENCY": "No exchange rate for the currency (§9.2)",
+    "ENT_CARD": "Client entertainment over 30,000 KRW not on the corporate card (§8.8)", "CARD_HOURS": "Corporate card at night or on a weekend without a reason (§13.7)",
+    "CARD_BLOCKED": "Corporate card at a blocked merchant type (§13.3)",
     "RECEIPT_MISSING": "Receipt missing for 30,000 KRW or more (§9.1)", "DUPLICATE": "Possible duplicate receipt",
     "AIR_CLASS": "Business class without approval (§4.2)", "OUTSIDE_TRIP": "Expense date outside the trip dates (§1.2)",
     "FIELDS": "Required report fields missing (§11)",
@@ -42,9 +57,9 @@ def parse_date(s):
         return None
 
 
-def to_krw(amount, currency):
-    rate = RATES.get((currency or "KRW").upper())
-    return None if rate is None else round((amount or 0) * rate)
+def to_krw(amount, currency, on=None):
+    """KRW at the exchange rate valid on the expense date (§9.2); None when the currency has no rate."""
+    return fx.to_krw(amount, currency, on)
 
 
 def normalize(v: dict, today: dt.date) -> dict:
@@ -88,8 +103,9 @@ def loc_info(f):
 
 # Every rule result is stored as {id, sev, key, vals, ref}; `text` is rendered for the viewer's language (see localize).
 MSG = {
-    "currency": {"en": "Currency {cur} is not in the rate table — Finance converts it on the transaction date.",
-                 "ko": "{cur} 통화는 환율표에 없습니다. 재무팀이 거래일 환율로 환산합니다.", "zh": "{cur} 不在汇率表中，财务部会按交易日汇率换算。"},
+    "currency": {"en": "There is no exchange rate for {cur} — ask Finance to add it (Settings → Exchange rates) or correct the currency. Until then the line counts as 0 KRW and the report cannot be submitted.",
+                 "ko": "{cur} 환율이 없습니다 — 재무팀에 추가를 요청하거나(설정 → 환율) 통화를 고치세요. 그전까지 이 항목은 0원으로 계산되며 보고서를 제출할 수 없습니다.",
+                 "zh": "没有 {cur} 的汇率——请财务添加（设置 → 汇率），或更正币种。在此之前该明细按 0 韩元计算，报销单无法提交。"},
     "receipt_ok_req": {"en": "Itemized receipt attached (required at 30,000 KRW or more).", "ko": "상세 영수증 첨부됨 (30,000원 이상은 필수).", "zh": "已附明细收据（30,000韩元以上必须提供）。"},
     "receipt_ok": {"en": "Itemized receipt attached.", "ko": "상세 영수증 첨부됨.", "zh": "已附明细收据。"},
     "receipt_decl": {"en": "No receipt — a Missing Receipt Declaration signed by your Direct Manager is attached (max. 2 per year).",
@@ -121,6 +137,17 @@ MSG = {
     "air_class": {"en": "Business class needs a flight over 8 hours and Director level, or written Department Head approval.",
                   "ko": "비즈니스석은 8시간 넘는 비행과 이사급 이상이거나, 부서장의 서면 승인이 필요합니다.", "zh": "商务舱需要飞行超过 8 小时且为总监级以上，或有部门负责人的书面批准。"},
     "air_ok": {"en": "Economy class (default).", "ko": "이코노미석 (기본).", "zh": "经济舱（默认）。"},
+    "ent_card_ok": {"en": "Paid with the corporate card (required above 30,000 KRW).", "ko": "법인카드로 결제했습니다 (30,000원 초과 시 필수).", "zh": "已用公司卡支付（超过 30,000 韩元时必须）。"},
+    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above 30,000 KRW. If it was paid with a corporate card, choose it under Paid with.",
+                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — 30,000원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드로 결제했다면 '결제 수단'에서 선택하세요.",
+                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 30,000 韩元时，税法不认可个人卡凭证。如果是用公司卡付的，请在“支付方式”中选择。"},
+    "card_blocked": {"en": "\"{merchant}\" looks like a merchant type the corporate card must not be used for (bars, karaoke, golf, saunas, gift certificates…). Explain or repay it to Finance.",
+                     "ko": "\"{merchant}\"은(는) 법인카드 사용 제한 업종(주점, 노래방, 골프장, 사우나, 상품권 등)으로 보입니다. 사유를 적거나 재무팀에 반납하세요.",
+                     "zh": "“{merchant}”看起来属于公司卡禁止使用的商户类型（酒吧、KTV、高尔夫、桑拿、礼品券等）。请说明理由，或退还给财务。"},
+    "card_hours": {"en": "Corporate card used {when} — write the business reason.", "ko": "법인카드를 {when} 사용했습니다 — 업무 사유를 적으세요.", "zh": "公司卡在{when}使用——请填写业务理由。"},
+    "advance_deducted": {"en": "Travel advance of {adv} KRW is deducted from the reimbursement.", "ko": "출장 가지급금 {adv}원이 지급액에서 차감됩니다.", "zh": "出差预支款 {adv} 韩元将从报销额中扣除。"},
+    "advance_owed": {"en": "Travel advance of {adv} KRW is more than the claim — repay {owed} KRW to the company within 10 business days.",
+                     "ko": "출장 가지급금 {adv}원이 청구액보다 많습니다 — {owed}원을 10영업일 이내에 회사에 반납하세요.", "zh": "出差预支款 {adv} 韩元超过报销额——请在 10 个工作日内向公司退还 {owed} 韩元。"},
     "dup_image": {"en": "This receipt image was already submitted (expense #{id}).", "ko": "이 영수증 이미지는 이미 제출되었습니다 (경비 #{id}).", "zh": "这张收据图片已经提交过（费用 #{id}）。"},
     "dup_same": {"en": "Same merchant, date and amount as expense #{id} — possible duplicate.", "ko": "경비 #{id}와 가맹점·날짜·금액이 같습니다 — 중복 가능성이 있습니다.", "zh": "与费用 #{id} 的商户、日期、金额相同——可能重复报销。"},
     "fields": {"en": "Fill in: {fields}.", "ko": "입력하세요: {fields}.", "zh": "请填写：{fields}。"},
@@ -143,7 +170,7 @@ MSG = {
     "per_diem": {"en": "{days} day(s) × {rate}", "ko": "{days}일 × {rate}", "zh": "{days} 天 × {rate}"},
     "per_diem_meals": {"en": " − 30% on {m} day(s) with meals provided", "ko": " − 식사 제공 {m}일 30% 차감", "zh": "，提供餐食的 {m} 天减 30%"},
 }
-TRANSLATED_VALS = ("loc", "reason")
+TRANSLATED_VALS = ("loc", "reason", "when")
 
 
 def render(key: str, vals: dict) -> str:
@@ -180,14 +207,14 @@ def _item(i, sev, key, ref, inp=None, **vals):  # noqa: D401 — text is stored 
     return {"id": i, "sev": sev, "key": key, "vals": vals, "text": text, "ref": ref, **({"input": inp} if inp else {})}
 
 
-def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None):
+def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None, payment="personal"):
     """Checks for one expense line. Returns a list of {id, sev: error|warn|ok|info, key, vals, text, ref, input?}."""
     out = []
     def add(i, sev, key, ref, inp=None, **vals):
         out.append(_item(i, sev, key, ref, inp, **vals))
-    krw = to_krw(f["total"], f["currency"])
+    krw = to_krw(f["total"], f["currency"], f["date"])
     if krw is None:
-        add("CURRENCY", "warn", "currency", "§9.2", cur=f["currency"])
+        add("CURRENCY", "error", "currency", "§9.2", cur=f["currency"])
         krw = 0
     korea, loc = loc_info(f)
     if has_receipt:
@@ -207,7 +234,7 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
     if cat == "Hotel":
         n = max(1, f.get("nights") or 1)
         per = krw / n
-        cap = CAPS[loc]
+        cap = (cap_krw(loc, f["date"]),) + CAPS[loc][1:]
         if per <= cap[0]:
             add("HOTEL_OK", "ok", "hotel_ok", "§5", per=fmt(per), cap_num=cap[1], cap_unit=cap[2], loc=loc)
         else:
@@ -241,11 +268,29 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("ENT_OK", "ok", "ent_ok", "§8.1", n=len(names))
         else:
             add("ENT_ATTENDEES", "error", "ent_attendees", "§8.1", "ent")
+        if krw > 30000:
+            if payment == "corporate":
+                add("ENT_CARD_OK", "ok", "ent_card_ok", "§8.8")
+            else:
+                add("ENT_CARD", "error", "ent_card", "§8.8, §13", "payment", amt=fmt(krw))
     elif cat == "Airfare":
         if extra.get("cabin") == "Business":
             add("AIR_CLASS", "warn", "air_class", "§4.2", "cabin")
         else:
             add("AIR_OK", "ok", "air_ok", "§4.1", "cabin")
+    if payment == "corporate":
+        low = f" {(f.get('merchant') or '').lower()} "
+        if any(k in low for k in CARD_BLOCKED):
+            add("CARD_BLOCKED", "warn", "card_blocked", "§13.3", merchant=f.get("merchant") or "")
+        tm = f.get("time") or ""
+        try:
+            night = int(tm.split(":")[0]) >= 23 or int(tm.split(":")[0]) < 6
+        except ValueError:
+            night = False
+        day = parse_date(f["date"])
+        weekend = bool(day and day.weekday() >= 5)
+        if (night or weekend) and len((extra.get("cardReason") or "").strip()) < 5:
+            add("CARD_HOURS", "warn", "card_hours", "§13.7", "cardReason", when="at night" if night else "on a weekend")
     for o in others:
         if receipt_hash and o.get("receipt_hash") == receipt_hash:
             add("DUPLICATE", "error", "dup_image", "§9.1", id=o["id"])
@@ -270,7 +315,7 @@ def per_diem(report) -> dict:
     days = (e - s).days + 1
     overseas = bool(report.get("overseas"))
     tier = ("A" if is_tier_a(report.get("destination")) else "other") if overseas else ""
-    rate = PER_DIEM_USD[tier] * RATES["USD"] if overseas else 50000
+    rate = PER_DIEM_USD[tier] * usd_rate(report.get("start_date")) if overseas else 50000
     meals = min(days, max(0, int(report.get("meals_provided") or 0)))
     total = round(rate * days - rate * 0.3 * meals)
     return {"days": days, "rate_krw": rate, "total_krw": total, "meals": meals, "overseas": overseas, "tier": tier,
@@ -312,6 +357,9 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
     pdiem = per_diem(report)
     exp_total = sum(e.get("amount_krw") or 0 for e in expenses)
     total = exp_total + pdiem["total_krw"]
+    corporate = sum(e.get("amount_krw") or 0 for e in expenses if (e.get("payment") or "personal") == "corporate")
+    advance = int(report.get("advance_krw") or 0) if report.get("advance_status") in ("paid", "settled") else 0
+    payout = total - corporate - advance          # §12.3 corporate card lines are not reimbursed; §12.4 / §14.3 advance first
     pa_ok = bool(re.match(r"^PA-\d{4}-\d{3}$", (report.get("preapproval") or "").strip()))
     if report.get("overseas"):
         add("PA_OK", "ok", "pa_ok", "§2.1", pa=report["preapproval"]) if pa_ok else add("PREAPPROVAL", "error", "pa_overseas", "§2.1")
@@ -333,6 +381,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
             add("DEADLINE_OK", "ok", "deadline_left", "§10.1", left=max(0, 30 - age))
     if not expenses:
         add("NO_LINES", "warn", "no_lines", "§11")
+    if advance:
+        add("ADVANCE", "info", "advance_owed" if payout < 0 else "advance_deducted", "§12.4, §14.3", adv=fmt(advance), owed=fmt(-payout))
     for e in expenses:
         for c in (e.get("checks") or []):
             if c["sev"] in ("error", "warn") and c["id"] not in ("OVERSEAS",):
@@ -341,7 +391,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
     chain = chain_for(total, late)
     v, errs, warns = verdict(items)
     return {"items": items, "verdict": v, "errors": errs, "warnings": warns, "per_diem": pdiem, "expenses_krw": exp_total,
-            "total_krw": total, "chain": [s[0] for s in chain], "chain_roles": [s[1] for s in chain]}
+            "total_krw": total, "corporate_krw": corporate, "advance_krw": advance, "payout_krw": payout,
+            "chain": [s[0] for s in chain], "chain_roles": [s[1] for s in chain]}
 
 
 def localize_pre(pre: dict) -> dict:
@@ -353,7 +404,7 @@ def localize_pre(pre: dict) -> dict:
     pd = pre.get("per_diem") or {}
     if pd.get("days"):
         overseas = pd.get("overseas", pd.get("rate_krw", 0) > 50000)
-        tier = pd.get("tier") or ("A" if pd.get("rate_krw", 0) >= PER_DIEM_USD["A"] * RATES["USD"] else "other")
+        tier = pd.get("tier") or ("A" if pd.get("rate_krw", 0) >= PER_DIEM_USD["A"] * USD_FALLBACK else "other")
         pre["per_diem"] = {**pd, "label": per_diem_label(pd["days"], pd.get("meals", 0), overseas, tier)}
     pre["chain_labels"] = [i18n.w(c) for c in pre.get("chain", [])]
     return pre

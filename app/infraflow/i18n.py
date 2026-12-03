@@ -26,6 +26,7 @@ def fmt(template: dict, **vals) -> str:
 
 # shared vocabulary
 WORDS = {
+    "at night": {"ko": "심야에", "zh": "深夜"}, "on a weekend": {"ko": "주말에", "zh": "周末"},
     "The AI is busy or the usage limit was reached. Please try again in a moment.": {"ko": "AI가 바쁘거나 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.", "zh": "AI 正忙或已达到使用上限，请稍后再试。"},
     "The AI model is overloaded right now (Google side).": {"ko": "지금 AI 모델이 과부하 상태입니다 (Google 측).", "zh": "AI 模型当前负载过高（Google 侧）。"},
     "No AI model is configured on the server.": {"ko": "서버에 AI 모델이 설정되어 있지 않습니다.", "zh": "服务器上没有配置 AI 模型。"},

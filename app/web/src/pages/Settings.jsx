@@ -1,9 +1,9 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
-import { BackupsCard, HttpsCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { BackupsCard, HttpsCard, JobsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 
 export default function Settings() {
   const { me, refresh } = useApp();
@@ -21,6 +21,10 @@ export default function Settings() {
   const setActive = async (u, active) => {
     try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { active } }); users.reload(); audit.reload();
       toast(t(active ? "{name} can sign in again" : "{name} is deactivated and signed out everywhere", { name: u.name })); }
+    catch (e) { toast(e.message, "bad"); }
+  };
+  const setCard = async (u, on) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { corporate_card: on } }); users.reload(); toast(t(on ? "Corporate card registered for {name}" : "Corporate card removed for {name}", { name: u.name })); }
     catch (e) { toast(e.message, "bad"); }
   };
   const setRole = async (u, role) => {
@@ -75,7 +79,9 @@ export default function Settings() {
               <thead><tr><th>{t("Name")}</th><th>{t("Role")}</th><th>{t("Last sign-in")}</th>{admin && <th />}</tr></thead>
               <tbody>{users.data.map((u) => (
                 <tr key={u.id} className={u.active ? "" : "inactive"}>
-                  <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>}<div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
+                  <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>} {u.corporate_card ? <Pill><LuCreditCard /> {t("card")}</Pill> : null}
+                    {u.delegate && <Pill kind="info">{t("away · {name} approves", { name: u.delegate })}</Pill>}
+                    <div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
                   <td>{admin && u.id !== me.user.id ? (
                     <select value={u.role} onChange={(e) => setRole(u, e.target.value)} aria-label={t("Role")}>
                       {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
@@ -83,6 +89,7 @@ export default function Settings() {
                   <td className="muted small">{u.last_login ? ago(u.last_login) : t("never")}</td>
                   {admin && <td className="r nowrap">{u.id !== me.user.id && (
                     <span className="row gap">
+                      <button className={`icon-btn ${u.corporate_card ? "on" : ""}`} title={t(u.corporate_card ? "Remove corporate card" : "Register corporate card (§13.1)")} aria-label={t("Corporate card")} onClick={() => setCard(u, !u.corporate_card)}><LuCreditCard /></button>
                       <button className="icon-btn" title={t("Reset password")} aria-label={t("Reset password")} onClick={() => resetPw(u)}><LuKeyRound /></button>
                       {u.active
                         ? <button className="icon-btn" title={t("Deactivate")} aria-label={t("Deactivate")} onClick={() => setActive(u, false)}><LuUserX /></button>
@@ -116,6 +123,10 @@ export default function Settings() {
           </table>
         )}
       </Card>
+      <div className="grid2">
+        <RatesCard admin={admin} />
+        <div className="stack"><NotificationsCard admin={admin} /><JobsCard admin={admin} /></div>
+      </div>
       <div className="grid2">
         <SecurityCard />
         <div className="stack"><BackupsCard admin={admin} /><HttpsCard /></div>

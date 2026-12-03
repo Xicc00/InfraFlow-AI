@@ -69,6 +69,36 @@ docker run --rm -v app_infraflow-data:/data alpine sh -c 'cp /data/backups/<file
 sudo bash deploy/update.sh
 ```
 
+### E-mail notifications
+
+Every step of the workflow notifies the next person in the app (the bell). To e-mail them too, put the company's mail
+server in `.env` and restart:
+
+```
+SMTP_HOST=smtp.your-company.com      # or smtp.gmail.com / smtp.office365.com / Alibaba DirectMail
+SMTP_PORT=587
+SMTP_SECURITY=starttls               # starttls (587) | ssl (465) | none
+SMTP_USER=infraflow@your-company.com
+SMTP_PASSWORD=…                      # an app password; never paste it into a chat
+SMTP_FROM=infraflow@your-company.com
+APP_URL=https://43.108.56.203        # links in the e-mails
+```
+
+Settings → **Notifications** → **Send a test**. Demo and example addresses (`*.demo`, `example.com`) are never mailed.
+
+### Exchange rates
+
+The built-in rates are demo reference values. Either Finance enters its rates in Settings → **Exchange rates** (each with
+the date it is valid from), or set `FX_AUTO=true` to store the ECB reference rates every working day at 01:00 (Frankfurter API,
+no key; the server needs outgoing internet). Lines not yet submitted are repriced when a rate changes.
+
+### Personal information
+
+Settings shows the notice the app generates from the settings in force (which AI service receives questions and receipt
+images, retention periods). In a real installation (`DEMO_MODE=false`) everyone acknowledges it once. Set
+`PRIVACY_CONTACT` (e.g. `Kim Privacy, privacy@your-company.com`). With a cloud AI (Gemini, Claude) questions and receipt
+images leave Korea — have the company's privacy officer confirm the notice/consent, or use the on-premise model (§7).
+
 ### Security settings worth knowing
 
 `SECRET_KEY` signs sign-in tokens and receipt links (setup-ubuntu.sh writes a random one; a missing or example key is replaced
@@ -144,5 +174,6 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
   The **Knowledge base** page shows how many sections are indexed and has a **Build index** button.
 * Keep the AI limits in `.env`. Daily database backups are on by default (Settings → Backups); copy the whole
   `app_infraflow-data` volume off the server weekly.
+* Register corporate cards in Settings → People (card icon, §13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
 * People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
   shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).

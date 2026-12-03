@@ -94,7 +94,7 @@ def compute():
     decided = [a for a in ap if a["decided_at"]]
     hours = [(dt.datetime.fromisoformat(a["decided_at"]) - dt.datetime.fromisoformat(a["created_at"])).total_seconds() / 3600 for a in decided]
     pending = [a for a in ap if not a["decision"]]
-    agree_base = [a for a in decided if a["step"] == 1 and a["ai_rec"] in ("approve", "return")]
+    agree_base = [a for a in decided if abs(a["step"]) == 1 and a["ai_rec"] in ("approve", "return")]
     agree = sum(1 for a in agree_base if (a["ai_rec"] == "approve") == (a["decision"] == "approve"))
     fb = db.q("SELECT ai_feedback FROM reports WHERE ai_feedback IS NOT NULL")
     approvals = {"decided": len(decided), "avg_hours": round(sum(hours) / len(hours), 1) if hours else None,

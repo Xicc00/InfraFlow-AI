@@ -1,7 +1,7 @@
 """④ Admin desk: questions the AI could not answer, drafted replies, publishing answers as FAQ."""
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, db, kb, quality
+from .. import ai, db, kb, notify, quality
 from ..config import COMPANY
 from .common import HTTPError, api, body, pid, must, R
 
@@ -85,6 +85,7 @@ async def answer_ticket(request, user):
         cid = kb.add_faq((b.get("faq_question") or t["subject"]).strip(), answer, user["id"], t["id"])
     db.update("tickets", t["id"], status="answered", answer=answer, answered_by=user["id"], answered_at=db.now_s(), seen=0, faq_chunk_id=cid)
     db.audit(user["id"], "answer", "ticket", t["id"], "published to FAQ" if cid else "")
+    notify.send(t["user_id"], "ticket_answered", link="/requests", subject=t["subject"][:120])
     if cid and cid != t["faq_chunk_id"]:
         quality.run_regression_async("FAQ published from a ticket", user["id"])
     return ticket_out(db.q1("SELECT * FROM tickets WHERE id=?", t["id"]))

@@ -12,7 +12,9 @@ InfraFlow AI is an AI business model and working MVP built for the final-term as
 > sign-in with four roles (employee, manager, Admin desk, executive), receipt OCR into expense reports with per diem and approval chain,
 > approvals with an AI recommendation, Admin-desk tickets that become FAQ answers, document upload, and live KPIs for executives.
 > Answer quality is a closed loop (review → reason → FAQ fix → automatic regression check after every knowledge-base change, plus an
-> OCR benchmark), with server-side sign-out, sign-in throttling, versioned database migrations and daily backups.
+> OCR benchmark), with server-side sign-out, sign-in throttling, versioned database migrations and daily backups. The workflow runs to
+> payroll: exchange rates by date, corporate-card and travel-advance rules, delegates and automatic escalation, a Finance payment step
+> with payroll/accounting exports, e-mail notifications and a personal-information notice with retention clean-up.
 > It runs on a laptop, on any Docker server, or fully on-premise with a local model. Deploy guide: [app/docs/DEPLOY.md](app/docs/DEPLOY.md).
 >
 > ![Approvals with AI recommendations](assets/screenshots/app-approvals.png)

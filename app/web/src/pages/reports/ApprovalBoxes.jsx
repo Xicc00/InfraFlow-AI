@@ -30,13 +30,15 @@ export function ApprovalBoxes({ r }) {
               {a && a.decision ? <Seal kind={a.decision} name={lastName(a.approver)} date={stampDate(a.decided_at)} fresh={isFresh(a.decided_at)} />
                 : a ? <span className="gbox-wait">{t("waiting")}<br />{ago(a.created_at)}</span> : <span className="gbox-empty">—</span>}
             </div>
-            <div className="gbox-f">{a ? a.approver : t("not yet")}</div>
+            <div className="gbox-f" title={a && a.behalf_name ? t("for {name} (대결, §3.3)", { name: a.behalf_name }) : a && a.escalated_from_name ? t("escalated from {name} (§3.1)", { name: a.escalated_from_name }) : ""}>
+              {a ? a.approver : t("not yet")}{a && a.behalf_name ? <small className="gbox-by">{t("for {name}", { name: a.behalf_name })}</small> : null}
+              {a && a.escalated_from_name ? <small className="gbox-by">{t("escalated")}</small> : null}</div>
           </div>
         ))}
       </div>
-      {(r.approvals || []).filter((a) => a.comment).map((a) => <p key={a.id} className="gyeol-note"><b>{a.approver}:</b> {a.comment}</p>)}
+      {(r.approvals || []).filter((a) => a.comment).map((a) => <p key={a.id} className="gyeol-note"><b>{a.approver}{Math.abs(a.step) === 99 ? ` · ${t("Finance check")}` : ""}:</b> {t(a.comment)}</p>)}
       <p className="gyeol-pay">{r.payment_date
-        ? <>{t(r.paid ? "Paid with payroll on {date} (§12.1)" : "Will be paid with payroll on {date} (§12.1)", { date: fdate(r.payment_date, true) })}</>
+        ? <>{t(r.paid ? "Paid with payroll on {date} (§12.1)" : "Finance checks it and pays it with payroll on {date} (§3.5, §12.1)", { date: fdate(r.payment_date, true) })}</>
         : <>{t("Route by total claim (§3). Approved reports are paid with payroll on the 25th (§12.1).")}</>}</p>
     </section>
   );

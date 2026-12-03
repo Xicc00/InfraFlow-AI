@@ -12,8 +12,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import auth, backup, config, db, seed
-from .api import account, admin, ask, insights, knowledge, quality, receipts, reports, tickets
+from . import auth, config, db, fx, jobs, seed
+from .api import account, admin, ask, insights, knowledge, payments, quality, receipts, reports, tickets
 from .config import COMPANY, STATIC_DIR
 
 log = logging.getLogger("infraflow")
@@ -32,7 +32,7 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
-routes = [r for m in (account, ask, receipts, reports, tickets, knowledge, quality, insights, admin) for r in m.routes]
+routes = [r for m in (account, ask, receipts, reports, payments, tickets, knowledge, quality, insights, admin) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 if STATIC_DIR.exists():
@@ -64,6 +64,7 @@ class SecurityHeaders:
 async def lifespan(app):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     db.init()
+    fx.ensure_defaults()
     db.set_setting("company", COMPANY)
     if config.SEED_DEMO:
         seed.seed_if_empty()
@@ -72,7 +73,7 @@ async def lifespan(app):
         db.insert("users", email=config.ADMIN_EMAIL, name="Administrator", role="admin", department_id=d["id"], title="Administrator",
                   pw_hash=auth.hash_pw(config.ADMIN_PASSWORD), pilot=0, created_at=db.now_s())
     log.info("InfraFlow AI %s · database schema v%s · demo mode %s", config.VERSION, db.version(), config.DEMO_MODE)
-    task = asyncio.create_task(backup.scheduler())
+    task = asyncio.create_task(jobs.scheduler())
     yield
     task.cancel()
 

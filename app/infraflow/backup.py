@@ -1,11 +1,10 @@
 """Database backups: a consistent copy of the live SQLite file (online backup API, safe while people use the app).
 
-- daily at BACKUP_HOUR (business time), keeping the newest BACKUP_KEEP daily copies;
+- daily at BACKUP_HOUR (business time, see jobs.py), keeping the newest BACKUP_KEEP daily copies;
 - before every schema migration (kept: the newest 5);
 - on demand from Settings → Backups (admins can also download a copy to keep off the server).
 Receipt images are content-addressed files in DATA_DIR/uploads; copy the whole volume for a full off-site backup (DEPLOY.md).
 """
-import asyncio
 import contextlib
 import datetime as dt
 import logging
@@ -78,19 +77,11 @@ def status():
             "count": len(items), "total_size": sum(b["size"] for b in items), "schema_version": db.version()}
 
 
-def _seconds_until_next_run():
-    now = db.now()
-    nxt = now.replace(hour=config.BACKUP_HOUR, minute=0, second=0)
-    if nxt <= now:
-        nxt += dt.timedelta(days=1)
-    return (nxt - now).total_seconds()
-
-
 _lock_file = None
 
 
-def _take_lock():
-    """Only one process runs the daily schedule (the HTTP and HTTPS containers share the data volume)."""
+def take_lock():
+    """Only one process runs the scheduled jobs (the HTTP and HTTPS containers share the data volume)."""
     global _lock_file
     try:
         import fcntl
@@ -100,23 +91,3 @@ def _take_lock():
         return True
     except (OSError, ImportError):
         return False
-
-
-async def scheduler():
-    if not config.BACKUPS or not _take_lock():
-        return
-    last = listing()
-    daily = [b for b in last if b["kind"] == "daily"]
-    if not daily or (db.now() - dt.datetime.fromisoformat(daily[0]["created_at"])).total_seconds() > 26 * 3600:
-        await asyncio.sleep(60)                  # catch up once shortly after start-up if a day was missed
-        await _run()
-    while True:
-        await asyncio.sleep(_seconds_until_next_run())
-        await _run()
-
-
-async def _run():
-    try:
-        await asyncio.to_thread(create, "daily")
-    except Exception as e:  # keep the app running; Settings shows the last successful backup
-        log.error("daily backup failed: %s", e)

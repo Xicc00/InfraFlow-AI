@@ -28,7 +28,7 @@ export default function Home() {
         <div className="grid2">
           <Card title={t("My reports")} action={<a className="link" href="#/reports">{t("All reports")}</a>}>
             {data.next_payment && (
-              <div className="pay"><LuWallet /><span><span>{tj("{amount} will be paid on {date}", { amount: <b>{krw(data.next_payment.total_krw)}</b>, date: <b>{fdate(data.next_payment.payment_date, true)}</b> })}</span><small>{data.next_payment.code} · {data.next_payment.title} {t("(§12.1: paid with payroll on the 25th)")}</small></span></div>
+              <div className="pay"><LuWallet /><span><span>{tj("{amount} will be paid on {date}", { amount: <b>{krw(data.next_payment.payout_krw ?? data.next_payment.total_krw)}</b>, date: <b>{fdate(data.next_payment.payment_date, true)}</b> })}</span><small>{data.next_payment.code} · {data.next_payment.title} {t("(§12.1: paid with payroll on the 25th)")}</small></span></div>
             )}
             {data.reports.length ? (
               <ul className="list">

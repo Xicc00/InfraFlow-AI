@@ -31,25 +31,26 @@ export function ReportForm({ initial, onSave, onClose, title }) {
 export function EditExpense({ e, reportId, onClose, onSaved }) {
   const [f, setF] = useState({ merchant: e.merchant, date: e.date, time: e.time, total: e.amount, currency: e.currency, category: e.category, city: e.city, nights: e.nights, persons: e.persons });
   const [extra, setExtra] = useState(e.extra || {});
+  const [payment, setPayment] = useState(e.payment || "personal");
   const [checks, setChecks] = useState(e.checks);
   const [busy, setBusy] = useState(false);
   const timer = useRef(null);
   useEffect(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => api("/api/receipts/check", { method: "POST", body: { fields: f, extra, receipt: e.receipt, receipt_hash: e.receipt_hash, report_id: reportId, expense_id: e.id } })
+    timer.current = setTimeout(() => api("/api/receipts/check", { method: "POST", body: { fields: f, extra, payment, receipt: e.receipt, receipt_hash: e.receipt_hash, report_id: reportId, expense_id: e.id } })
       .then((r) => setChecks(r.checks)).catch(() => {}), 300);
-  }, [f, extra]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [f, extra, payment]); // eslint-disable-line react-hooks/exhaustive-deps
   const setField = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setBusy(true);
-    try { await api(`/api/expenses/${e.id}`, { method: "PATCH", body: { fields: f, extra } }); onSaved(); onClose(); } catch (x) { toast(x.message, "bad"); }
+    try { await api(`/api/expenses/${e.id}`, { method: "PATCH", body: { fields: f, extra, payment } }); onSaved(); onClose(); } catch (x) { toast(x.message, "bad"); }
     setBusy(false);
   };
   return (
     <Modal wide title={`${t("Edit")} · ${e.merchant || t(e.category)}`} onClose={onClose} footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" loading={busy} onClick={save}>{t("Save line")}</Btn></>}>
       <div className="edit-grid">
-        <div>{e.receipt_url ? <img className="thumb-lg" src={e.receipt_url} alt={t("Receipt")} /> : <Pill>{t("Paper receipt on file")}</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} /></div>
-        <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField)} /></div>
+        <div>{e.receipt_url ? <img className="thumb-lg" src={e.receipt_url} alt={t("Receipt")} /> : <Pill>{t("Paper receipt on file")}</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} payment={payment} setPayment={setPayment} /></div>
+        <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField, setPayment)} /></div>
       </div>
     </Modal>
   );

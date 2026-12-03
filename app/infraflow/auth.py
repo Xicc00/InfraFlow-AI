@@ -106,6 +106,7 @@ def end_all_sessions(user_id: int):
 
 def load_user(user_id: int):
     return db.q1("""SELECT u.id,u.email,u.name,u.role,u.title,u.department_id,u.pilot,u.active,u.tv,u.pw_changed_at,
+                           u.corporate_card,u.delegate_id,u.away_until,u.lang,u.privacy_ack,
                            d.name AS department, d.cost_center
                     FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?""", user_id)
 

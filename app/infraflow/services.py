@@ -2,7 +2,7 @@
 import datetime as dt
 import json
 
-from . import ai, auth, db, i18n, rules
+from . import ai, auth, config, db, i18n, notify, rules
 
 
 class Forbidden(Exception):
@@ -35,21 +35,28 @@ def trip_of(report):
     return {"start": s, "end": e} if s and e else None
 
 
-def compute_checks(fields, extra, user_id, receipt, receipt_hash, report=None, exclude_id=None, today=None):
+def clean_payment(p):
+    return p if p in rules.PAYMENTS else "personal"
+
+
+def compute_checks(fields, extra, user_id, receipt, receipt_hash, report=None, exclude_id=None, today=None, payment="personal"):
     others = db.q("SELECT id,merchant,date,amount,receipt_hash FROM expenses WHERE user_id=? AND id IS NOT ?", user_id, exclude_id)
     return rules.check_expense(fields, extra or {}, today or db.today(),
                                has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
-                               others=others, receipt_hash=receipt_hash, trip=trip_of(report))
+                               others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment))
 
 
-def save_expense(user, fields, extra, receipt=None, receipt_hash=None, source="Manual entry", report=None, created_at=None, log=True, csat=None):
+def save_expense(user, fields, extra, receipt=None, receipt_hash=None, source="Manual entry", report=None, created_at=None, log=True, csat=None,
+                 payment="personal"):
     f = rules.normalize(fields, db.today())
-    krw = rules.to_krw(f["total"], f["currency"]) or 0
-    checks = compute_checks(f, extra, user["id"], receipt, receipt_hash, report)
+    krw = rules.to_krw(f["total"], f["currency"], f["date"]) or 0
+    payment = clean_payment(payment)
+    checks = compute_checks(f, extra, user["id"], receipt, receipt_hash, report, payment=payment)
     eid = db.insert("expenses", report_id=report["id"] if report else None, user_id=user["id"], merchant=f["merchant"], date=f["date"],
                     time=f["time"], amount=f["total"], currency=f["currency"], amount_krw=krw, category=f["category"], city=f["city"],
                     nights=f["nights"], persons=f["persons"], extra=json.dumps(extra or {}, ensure_ascii=False), receipt=receipt,
-                    receipt_hash=receipt_hash, source=source, checks=json.dumps(checks, ensure_ascii=False), created_at=created_at or db.now_s())
+                    receipt_hash=receipt_hash, source=source, checks=json.dumps(checks, ensure_ascii=False), created_at=created_at or db.now_s(),
+                    payment=payment)
     if log:
         issues = sorted({c["id"] for c in checks if c["sev"] in ("error", "warn")})
         db.insert("checks_log", user_id=user["id"], department_id=user["department_id"], expense_id=eid, issues=json.dumps(issues),
@@ -62,8 +69,12 @@ def recheck_expense(eid):
     report = db.q1("SELECT * FROM reports WHERE id=?", e["report_id"]) if e["report_id"] else None
     f = {"merchant": e["merchant"], "date": e["date"], "time": e["time"], "total": e["amount"], "currency": e["currency"],
          "category": e["category"], "city": e["city"], "nights": e["nights"], "persons": e["persons"]}
-    checks = compute_checks(f, db.jload(e["extra"], {}), e["user_id"], e["receipt"], e["receipt_hash"], report, exclude_id=eid)
-    db.update("expenses", eid, checks=json.dumps(checks, ensure_ascii=False))
+    checks = compute_checks(f, db.jload(e["extra"], {}), e["user_id"], e["receipt"], e["receipt_hash"], report, exclude_id=eid,
+                            payment=e.get("payment") or "personal")
+    cols = {"checks": json.dumps(checks, ensure_ascii=False)}
+    if not report or report["status"] in ("draft", "returned"):          # amounts of submitted reports stay as approved
+        cols["amount_krw"] = rules.to_krw(e["amount"], e["currency"], e["date"]) or 0
+    db.update("expenses", eid, **cols)
 
 
 # ---------------- reports ----------------
@@ -156,6 +167,26 @@ Report data (JSON): {json.dumps(data, ensure_ascii=False)}"""
     return "", "rules"
 
 
+RANK = {"employee": 0, "manager": 1, "admin": 1, "executive": 2}
+
+
+def effective_approver(uid, day, submitter_id):
+    """§3.3 대결: while an approver is away, the delegate registered in the system approves on their behalf
+    (same job level or higher). Returns (approver_id, on_behalf_of)."""
+    u = db.q1("SELECT id, role, away_until, delegate_id FROM users WHERE id=?", uid)
+    if u and u["delegate_id"] and u["away_until"] and u["away_until"] >= str(day)[:10]:
+        d = db.q1("SELECT id, role, active FROM users WHERE id=?", u["delegate_id"])
+        if d and d["active"] and d["id"] != submitter_id and RANK.get(d["role"], 0) >= RANK.get(u["role"], 0):
+            return d["id"], u["id"]
+    return uid, None
+
+
+def report_vals(r):
+    emp = db.q1("SELECT name FROM users WHERE id=?", r["user_id"])
+    return {"title": r.get("title") or r.get("destination") or r.get("code"), "employee": emp["name"] if emp else "",
+            "amount": rules.fmt(r.get("total_krw") or 0)}
+
+
 def submit(report, user, note="", at=None, use_ai=True):
     at = at or db.now()
     pre = precheck(report, today=at.date(), submitted_on=at.date())
@@ -163,8 +194,10 @@ def submit(report, user, note="", at=None, use_ai=True):
     report = {**report, "note": note}
     summary, _ = ai_summary(report, pre, emp, user["id"]) if use_ai else ("", "rules")
     db.update("reports", report["id"], status="submitted", note=note, total_krw=pre["total_krw"], ai_rec=rules.recommendation(pre),
-              ai_summary=summary, ai_checks=json.dumps(pre, ensure_ascii=False), ai_feedback=None, submitted_at=at.isoformat(), decided_at=None)
+              ai_summary=summary, ai_checks=json.dumps(pre, ensure_ascii=False), ai_feedback=None, submitted_at=at.isoformat(), decided_at=None,
+              finance_comment=None)
     db.ex("DELETE FROM approvals WHERE report_id=? AND decision IS NULL", report["id"])
+    db.ex("UPDATE approvals SET step=-ABS(step) WHERE report_id=? AND step>0", report["id"])   # earlier rounds stay as history only
     return open_next_step(report["id"], 0, at)
 
 
@@ -172,15 +205,32 @@ def open_next_step(rid, after_step, at):
     r = db.q1("SELECT * FROM reports WHERE id=?", rid)
     pre = db.jload(r["ai_checks"], {})
     roles, labels = pre.get("chain_roles", ["manager"]), pre.get("chain", ["Direct Manager"])
-    done = {a["approver_id"] for a in db.q("SELECT approver_id FROM approvals WHERE report_id=? AND decision='approve'", rid)}
+    # only decisions of this submission count (a report returned by an approver or by Finance starts the chain again)
+    rows = db.q("SELECT approver_id, escalated_from FROM approvals WHERE report_id=? AND decision='approve' AND step>0", rid)
+    done = {a["approver_id"] for a in rows}
+    covering = {a["approver_id"] for a in rows if a["escalated_from"]}
     for i in range(after_step, len(roles)):
         uid = approver_for(roles[i], r["department_id"], r["user_id"])
+        if uid and uid in covering:   # §3.1: the escalated step was decided by the person who owns this step — one decision covers both
+            db.insert("approvals", report_id=rid, step=i + 1, label=labels[i], approver_id=uid, decision="approve",
+                      comment="Covered by the decision on the escalated step (§3.1)", created_at=at.isoformat(), decided_at=at.isoformat())
+            continue
         if not uid or uid in done:   # missing approver for a required step → Finance Director, then any admin (never auto-approve)
-            cands = [db.get_setting("finance_director_id")] + [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' ORDER BY id")]
+            cands = [db.get_setting("finance_director_id")] + [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' AND active=1 ORDER BY id")]
             uid = next((c for c in cands if c and c != r["user_id"] and c not in done), None)
         if uid:
-            return db.insert("approvals", report_id=rid, step=i + 1, label=labels[i], approver_id=uid, created_at=at.isoformat())
+            eff, behalf = effective_approver(uid, at.date(), r["user_id"])
+            if eff in done:
+                eff, behalf = uid, None
+            aid = db.insert("approvals", report_id=rid, step=i + 1, label=labels[i], approver_id=eff, on_behalf_of=behalf, created_at=at.isoformat())
+            notify.send(eff, "approval_needed", link=f"/reports/{rid}", at=at, step=labels[i], **report_vals(r))
+            return aid
     db.update("reports", rid, status="approved", decided_at=at.isoformat(), seen=0)
+    pay = rules.expected_payment(at.date()).isoformat()
+    notify.send(r["user_id"], "approved", link=f"/reports/{rid}", at=at, date=pay, **report_vals(r))
+    payout = payout_of(db.q1("SELECT * FROM reports WHERE id=?", rid))
+    for fid in notify.finance_team():
+        notify.send(fid, "ready_for_payment", link="/payments", at=at, date=pay, payout=rules.fmt(payout), **report_vals(r))
     return None
 
 
@@ -191,14 +241,106 @@ def decide(approval, user, decision, comment="", at=None):
     if decision == "approve":
         return open_next_step(rid, approval["step"], at)
     db.update("reports", rid, status="returned" if decision == "return" else "rejected", decided_at=at.isoformat(), seen=0)
+    r = db.q1("SELECT * FROM reports WHERE id=?", rid)
+    notify.send(r["user_id"], "returned" if decision == "return" else "rejected", link=f"/reports/{rid}", at=at,
+                approver=user["name"], comment=comment, **report_vals(r))
     return None
+
+
+# ---------------- §3.1 escalation and reminders ----------------
+def superior_of(position_id, r):
+    """The next approver's manager: Direct Manager → Department Head → Finance Director."""
+    d = db.q1("SELECT manager_id, head_id FROM departments WHERE id=?", r["department_id"]) or {}
+    fd = db.get_setting("finance_director_id")
+    if position_id == d.get("manager_id") and d.get("head_id") and d["head_id"] != position_id:
+        return d["head_id"]
+    if position_id in (d.get("manager_id"), d.get("head_id")) and fd and fd != position_id:
+        return fd
+    return None
+
+
+def escalate_overdue(now=None):
+    """Hourly: remind approvers before the limit, and move requests waiting more than ESCALATE_AFTER_DAYS business days."""
+    now = now or db.now()
+    limit = config.ESCALATE_AFTER_DAYS
+    moved = reminded = 0
+    for a in db.q("""SELECT a.*, r.user_id AS submitter, r.department_id, r.title, r.destination, r.code, r.total_krw, r.status
+                     FROM approvals a JOIN reports r ON r.id=a.report_id WHERE a.decision IS NULL AND r.status='submitted'"""):
+        days = overdue(a["created_at"], now)
+        r = {"id": a["report_id"], "user_id": a["submitter"], "department_id": a["department_id"], "title": a["title"],
+             "destination": a["destination"], "code": a["code"], "total_krw": a["total_krw"]}
+        if days > limit and not a["escalated_at"] and config.AUTO_ESCALATE:
+            target = superior_of(a["on_behalf_of"] or a["approver_id"], r)
+            if target:
+                target, _ = effective_approver(target, now.date(), a["submitter"])
+            if not target or target in (a["approver_id"], a["submitter"]):
+                db.update("approvals", a["id"], escalated_at=now.isoformat())      # nobody above: keep it, do not retry every hour
+                continue
+            db.update("approvals", a["id"], approver_id=target, on_behalf_of=None, escalated_from=a["approver_id"], escalated_at=now.isoformat())
+            old = db.q1("SELECT name FROM users WHERE id=?", a["approver_id"])
+            new = db.q1("SELECT name FROM users WHERE id=?", target)
+            db.audit(None, "escalate_approval", "report", a["report_id"], f"{a['label']}: {old['name']} → {new['name']} after {days} business days")
+            notify.send(target, "escalated", link=f"/reports/{a['report_id']}", previous=old["name"], **report_vals(r))
+            notify.send(a["approver_id"], "escalated_away", link=f"/reports/{a['report_id']}", target=new["name"], **report_vals(r))
+            moved += 1
+        elif days >= limit - 1 and not a["reminded_at"] and not a["escalated_at"]:
+            db.update("approvals", a["id"], reminded_at=now.isoformat())
+            notify.send(a["approver_id"], "reminder", link=f"/reports/{a['report_id']}", days=days, **report_vals(r))
+            reminded += 1
+    return {"escalated": moved, "reminded": reminded}
+
+
+# ---------------- §3.3 delegates ----------------
+def set_away(user, delegate_id, until):
+    """Register a delegate while away; pending approvals move to them now, new ones on arrival."""
+    if not delegate_id:
+        return clear_away(user)
+    d = db.q1("SELECT id, name, role, active FROM users WHERE id=?", int(delegate_id))
+    if not d or not d["active"] or d["id"] == user["id"]:
+        raise ValueError("Choose an active colleague as your delegate.")
+    if RANK.get(d["role"], 0) < RANK.get(user["role"], 0):
+        raise ValueError("The delegate must be at the same job level or higher (§3.3).")
+    if not rules.parse_date(until) or rules.parse_date(until) < db.today():
+        raise ValueError("Choose the date you are back (today or later).")
+    db.update("users", user["id"], delegate_id=d["id"], away_until=str(until)[:10])
+    moved = 0
+    for a in db.q("""SELECT a.id, r.user_id FROM approvals a JOIN reports r ON r.id=a.report_id
+                     WHERE a.approver_id=? AND a.decision IS NULL""", user["id"]):
+        if a["user_id"] != d["id"]:
+            db.update("approvals", a["id"], approver_id=d["id"], on_behalf_of=user["id"])
+            moved += 1
+    notify.send(d["id"], "delegated", link="/approvals", name=user["name"], until=str(until)[:10], n=moved)
+    db.audit(user["id"], "delegate", "user", user["id"], f"{d['name']} until {until} ({moved} pending moved)")
+    return moved
+
+
+def clear_away(user):
+    db.update("users", user["id"], delegate_id=None, away_until=None)
+    back = db.q("SELECT id FROM approvals WHERE on_behalf_of=? AND decision IS NULL", user["id"])
+    for a in back:
+        db.update("approvals", a["id"], approver_id=user["id"], on_behalf_of=None)
+    db.audit(user["id"], "delegate_end", "user", user["id"], f"{len(back)} pending returned")
+    return len(back)
+
+
+def end_expired_absences():
+    for u in db.q("SELECT id, name, role FROM users WHERE away_until IS NOT NULL AND away_until < ?", db.today().isoformat()):
+        clear_away(u)
+
+
+# ---------------- §3.5 / §12 payment ----------------
+def payout_of(r):
+    """What the employee receives: total claim − corporate-card lines (§12.3) − paid travel advance (§12.4)."""
+    corporate = db.val("SELECT COALESCE(SUM(amount_krw),0) FROM expenses WHERE report_id=? AND payment='corporate'", r["id"]) or 0
+    advance = int(r.get("advance_krw") or 0) if r.get("advance_status") in ("paid", "settled") else 0
+    return int(r.get("total_krw") or 0) - corporate - advance
 
 
 STAGE = {
     "review": {"en": "{label} review · {name}", "ko": "{label} 결재 대기 · {name}", "zh": "{label}审批中 · {name}"},
     "submitted": {"en": "Submitted", "ko": "제출됨", "zh": "已提交"},
-    "paid": {"en": "Paid", "ko": "지급 완료", "zh": "已支付"},
-    "approved": {"en": "Approved · paid on {date}", "ko": "승인 · {date} 지급", "zh": "已批准 · {date} 支付"},
+    "paid": {"en": "Paid on {date}", "ko": "{date} 지급 완료", "zh": "已于 {date} 支付"},
+    "approved": {"en": "Approved · Finance pays on {date}", "ko": "승인 · 재무팀 {date} 지급 예정", "zh": "已批准 · 财务将于 {date} 支付"},
     "draft": {"en": "Draft", "ko": "임시 저장", "zh": "草稿"},
     "returned": {"en": "Returned for correction", "ko": "보완 요청", "zh": "已退回修改"},
     "rejected": {"en": "Rejected", "ko": "거절됨", "zh": "已拒绝"},
@@ -212,14 +354,17 @@ def stage_of(r):
         return i18n.fmt(STAGE["review"], label=i18n.w(p["label"]), name=p["name"]) if p else i18n.pick(STAGE["submitted"])
     if r["status"] == "approved":
         pay = rules.expected_payment(rules.parse_date(r["decided_at"]))
-        return i18n.pick(STAGE["paid"]) if db.today() >= pay else i18n.fmt(STAGE["approved"], date=pay.isoformat())
+        return i18n.fmt(STAGE["approved"], date=pay.isoformat())
+    if r["status"] == "paid":
+        return i18n.fmt(STAGE["paid"], date=(r.get("paid_at") or "")[:10])
     return i18n.pick(STAGE[r["status"]]) if r["status"] in STAGE else r["status"]
 
 
 def can_view(r, user):
     if user["role"] in ("admin", "executive") or r["user_id"] == user["id"]:
         return True
-    return bool(db.q1("SELECT id FROM approvals WHERE report_id=? AND approver_id=?", r["id"], user["id"]))
+    return bool(db.q1("SELECT id FROM approvals WHERE report_id=? AND (approver_id=? OR on_behalf_of=? OR escalated_from=?)",
+                      r["id"], user["id"], user["id"], user["id"]))
 
 
 def report_out(r, viewer, full=False):
@@ -237,13 +382,17 @@ def report_out(r, viewer, full=False):
     pre = rules.localize_pre(pre)
     r["ai_checks"] = None
     r["precheck"] = pre if full else {k: pre.get(k) for k in ("verdict", "errors", "warnings", "total_krw")}
-    if r["status"] == "approved" and r["decided_at"]:
+    if r["status"] in ("approved", "paid") and r["decided_at"]:
         pay = rules.expected_payment(rules.parse_date(r["decided_at"]))
-        r["payment_date"], r["paid"] = pay.isoformat(), db.today() >= pay
+        r["payment_date"], r["paid"] = (r["paid_at"] or pay.isoformat())[:10], r["status"] == "paid"
+    r["payout_krw"] = r["payout_krw"] if r["status"] == "paid" and r.get("payout_krw") is not None else payout_of({**r, "total_krw": pre.get("total_krw") or r.get("total_krw")})
+    r["corporate_krw"] = pre.get("corporate_krw") if editable else db.val(
+        "SELECT COALESCE(SUM(amount_krw),0) FROM expenses WHERE report_id=? AND payment='corporate'", r["id"]) or 0
     if full:
         r["expenses"] = report_expenses(r["id"])
-        r["approvals"] = db.q("""SELECT a.*, u.name AS approver, u.title AS approver_title FROM approvals a
-                                 LEFT JOIN users u ON u.id=a.approver_id WHERE a.report_id=? ORDER BY a.id""", r["id"])
+        r["approvals"] = db.q("""SELECT a.*, u.name AS approver, u.title AS approver_title, b.name AS behalf_name, x.name AS escalated_from_name
+                                 FROM approvals a LEFT JOIN users u ON u.id=a.approver_id LEFT JOIN users b ON b.id=a.on_behalf_of
+                                 LEFT JOIN users x ON x.id=a.escalated_from WHERE a.report_id=? ORDER BY a.id""", r["id"])
         mine = next((a for a in r["approvals"] if a["approver_id"] == viewer["id"] and a["decision"] is None), None)
         r["my_approval_id"] = mine["id"] if mine else None
         r["can_edit"] = editable and r["user_id"] == viewer["id"]

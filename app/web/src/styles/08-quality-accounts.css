@@ -46,3 +46,25 @@
   .stats4 { grid-template-columns: 1fr; }
   .wrong-list li { flex-direction: column; align-items: flex-start; }
 }
+
+/* notifications, privacy notice, delegate, payments, exchange rates */
+.icon-btn.bell { position: relative; }
+.icon-btn.bell i { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--seal); color: #fff;
+  font-size: 10px; font-style: normal; font-weight: 700; line-height: 16px; text-align: center; }
+.icon-btn.on { color: var(--iris); background: var(--iris-bg); }
+.notes { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.notes li { border-top: 1px solid var(--line-2); }
+.notes li:first-child { border-top: 0; }
+.notes button { display: grid; gap: 2px; width: 100%; text-align: left; border: 0; background: none; padding: 10px 4px; color: var(--ink); cursor: pointer; font: inherit; }
+.notes button span { font-size: 13px; color: var(--muted); }
+.notes button small { font-size: 11.5px; color: var(--subtle); }
+.notes li.unread button b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--iris); margin-right: 6px; vertical-align: middle; }
+.privacy h4 { margin: 14px 0 4px; font-size: 14px; }
+.privacy p, .privacy li { font-size: 13.5px; line-height: 1.55; }
+.privacy ul { margin: 0; padding-left: 18px; }
+.away { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.away h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; }
+.gbox-by { display: block; font-size: 10.5px; color: var(--subtle); }
+.tbl tfoot tr.sub td { background: transparent; border-top: 0; color: var(--muted); font-size: 12.5px; padding-top: 2px; padding-bottom: 2px; }
+.rates-scroll { max-height: 460px; overflow-y: auto; }
+.rate-form input { width: 130px; }

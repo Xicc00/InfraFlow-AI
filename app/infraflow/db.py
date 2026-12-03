@@ -114,9 +114,31 @@ def _m2_quality(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_q_review ON questions(review)")
 
 
+def _m3_finance(c):
+    """Finance and policy: exchange rates by date, payment step, travel advance, corporate card, delegates,
+    escalation, notifications, privacy acknowledgement."""
+    c.execute("""CREATE TABLE IF NOT EXISTS fx_rates(id INTEGER PRIMARY KEY, currency TEXT NOT NULL, valid_from TEXT NOT NULL,
+                 krw_per_unit REAL NOT NULL, source TEXT, created_by INTEGER, created_at TEXT, UNIQUE(currency, valid_from))""")
+    for col, decl in (("corporate_card", "INTEGER DEFAULT 0"), ("delegate_id", "INTEGER"), ("away_until", "TEXT"), ("lang", "TEXT"),
+                      ("privacy_ack", "TEXT")):
+        add_column(c, "users", col, decl)
+    for col, decl in (("on_behalf_of", "INTEGER"), ("escalated_from", "INTEGER"), ("escalated_at", "TEXT"), ("reminded_at", "TEXT")):
+        add_column(c, "approvals", col, decl)
+    for col, decl in (("paid_at", "TEXT"), ("paid_by", "INTEGER"), ("payout_krw", "INTEGER"), ("finance_comment", "TEXT"),
+                      ("advance_krw", "INTEGER DEFAULT 0"), ("advance_estimate_krw", "INTEGER"), ("advance_status", "TEXT"),
+                      ("advance_requested_at", "TEXT"), ("advance_paid_at", "TEXT")):
+        add_column(c, "reports", col, decl)
+    add_column(c, "expenses", "payment", "TEXT DEFAULT 'personal'")
+    c.execute("""CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER, kind TEXT, subject TEXT, body TEXT,
+                 link TEXT, email TEXT, status TEXT, error TEXT, created_at TEXT, sent_at TEXT, read_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_notifications_user ON notifications(user_id, read_at)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_approvals_open ON approvals(decision, created_at)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
+    (3, "finance: exchange rates by date, payment step, travel advance, corporate card, delegates, escalation, notifications, privacy", _m3_finance),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

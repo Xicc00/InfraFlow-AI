@@ -3,7 +3,7 @@
 import datetime as dt
 import json
 
-from . import auth, db, kb, quality, rules, services
+from . import auth, db, finance, fx, kb, notify, quality, rules, services
 from .config import DEMO_PASSWORD, SEED_DIR
 
 SAMPLES = {
@@ -112,7 +112,7 @@ def sim_receipts():
 def reset():
     with db.tx() as c:
         for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
-                  "settings", "revoked_tokens", "login_failures", "quality_runs", "ocr_reads"):
+                  "settings", "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications"):
             c.execute(f"DELETE FROM {t}")
     seed()
 
@@ -123,6 +123,29 @@ def seed_if_empty():
 
 
 def seed():
+    fx.ensure_defaults()
+    notify.SILENT["on"] = True          # history is written without notifications; current to-dos get theirs at the end
+    try:
+        _seed()
+    finally:
+        notify.SILENT["on"] = False
+    _current_notifications()
+
+
+def _current_notifications():
+    """What people would find in their notifications right after the pilot: approvals waiting, payments to make."""
+    for a in db.q("""SELECT a.approver_id, a.label, a.created_at, r.* FROM approvals a JOIN reports r ON r.id=a.report_id
+                     WHERE a.decision IS NULL AND r.status='submitted'"""):
+        notify.send(a["approver_id"], "approval_needed", link=f"/reports/{a['id']}", at=dt.datetime.fromisoformat(a["created_at"]),
+                    step=a["label"], **services.report_vals(a))
+    for r in db.q("SELECT * FROM reports WHERE status='approved'"):
+        pay = rules.expected_payment(rules.parse_date(r["decided_at"])).isoformat()
+        for fid in notify.finance_team():
+            notify.send(fid, "ready_for_payment", link="/payments", at=dt.datetime.fromisoformat(r["decided_at"]), date=pay,
+                        payout=rules.fmt(services.payout_of(r)), **services.report_vals(r))
+
+
+def _seed():
     T = db.today()
     start = T - dt.timedelta(days=T.weekday() + 21)        # Monday three weeks ago → pilot weeks 1–3
     db.set_setting("pilot_start", start.isoformat())
@@ -136,9 +159,9 @@ def seed():
     dept = {name: db.insert("departments", name=name, cost_center=cc, pilot=p) for name, cc, p in DEPTS}
     pw = auth.hash_pw(DEMO_PASSWORD)
     uid = {}
-    for key, name, role, d, title, pilot in USERS:
+    for key, name, role, d, title, pilot in USERS:     # §13.1: corporate cards for Manager level and above
         uid[key] = db.insert("users", email=EMAIL.format(key), name=name, role=role, department_id=dept[d], title=title,
-                             pw_hash=pw, pilot=pilot, created_at=at(1, 0).isoformat())
+                             pw_hash=pw, pilot=pilot, created_at=at(1, 0).isoformat(), corporate_card=1 if role in ("manager", "executive") else 0)
     for d, m, h in (("Sales", "jisoo", "seojun"), ("Marketing", "jiwoo", "seojun"), ("IT", "hyunwoo", "dohyun"), ("Operations", "eunji", "dohyun"),
                     ("Finance & General Affairs", "hana", "hana")):
         db.update("departments", dept[d], manager_id=uid[m], head_id=uid[h])
@@ -214,12 +237,13 @@ def _report(u, title, purpose, dest, overseas, s, e, pa="", lines=(), meals=0, c
                     created_at=(created or dt.datetime.combine(e, dt.time(18))).isoformat())
     rep = db.q1("SELECT * FROM reports WHERE id=?", rid)
     for ln in lines:
-        f, extra = ln[0], dict(ln[1] if len(ln) > 1 else {})
+        f, extra = dict(ln[0]), dict(ln[1] if len(ln) > 1 else {})
+        payment = f.pop("payment", "personal")
         receipt = ln[2] if len(ln) > 2 else None
         if not receipt:
             extra.setdefault("receiptOnFile", True)
         services.save_expense(u, f, extra, receipt=receipt, receipt_hash=None, source="Receipt (pilot)", report=rep,
-                              created_at=dt.datetime.combine(rules.parse_date(f["date"]), dt.time(20)).isoformat(), log=False)
+                              created_at=dt.datetime.combine(rules.parse_date(f["date"]), dt.time(20)).isoformat(), log=False, payment=payment)
     return db.q1("SELECT * FROM reports WHERE id=?", rid)
 
 
@@ -284,7 +308,7 @@ def seed_reports(U, T):
             ({"merchant": "AREX", "date": D(2, 2).isoformat(), "time": "08:15", "total": 9500, "currency": "KRW", "category": "Public Transport", "city": "Incheon"}, ok)],
          [("approve", 4, "")], 1),
         ("minseok", "Pangyo vendor workshop", "Cloud cost review", "Seongnam", 0, D(2, 3), D(2, 3), [
-            ({"merchant": "Pangyo Bistro", "date": D(2, 3).isoformat(), "time": "12:30", "total": 168000, "currency": "KRW", "category": "Client Entertainment",
+            ({"merchant": "Pangyo Bistro", "date": D(2, 3).isoformat(), "time": "12:30", "total": 168000, "currency": "KRW", "category": "Client Entertainment", "payment": "corporate",
               "city": "Seongnam", "persons": 4}, {**ok, "purpose": "Cloud contract review", "attendees": "Lee (CloudCo), Park (CloudCo), Kang Minseok, Ryu Hyunwoo"})],
          [("approve", 12, "")], 1),
         ("yuna", "Daegu retail partner", "Campaign planning", "Daegu", 0, D(3, 0), D(3, 1), [
@@ -299,14 +323,23 @@ def seed_reports(U, T):
     for key, title, purpose, dest, ov, s, e, lines, steps, fb in hist:
         rep = _report(U[key], title, purpose, dest, ov, s, e, lines=lines, created=W(e, 18))
         _flow(rep, steps, W(e + dt.timedelta(days=1), 9), feedback=fb)
+    # §12.1: Finance paid what was approved before the last payroll (the 25th); the rest waits in Payments
+    for r in db.q("SELECT * FROM reports WHERE status='approved'"):
+        pay = rules.expected_payment(rules.parse_date(r["decided_at"]))
+        if pay <= T:
+            finance.mark_paid([r["id"]], U["soyeon"], pay.isoformat())
 
     # Singapore summit (> 5M KRW): Manager → Department Head → waiting for the Finance Director
     rep = _report(U["sora"], "Singapore distributor summit", "Annual APAC distributor summit", "Singapore", 1, D(3, 0), D(3, 4), pa="PA-2026-097", lines=[
-        ({"merchant": "Korean Air", "date": D(3, 0).isoformat(), "time": "09:00", "total": 1480000, "currency": "KRW", "category": "Airfare", "city": "Singapore"}, {**ok, "cabin": "Economy"}),
+        ({"merchant": "Korean Air", "date": D(3, 0).isoformat(), "time": "09:00", "total": 1480000, "currency": "KRW", "category": "Airfare", "city": "Singapore", "payment": "corporate"}, {**ok, "cabin": "Economy"}),
         ({"merchant": "Marina Bay Business Hotel", "date": D(3, 4).isoformat(), "time": "11:00", "total": 1240, "currency": "USD", "category": "Hotel", "city": "Singapore", "nights": 4}, ok),
-        ({"merchant": "Summit dinner — Lau Pa Sat", "date": D(3, 2).isoformat(), "time": "19:30", "total": 1100, "currency": "USD", "category": "Client Entertainment",
+        ({"merchant": "Summit dinner — Lau Pa Sat", "date": D(3, 2).isoformat(), "time": "19:30", "total": 1100, "currency": "USD", "category": "Client Entertainment", "payment": "corporate",
           "city": "Singapore", "persons": 32}, {**ok, "purpose": "Distributor appreciation dinner", "attendees": "30 distributor guests (list attached), Park Sora, Han Seojun"}),
-        ({"merchant": "Summit booth & materials", "date": D(3, 1).isoformat(), "time": "10:00", "total": 1350000, "currency": "KRW", "category": "Other", "city": "Singapore"}, ok)])
+        ({"merchant": "Summit booth & materials", "date": D(3, 1).isoformat(), "time": "10:00", "total": 1350000, "currency": "KRW", "category": "Other", "city": "Singapore", "payment": "corporate"}, ok)])
+    # §14: Park Sora has no corporate card and the trip is 5 days overseas → a travel advance was paid before departure
+    db.update("reports", rep["id"], advance_estimate_krw=3_000_000, advance_krw=2_000_000, advance_status="paid",
+              advance_requested_at=W(D(2, 1), 11).isoformat(), advance_paid_at=W(D(2, 3), 15).isoformat())
+    rep = db.q1("SELECT * FROM reports WHERE id=?", rep["id"])
     _flow(rep, [("approve", 6, ""), ("approve", 20, "Budgeted in Q4 plan."), (None, 0, "")], W(T - dt.timedelta(days=2), 9), feedback=None)
 
     # Jeju conference (1–5M): waiting for the Department Head
@@ -320,7 +353,7 @@ def seed_reports(U, T):
     rep = _report(U["yuna"], "Tokyo campaign launch", "Launch of the 2027 campaign with the Tokyo agency", "Tokyo", 1, D(2, 0), D(2, 3), pa="PA-2026-109", lines=[
         ({"merchant": "Asiana Airlines", "date": D(2, 0).isoformat(), "time": "08:30", "total": 680000, "currency": "KRW", "category": "Airfare", "city": "Tokyo"}, {**ok, "cabin": "Economy"}),
         ({"merchant": "Shibuya Business Hotel", "date": D(2, 3).isoformat(), "time": "10:00", "total": 101000, "currency": "JPY", "category": "Hotel", "city": "Tokyo", "nights": 3}, ok),
-        ({"merchant": "Izakaya Hanabi", "date": D(2, 1).isoformat(), "time": "19:30", "total": 18900, "currency": "JPY", "category": "Client Entertainment", "city": "Tokyo", "persons": 4},
+        ({"merchant": "Izakaya Hanabi", "date": D(2, 1).isoformat(), "time": "19:30", "total": 18900, "currency": "JPY", "category": "Client Entertainment", "city": "Tokyo", "persons": 4, "payment": "corporate"},
          {**ok, "purpose": "Kick-off with the Tokyo agency", "attendees": "Tanaka (Dentsu Demo), Sato (Dentsu Demo), Seo Yuna, Kim Minji"})])
     _flow(rep, [(None, 0, "")], W(T - dt.timedelta(days=3), 10), feedback=None)
     rep = _report(U["yuna"], "Seoul client dinner — ABC Corp", "Contract negotiation dinner", "Seoul", 0, dt.date(2026, 11, 24), dt.date(2026, 11, 24), lines=[

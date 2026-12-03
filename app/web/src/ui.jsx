@@ -127,7 +127,7 @@ export function RecBadge({ rec, big }) {
   return <span className={`rec ${r.cls} ${big ? "big" : ""}`}><SevIcon sev={r.cls === "bad" ? "error" : r.cls} />{t("AI: {label}", { label: t(r.label) })}</span>;
 }
 
-const STATUS = { draft: "", submitted: "info", approved: "ok", returned: "warn", rejected: "bad", open: "warn", answered: "ok", closed: "" };
+const STATUS = { draft: "", submitted: "info", approved: "ok", paid: "ok", returned: "warn", rejected: "bad", open: "warn", answered: "ok", closed: "" };
 export const Status = ({ s, children }) => <Pill kind={STATUS[s] ?? ""}>{children || t(s)}</Pill>;
 
 export function CsatButtons({ value, onRate, label = "Was this helpful?" }) {

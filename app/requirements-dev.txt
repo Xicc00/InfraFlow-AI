@@ -1,0 +1,2 @@
+# Only for tests/ui_flow_test.py (browser test): pip install -r requirements-dev.txt && python -m playwright install chromium
+playwright==1.63.0

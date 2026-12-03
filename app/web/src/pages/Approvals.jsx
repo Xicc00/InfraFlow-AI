@@ -47,6 +47,8 @@ export default function Approvals() {
                 <div className="row gap wrap mt">
                   <RecBadge rec={x.ai_rec} />
                   <Pill>{t(x.label)}</Pill>
+                  {x.behalf_name && <Pill kind="info">{t("for {name} (대결)", { name: x.behalf_name })}</Pill>}
+                  {x.escalated_from_name && <Pill kind="warn">{t("escalated from {name}", { name: x.escalated_from_name })}</Pill>}
                   {x.decision ? <Pill kind={x.decision === "approve" ? "ok" : "warn"}>{t(x.decision === "approve" ? "Approved" : x.decision === "return" ? "Returned" : "Rejected")} {ago(x.decided_at)}</Pill>
                     : <Pill kind={x.overdue ? "bad" : ""}><LuClock /> {x.waiting_days ? t(x.waiting_days > 1 ? "{n} business days" : "{n} business day", { n: x.waiting_days }) : t("today")}{x.overdue ? ` · ${t("overdue (§3.1)")}` : ""}</Pill>}
                 </div>

@@ -1,8 +1,8 @@
 import { t } from "../../i18n.js";
 import { useState } from "react";
-import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw } from "react-icons/lu";
-import { ago, api, fdate, getToken, toast, useApi } from "../../lib.jsx";
-import { Btn, Card, Pill, Spinner } from "../../ui.jsx";
+import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay } from "react-icons/lu";
+import { ago, api, downloadFile, fdate, toast, useApi } from "../../lib.jsx";
+import { Btn, Card, Field, Pill, Spinner } from "../../ui.jsx";
 
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} kB`);
 
@@ -30,15 +30,7 @@ export function BackupsCard({ admin }) {
   const { data: b, loading, reload } = useApi("/api/admin/backups");
   const [busy, setBusy] = useState(false);
   const now = async () => { setBusy(true); try { await api("/api/admin/backups", { method: "POST" }); reload(); toast(t("Backup written")); } catch (e) { toast(e.message, "bad"); } setBusy(false); };
-  const download = async (name) => {
-    try {
-      const r = await fetch(`/api/admin/backups/${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${getToken()}` } });
-      if (!r.ok) throw new Error(t("Download failed ({code})", { code: r.status }));
-      const url = URL.createObjectURL(await r.blob());
-      const a = Object.assign(document.createElement("a"), { href: url, download: name });
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch (e) { toast(e.message, "bad"); }
-  };
+  const download = (name) => downloadFile(`/api/admin/backups/${encodeURIComponent(name)}`, name).catch((e) => toast(e.message, "bad"));
   return (
     <Card title={<><LuDatabaseBackup /> {t("Backups")}</>} action={admin && <Btn size="sm" loading={busy} onClick={now}>{t("Back up now")}</Btn>}
       sub={b ? t("Daily at {h}:00, newest {k} kept · database schema v{v}", { h: String(b.hour).padStart(2, "0"), k: b.keep, v: b.schema_version }) : ""}>
@@ -74,6 +66,89 @@ export function HttpsCard() {
           <dt>{t("Valid until")}</dt><dd>{fdate(h.valid_until.slice(0, 10), true)} · {t("{n} days left", { n: Math.floor(h.days_left) })}</dd>
           <dt>{t("Renewal")}</dt><dd>{h.auto_renew ? t("automatic (Caddy renews the {d}-day certificate)", { d: h.lifetime_days }) : t("by hand — set a reminder before it expires")}</dd>
         </dl>
+      )}
+    </Card>
+  );
+}
+
+/* §9.2 exchange rates: Finance enters rates (valid from a date) or switches on the daily ECB reference rates. */
+export function RatesCard({ admin }) {
+  const { data, setData } = useApi("/api/admin/fx");
+  const [f, setF] = useState({ currency: "EUR", valid_from: new Date().toISOString().slice(0, 10), rate: "" });
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    setBusy(true);
+    try { const r = await api("/api/admin/fx", { method: "POST", body: f }); setData((x) => ({ ...x, rates: r.rates })); toast(t("Rate saved · {n} open line(s) repriced", { n: r.repriced })); setF({ ...f, rate: "" }); }
+    catch (e) { toast(e.message, "bad"); }
+    setBusy(false);
+  };
+  const ecb = async () => {
+    setBusy(true);
+    try { const r = await api("/api/admin/fx/update", { method: "POST" }); setData((x) => ({ ...x, rates: r.rates })); toast(t("ECB rates stored")); }
+    catch (e) { toast(e.message, "bad"); }
+    setBusy(false);
+  };
+  const demo = data && data.rates.some((r) => r.demo);
+  return (
+    <Card title={<><LuCoins /> {t("Exchange rates")}</>} pad={false}
+      sub={t("KRW per 1 unit. Each expense uses the rate valid on its date (§9.2); lines not yet submitted are repriced when a rate changes.")}
+      action={admin && <Btn size="sm" icon={LuRefreshCw} loading={busy} onClick={ecb}>{t("Get ECB rates")}</Btn>}>
+      {!data ? <div className="card-b"><Spinner /></div> : (
+        <>
+          {demo && <p className="card-b warn-c small">{t("Some rates are demo reference rates, not market data. Enter Finance's rates below, or set FX_AUTO=true for the daily ECB reference rates.")}</p>}
+          <div className="tbl-scroll rates-scroll">
+            <table className="tbl compact">
+              <thead><tr><th>{t("Currency")}</th><th className="r">{t("KRW per unit")}</th><th>{t("Valid from")}</th><th>{t("Source")}</th></tr></thead>
+              <tbody>{data.rates.map((r) => (
+                <tr key={r.currency}><td><b>{r.currency}</b> <span className="muted small">{t(r.name)}</span></td><td className="r">{Number(r.rate).toLocaleString("en-US", { maximumFractionDigits: 4 })}</td>
+                  <td className="muted small">{r.valid_from === "2000-01-01" ? "—" : fdate(r.valid_from, true)}</td><td className="small muted">{r.demo ? <Pill kind="warn">{t("demo rate")}</Pill> : t(r.source)}</td></tr>))}</tbody>
+            </table>
+          </div>
+          {admin && (
+            <div className="card-b row gap wrap rate-form">
+              <Field label={t("Currency")}><input value={f.currency} maxLength={3} onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })} /></Field>
+              <Field label={t("Valid from")}><input type="date" value={f.valid_from} onChange={(e) => setF({ ...f, valid_from: e.target.value })} /></Field>
+              <Field label={t("KRW per unit")}><input type="number" step="any" min="0" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></Field>
+              <Btn size="sm" kind="primary" loading={busy} disabled={!f.rate} onClick={add}>{t("Save rate")}</Btn>
+            </div>)}
+        </>)}
+    </Card>
+  );
+}
+
+export function NotificationsCard({ admin }) {
+  const { data, reload } = useApi("/api/admin/notifications");
+  const test = async () => { try { const r = await api("/api/admin/notifications/test", { method: "POST" }); toast(t("Test notification: {s}", { s: t(r.status || "—") })); reload(); } catch (e) { toast(e.message, "bad"); } };
+  const kind = { sent: "ok", failed: "bad", queued: "info" };
+  return (
+    <Card title={<><LuMail /> {t("Notifications")}</>} action={admin && <Btn size="sm" onClick={test}>{t("Send a test")}</Btn>}
+      sub={data ? (data.smtp ? t("E-mail through {host} from {from}", { host: data.host, from: data.from }) : t("In the app only — set SMTP_HOST and SMTP_FROM in .env to e-mail them too.")) : ""}>
+      {!data ? <Spinner /> : !data.recent.length ? <p className="muted small">{t("No notifications yet.")}</p> : (
+        <ul className="backups">{data.recent.map((n) => (
+          <li key={n.id}><span><b>{n.user}</b> · {n.subject}</span><Pill kind={kind[n.status] || ""}>{t(n.status)}</Pill></li>))}</ul>
+      )}
+    </Card>
+  );
+}
+
+const JOB = { backup: "Database backup", approvals: "Approval reminders & escalation (§3.1)", exchange_rates: "ECB exchange rates (§9.2)",
+  advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails" };
+
+export function JobsCard({ admin }) {
+  const { data, setData } = useApi("/api/admin/jobs");
+  const [busy, setBusy] = useState(null);
+  const run = async (n) => { setBusy(n); try { const r = await api(`/api/admin/jobs/${n}`, { method: "POST" }); setData(r.jobs); toast(r.ok ? t("Done") : r.error, r.ok ? "ok" : "bad"); } catch (e) { toast(e.message, "bad"); } setBusy(null); };
+  return (
+    <Card title={<><LuTimer /> {t("Scheduled jobs")}</>} sub={t("Run inside the app — no cron needed")} pad={false}>
+      {!data ? <div className="card-b"><Spinner /></div> : (
+        <table className="tbl compact">
+          <tbody>{data.map((j) => (
+            <tr key={j.name} className={j.enabled ? "" : "dim"}>
+              <td><b>{t(JOB[j.name] || j.name)}</b><div className="muted small">{j.every === "hourly" ? t("every hour") : t("daily at {h}:00", { h: String(j.hour).padStart(2, "0") })}{j.enabled ? "" : ` · ${t("off")}`}</div></td>
+              <td className="small">{j.last_run ? <>{ago(j.last_run)} {j.ok === false ? <Pill kind="bad">{t("failed")}</Pill> : null}</> : <span className="muted">{t("not run yet")}</span>}</td>
+              <td className="r">{admin && j.enabled && <button className="icon-btn" title={t("Run now")} aria-label={t("Run now")} disabled={busy === j.name} onClick={() => run(j.name)}><LuPlay /></button>}</td>
+            </tr>))}</tbody>
+        </table>
       )}
     </Card>
   );

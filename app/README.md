@@ -11,9 +11,9 @@ knowledge. It runs on a laptop, on a company server (on-premise, with a local mo
 | Role (demo login) | Main screens | What happens |
 | --- | --- | --- |
 | **Employee** — Kim Minji | Home · Ask AI · Receipts · Reports · My requests | Asks policy questions and gets answers **with the policy section** and highlighted source text. Snaps a receipt → the AI reads it (OCR) → **rule checks** (hotel cap §5, taxi hours §7.2, client entertainment §8, receipts §9, duplicates) → adds it to a report. The report works out the **per diem** (§6), the **approval chain** (§3) and the **payment date** (§12). |
-| **Manager** — Choi Jiwoo | Approvals | Every report arrives pre-checked with an **AI recommendation (Approve / Review / Return)** and the reasons. One click to approve all clean reports; comment required to return or reject; 👍/👎 on the recommendation. Over 1M KRW → Department Head, over 5M → Finance Director, automatically. |
-| **Admin desk** — Lim Soyeon | Tickets · Knowledge base · Answer quality | Questions the AI could not answer arrive as tickets with the AI's attempt. **Draft with AI**, send, and tick **Publish to the FAQ** — the next employee gets the answer instantly. Upload policies (.md .txt .pdf .docx), test retrieval. **Answer quality**: spot-check answers, say *why* a wrong one was wrong, fix it with an FAQ, and see the **regression check** confirm that every reviewed question still finds its section; benchmark receipt reading (OCR) field by field. Manages people (deactivate, reset password), backups and the HTTPS certificate in Settings. |
-| **Executive** — Yoon Hana | Insights · Approvals · Settings | Go/No-go against the pilot targets, CSAT and accuracy, admin time freed, **department × policy-section heatmap** (where to sell first), knowledge gaps, receipt issues, approval speed and AI agreement, and a **staffing calculator** (FTE freed). |
+| **Manager** — Choi Jiwoo | Approvals | Every report arrives pre-checked with an **AI recommendation (Approve / Review / Return)** and the reasons. One click to approve all clean reports; comment required to return or reject; 👍/👎 on the recommendation. Over 1M KRW → Department Head, over 5M → Finance Director, automatically. Away? Register a **delegate** (대결, §3.3); requests waiting more than 3 business days are **escalated** automatically (§3.1). |
+| **Admin desk** — Lim Soyeon | Tickets · Knowledge base · Answer quality | Questions the AI could not answer arrive as tickets with the AI's attempt. **Draft with AI**, send, and tick **Publish to the FAQ** — the next employee gets the answer instantly. Upload policies (.md .txt .pdf .docx), test retrieval. **Answer quality**: spot-check answers, say *why* a wrong one was wrong, fix it with an FAQ, and see the **regression check** confirm that every reviewed question still finds its section; benchmark receipt reading (OCR) field by field. **Payments**: checks fully approved reports, returns them or marks them paid with the payroll run, pays travel advances, and exports the payroll and accounting files. Manages people (deactivate, reset password, corporate cards), exchange rates, notifications, scheduled jobs, backups and the HTTPS certificate in Settings. |
+| **Executive** — Yoon Hana | Insights · Approvals · Payments · Settings | Go/No-go against the pilot targets, CSAT and accuracy, admin time freed, **department × policy-section heatmap** (where to sell first), knowledge gaps, receipt issues, approval speed and AI agreement, and a **staffing calculator** (FTE freed). |
 
 ![Receipt check](../assets/screenshots/app-receipts.png)
 
@@ -111,6 +111,17 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 4. **Receipt reading.** A benchmark reads the sample receipts with the current model and compares every field with the printed
    value; in daily use the app counts which fields employees had to correct after the AI read them.
 
+## From receipt to payroll — the whole workflow
+
+| Step | What the system does | Policy |
+| --- | --- | --- |
+| Foreign currency | Converted at the rate **valid on the receipt date** (17 currencies built in; Finance enters its rates or switches on the daily ECB reference rates). A currency without a rate is an error and blocks submission — never counted as 0 KRW | §9.2 |
+| Corporate card | Each line says how it was paid. Client entertainment over 30,000 KRW on a personal card is an error; card use at night or on weekends needs a reason; blocked merchant types are flagged; card lines are **not reimbursed** | §8.8, §12.3, §13 |
+| Travel advance | Requested on the draft (overseas 5+ days or estimate over 2M KRW, up to 70 %), paid by Finance, **deducted** when the report is paid; a larger advance becomes an amount to repay; unsettled after 30 days → flagged for payroll deduction | §12.4, §14 |
+| Approvals | Chain by total; **delegates** while away (same level or higher); reminder before and **escalation** after 3 business days — one decision then covers both steps; returned reports restart the chain | §3 |
+| Finance check | Nothing is "paid" by the calendar: Finance checks the approved report, returns it with a comment or **marks it paid** with the payroll run; payroll file (one line per report: pay / repay) and accounting file (every line with currency, rate, KRW, card or personal, open flags) | §3.5, §12 |
+| Notifications | Each step notifies the next person — in the app (bell) and by **e-mail** when SMTP is set, in the language they use | — |
+
 ## Security and operations
 
 | Area | What the app does |
@@ -123,7 +134,9 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
 | Database | SQLite in WAL mode. **Versioned migrations** (`PRAGMA user_version`, each step in its own transaction, backup first); daily online backup, 14 kept, downloadable by the Admin |
 | HTTPS | Your own IP certificate (e.g. ZeroSSL, 90 days) or **automatic Let's Encrypt IP certificate via Caddy** (6-day, renewed by itself); Settings shows issuer, expiry, browser trust and whether it renews itself |
-| Audit | Sign-ins, lockouts, approvals, uploads, fixes, role changes, backups and migrations are logged |
+| Audit | Sign-ins, lockouts, approvals, escalations, payments, exports, uploads, fixes, role changes, backups and migrations are logged |
+| Personal information | A notice generated from the settings in force (incl. which AI service receives questions and receipt images, and whether that is outside Korea); acknowledged once in a real installation; **download my data**; daily retention clean-up (unused receipt images after 7 days, question text after 2 years, expense records after 6 years) |
+| Scheduled jobs | Backups, approval reminders/escalation, ECB rates, unsettled advances, retention, e-mail retries — run inside the app by one process; Settings shows the last run and has **Run now** |
 
 ## Tests
 
@@ -132,11 +145,14 @@ cd app
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
 python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
+python tests/finance_test.py   # exchange rates by date, corporate card, advance, Finance pay/return + CSV, delegates, escalation, e-mail, privacy
 python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
 python tests/kb_test.py        # retrieval quality in en/ko/zh, offline "not found", semantic search against a fake embedding server
 python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
-python tests/ui_flow_test.py   # browser: scan → report → submit → approve → Admin fixes a wrong answer (needs Playwright)
+python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays (needs Playwright)
 ```
+
+GitHub Actions runs all of them on every push (`.github/workflows/tests.yml`); `requirements.txt` pins the exact versions tested.
 
 The smoke test also checks that the seeded pilot reproduces the numbers in the deck: repeat questions −55%, CSAT 84%
 (weekly 71 → 83 → 93%), accuracy 92%, 3.1 admin hours freed in week 3, 7 of 8 weekly active users.
@@ -145,13 +161,17 @@ The smoke test also checks that the seeded pilot reproduces the numbers in the d
 
 ```
 Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow/main.py (assembles the app, security headers, start-up)
-                                                              ├─ api/         one module per area: account, ask, receipts, reports,
+                                                              ├─ api/         one module per area: account, ask, receipts, reports, payments,
                                                               │               tickets, knowledge, quality, insights, admin (+ common.py)
                                                               ├─ kb.py        documents → sections → retrieval (+ glossary, embeddings)
                                                               ├─ ai.py        Claude | Gemini | OpenAI-compatible (Ollama) | offline
                                                               ├─ rules.py     policy rules, per diem, approval chain, payment date
                                                               ├─ services.py  expenses, reports, approval routing
                                                               ├─ quality.py   review reasons, regression check, OCR accuracy
+                                                              ├─ finance.py   payment step, travel advances, payroll/accounting CSV
+                                                              ├─ fx.py        exchange rates by date (+ ECB via Frankfurter)
+                                                              ├─ notify.py    in-app + e-mail notifications (recipient's language)
+                                                              ├─ privacy.py   notice, my data, retention; jobs.py scheduled jobs
                                                               ├─ analytics.py KPIs, heatmap, go/no-go
                                                               ├─ auth.py      passwords, sessions, throttling, signed links
                                                               ├─ db.py        SQLite + versioned migrations; backup.py daily copies
@@ -162,7 +182,7 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
 app/
 ├─ infraflow/            Python package (api/ routes, rules, AI layer, seed data, built web app in static/)
 ├─ web/                  React source (src/: pages/, pages/reports/, pages/receipts/, pages/settings/, styles/ partials), build script
-├─ tests/                smoke, security, quality, ai_mock, kb, css, ui_flow
+├─ tests/                smoke, security, quality, finance, ai_mock, kb, css, ui_flow
 ├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (IP certificate)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
 └─ docs/DEPLOY.md
@@ -184,5 +204,9 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
   stays with the Admin spot-check.
 * The automatic IP certificate (Caddy + Let's Encrypt `shortlived`) is configured and documented but was not issued from the
   development environment; try it on the server, and keep the ZeroSSL setup as the fallback.
-* No ERP/payroll integration yet: "paid on the 25th" is computed from §12, not posted to a payroll system.
-* Overdue approvals are flagged (§3.1) but not yet auto-escalated by e-mail/messenger.
+* No live ERP/payroll connection: Finance exports the payroll and accounting files (CSV) and marks reports paid; a direct
+  interface (e.g. Douzone, SAP) would replace the export.
+* Notifications go by e-mail and in the app; a messenger channel (Slack, Teams, KakaoWork) would be a small addition to `notify.py`.
+* The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
+* The personal-information notice is generated from the settings in force, but the company's own notice and any consent
+  for transfers abroad must be reviewed by its privacy officer or a lawyer.

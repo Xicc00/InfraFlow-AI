@@ -22,6 +22,20 @@ export async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
+/* Download a file from an authenticated endpoint (CSV exports, backups, my data). */
+export async function downloadFile(path, filename) {
+  const tk = getToken();
+  const r = await fetch(path, { headers: { "X-Lang": getLang(), ...(tk ? { Authorization: `Bearer ${tk}` } : {}) } });
+  if (!r.ok) {
+    let msg = tr("Download failed ({code})", { code: r.status });
+    try { const j = await r.json(); if (j.error) msg = tr(j.error); } catch { /* not JSON */ }
+    throw new Error(msg);
+  }
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 export function useApi(path) {
   const [s, set] = useState({ data: null, error: null, loading: true });
   const alive = useRef(true);

@@ -1,8 +1,10 @@
 """Sign-in and sign-out, the signed-in user's own data and password, and the public config/health endpoints."""
-from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
+import json
 
-from .. import ai, auth, config, db, i18n, seed, services
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, Response
+
+from .. import ai, auth, config, db, fx, i18n, notify, privacy, seed, services
 from ..config import COMPANY, DEMO_MODE
 from .common import HTTPError, api, bearer, body, client_ip, R
 
@@ -20,8 +22,10 @@ async def get_config(request, user):
             if u:
                 demo.append({**u, "label": label})
     st = ai.status()
+    today = db.today().isoformat()
     return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
-            "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION}
+            "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
+            "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()}}
 
 
 @api()
@@ -92,9 +96,64 @@ async def me(request, user):
          "inbox": db.val("SELECT COUNT(*) FROM expenses WHERE user_id=? AND report_id IS NULL", user["id"]) or 0,
          "tickets": db.val("SELECT COUNT(*) FROM tickets WHERE status='open'") or 0 if user["role"] == "admin" else 0,
          "review": db.val("SELECT COUNT(*) FROM questions WHERE review IS NULL AND provider!='pilot'") or 0 if user["role"] == "admin" else 0}
+    if user.get("lang") != i18n.lang():                       # e-mails go out in the language the person uses
+        db.update("users", user["id"], lang=i18n.lang())
+    b["notifications"] = notify.unread(user["id"])
+    if user["role"] in ("admin", "executive"):
+        b["payments"] = (db.val("SELECT COUNT(*) FROM reports WHERE status='approved'") or 0) + (db.val("SELECT COUNT(*) FROM reports WHERE advance_status='requested'") or 0)
     st = ai.status()
-    return {"user": {**auth.public_user(user), "demo_account": is_demo_account(user)}, "badges": b,
-            "ai": {"active": st["active"], "label": st["label"]}}
+    delegate = db.q1("SELECT id, name FROM users WHERE id=?", user["delegate_id"]) if user.get("delegate_id") else None
+    return {"user": {**auth.public_user(user), "demo_account": is_demo_account(user), "privacy_required": privacy.needs_ack(user),
+                     "delegate": delegate}, "badges": b, "ai": {"active": st["active"], "label": st["label"]}}
+
+
+@api("any")
+async def set_away(request, user):
+    """§3.3: register a delegate while away (same job level or higher), or end the absence."""
+    b = await body(request)
+    try:
+        n = services.set_away(user, b.get("delegate_id"), b.get("until")) if b.get("delegate_id") else services.clear_away(user)
+    except ValueError as e:
+        raise HTTPError(400, str(e))
+    return {"moved": n}
+
+
+@api("any")
+async def delegates(request, user):
+    rank = services.RANK.get(user["role"], 0)
+    return [u for u in db.q("""SELECT u.id, u.name, u.role, u.title, d.name AS department FROM users u LEFT JOIN departments d ON d.id=u.department_id
+                               WHERE u.active=1 AND u.id!=? ORDER BY u.name""", user["id"]) if services.RANK.get(u["role"], 0) >= rank]
+
+
+@api("any")
+async def my_data(request, user):
+    db.audit(user["id"], "export_my_data", "user", user["id"])
+    data = json.dumps(privacy.my_data(user["id"]), ensure_ascii=False, indent=1, default=str)
+    return Response(data.encode("utf-8"), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="infraflow-my-data-{db.today().isoformat()}.json"', "Cache-Control": "no-store"})
+
+
+@api()
+async def privacy_notice(request, user):
+    return privacy.notice(i18n.lang())
+
+
+@api("any")
+async def privacy_ack(request, user):
+    db.update("users", user["id"], privacy_ack=config.PRIVACY_VERSION)
+    db.audit(user["id"], "privacy_ack", "user", user["id"], config.PRIVACY_VERSION)
+    return {"ok": True}
+
+
+@api("any")
+async def notifications(request, user):
+    return {"items": notify.mine(user["id"]), "unread": notify.unread(user["id"])}
+
+
+@api("any")
+async def notifications_read(request, user):
+    notify.mark_read(user["id"])
+    return {"ok": True}
 
 
 @api("any")
@@ -118,5 +177,12 @@ routes = [
     R("/api/auth/logout", logout, ["POST"]),
     R("/api/auth/password", change_password, ["POST"]),
     R("/api/me", me),
+    R("/api/me/away", set_away, ["POST"]),
+    R("/api/me/delegates", delegates),
+    R("/api/me/data", my_data),
+    R("/api/me/privacy", privacy_ack, ["POST"]),
+    R("/api/privacy", privacy_notice),
+    R("/api/notifications", notifications),
+    R("/api/notifications/read", notifications_read, ["POST"]),
     R("/api/home", home),
 ]

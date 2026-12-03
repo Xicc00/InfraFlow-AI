@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
-  LuSettings, LuLogOut, LuKeyRound, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
+  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
 } from "react-icons/lu";
 import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
@@ -19,20 +19,23 @@ import Knowledge from "./pages/Knowledge.jsx";
 import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
 import Settings from "./pages/Settings.jsx";
+import Payments from "./pages/Payments.jsx";
 import { AccountModal } from "./pages/settings/Account.jsx";
+import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
 
 const NAV = [
   { group: "Workspace", items: [
     ["home", "Home", LuHouse], ["ask", "Ask AI", LuMessagesSquare], ["receipts", "Receipts", LuReceipt, "inbox"],
     ["reports", "Reports", LuFileText, "decisions"], ["requests", "My requests", LuInbox, "answers"]] },
-  { group: "Approve", roles: ["manager", "executive"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
+  { group: "Approve", roles: ["manager", "executive", "admin"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
   { group: "Admin desk", roles: ["admin"], items: [["desk", "Tickets", LuInbox, "tickets"], ["knowledge", "Knowledge base", LuBookOpen],
     ["quality", "Answer quality", LuShieldCheck, "review"]] },
-  { group: "Management", roles: ["admin", "executive", "manager"], items: [["insights", "Insights", LuChartColumn], ["settings", "Settings", LuSettings, null, ["admin", "executive"]]] },
+  { group: "Management", roles: ["admin", "executive", "manager"], items: [["insights", "Insights", LuChartColumn],
+    ["payments", "Payments", LuBanknote, "payments", ["admin", "executive"]], ["settings", "Settings", LuSettings, null, ["admin", "executive"]]] },
 ];
 const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights" };
 const PAGES = { home: Home, ask: Ask, receipts: Receipts, reports: ReportList, approvals: Approvals, requests: MyRequests, desk: Desk,
-  knowledge: Knowledge, quality: Quality, insights: Insights, settings: Settings };
+  knowledge: Knowledge, quality: Quality, insights: Insights, settings: Settings, payments: Payments };
 
 export function Mark({ size = 30 }) {
   return (
@@ -65,6 +68,7 @@ function Logo({ light }) {
 }
 
 function Login({ config, onLogin, lang, onLang }) {
+  const [privacy, setPrivacy] = useState(false);
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState(null);
@@ -119,7 +123,9 @@ function Login({ config, onLogin, lang, onLang }) {
             ))}
           </div>
         )}
-        <p className="muted small center"><LuLock /> {t("API keys stay on the server. Demo data only — do not enter real personal or financial data.")}</p>
+        <p className="muted small center"><LuLock /> {t("API keys stay on the server. Demo data only — do not enter real personal or financial data.")}
+          {" "}<button type="button" className="link" onClick={() => setPrivacy(true)}>{t("Personal information notice")}</button></p>
+        {privacy && <PrivacyModal onClose={() => setPrivacy(false)} />}
       </div>
     </div>
   );
@@ -131,6 +137,8 @@ function Sidebar({ open, onClose }) {
   const nav = useRef(null);
   const [ind, setInd] = useState(null);
   const [account, setAccount] = useState(false);
+  const [notes, setNotes] = useState(false);
+  const { refresh } = useApp();
   useLayoutEffect(() => {
     const a = nav.current && nav.current.querySelector("a.on");
     setInd(a ? { y: a.offsetTop, h: a.offsetHeight } : null);
@@ -139,7 +147,11 @@ function Sidebar({ open, onClose }) {
     <>
       {open && <div className="scrim" onClick={onClose} />}
       <aside className={`side ${open ? "open" : ""}`}>
-        <div className="side-top"><Logo /><button className="icon-btn only-m" onClick={onClose} aria-label={t("Close menu")}><LuX /></button></div>
+        <div className="side-top"><Logo />
+          <span className="row">
+            <button className="icon-btn bell" onClick={() => setNotes(true)} title={t("Notifications")} aria-label={t("Notifications")}><LuBell />{me.badges.notifications ? <i>{me.badges.notifications}</i> : null}</button>
+            <button className="icon-btn only-m" onClick={onClose} aria-label={t("Close menu")}><LuX /></button>
+          </span></div>
         <nav ref={nav}>
           {ind && <span className="nav-ind" style={{ transform: `translateY(${ind.y}px)`, height: ind.h }} aria-hidden="true" />}
           {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
@@ -165,6 +177,7 @@ function Sidebar({ open, onClose }) {
         </div>
       </aside>
       {account && <AccountModal onClose={() => setAccount(false)} />}
+      {notes && <NotificationsModal onClose={() => setNotes(false)} onRead={refresh} />}
     </>
   );
 }
@@ -197,6 +210,7 @@ function App() {
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
   const Page = PAGES[route.page] || Home;
+  const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   return (
     <AppCtx.Provider value={ctx}>
@@ -214,6 +228,7 @@ function App() {
           </div>
         </main>
       </div>
+      {privacyGate}
       <Toaster />
     </AppCtx.Provider>
   );

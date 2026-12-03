@@ -1,0 +1,51 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"          # same as the Docker image
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Stylesheet has no dead declarations
+        run: python tests/css_test.py
+      - name: Knowledge base and retrieval (en/ko/zh)
+        run: python tests/kb_test.py
+      - name: Every role, end to end
+        run: python tests/smoke_test.py
+      - name: Accounts, sessions, backups, migrations
+        run: python tests/security_test.py
+      - name: Answer-quality loop
+        run: python tests/quality_test.py
+      - name: Finance, policy workflow, notifications, privacy
+        run: python tests/finance_test.py
+      - name: AI paths against fake model servers
+        run: python tests/ai_mock_test.py
+      - name: Browser flow
+        run: |
+          python -m playwright install --with-deps chromium
+          python tests/ui_flow_test.py
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The web app builds from source
+        working-directory: app/web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          test -f ../infraflow/static/index.html

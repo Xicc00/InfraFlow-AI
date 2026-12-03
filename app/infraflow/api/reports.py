@@ -1,7 +1,7 @@
 """③ Expense reports and the approval line (Manager → Department Head → Finance Director)."""
 from starlette.concurrency import run_in_threadpool
 
-from .. import db, rules, services
+from .. import config, db, rules, services
 from .common import HTTPError, api, body, pid, must, R
 
 
@@ -83,6 +83,8 @@ async def submit_report(request, user):
     for e in db.q("SELECT id FROM expenses WHERE report_id=?", r["id"]):
         services.recheck_expense(e["id"])
     pre = services.precheck(r)
+    if any(i["id"] == "CURRENCY" for i in pre["items"]):          # a line without an exchange rate would count as 0 KRW
+        raise HTTPError(422, "A line has a currency without an exchange rate. Correct the currency, or ask Finance to add the rate (Settings → Exchange rates).", precheck=pre)
     if pre["errors"] and len(note) < 5:
         raise HTTPError(422, f"{pre['errors']} error(s) found. Fix them, or explain in a note to your approver.", precheck=pre)
     await run_in_threadpool(services.submit, r, user, note)
@@ -95,6 +97,7 @@ async def list_approvals(request, user):
     status = request.query_params.get("status", "pending")
     cond = "a.decision IS NULL" if status == "pending" else "a.decision IS NOT NULL"
     rows = db.q(f"""SELECT a.id AS approval_id, a.step, a.label, a.decision, a.comment, a.created_at AS waiting_since, a.decided_at,
+                           (SELECT name FROM users WHERE id=a.on_behalf_of) AS behalf_name, (SELECT name FROM users WHERE id=a.escalated_from) AS escalated_from_name,
                            r.id, r.code, r.title, r.destination, r.start_date, r.end_date, r.overseas, r.total_krw, r.ai_rec, r.ai_summary,
                            r.ai_feedback, r.ai_checks, r.note, r.status, u.name AS employee, d.name AS department
                     FROM approvals a JOIN reports r ON r.id=a.report_id JOIN users u ON u.id=r.user_id
@@ -108,7 +111,7 @@ async def list_approvals(request, user):
         if raw:
             x["ai_summary"] = services.summary_for(x, raw, x["employee"])
         x["waiting_days"] = services.overdue(x["waiting_since"]) if x["decision"] is None else None
-        x["overdue"] = (x["waiting_days"] or 0) > 3
+        x["overdue"] = (x["waiting_days"] or 0) > config.ESCALATE_AFTER_DAYS
     return rows
 
 

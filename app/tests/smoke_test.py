@@ -79,8 +79,9 @@ def main():
         d["fields"]["category"] = "Client Entertainment"
         e2 = call("POST", "/api/expenses", emp, {"fields": d["fields"], "extra": {}, "receipt": d["receipt"], "receipt_hash": d["receipt_hash"]})
         assert any(c["id"] == "ENT_ATTENDEES" and c["sev"] == "error" for c in e2["checks"])
+        assert any(c["id"] == "ENT_CARD" and c["sev"] == "error" for c in e2["checks"]), "§8.8: client dinner on a personal card"
         e2 = call("PATCH", f"/api/expenses/{e2['id']}", emp, {"extra": {"purpose": "Contract talk", "attendees": "Tanaka (ABC), Sato (ABC), Kim Minji"},
-                                                             "report_id": draft["id"]})
+                                                             "report_id": draft["id"], "payment": "corporate"})
         assert not any(c["sev"] == "error" for c in e2["checks"]) and any(c["id"] == "OUTSIDE_TRIP" for c in e2["checks"]), e2["checks"]
         rep = call("GET", f"/api/reports/{draft['id']}", emp)
         assert rep["precheck"]["per_diem"]["days"] == 4 and rep["precheck"]["chain"] == ["Direct Manager", "Department Head"], rep["precheck"]

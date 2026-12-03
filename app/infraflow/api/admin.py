@@ -7,7 +7,7 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse
 
-from .. import ai, auth, backup, config, db, seed, tlsinfo
+from .. import ai, auth, backup, config, db, fx, jobs, notify, rules, seed, tlsinfo
 from ..config import DEMO_MODE
 from .common import HTTPError, api, body, pid, must, R
 
@@ -39,7 +39,8 @@ async def admin_ai_test(request, user):
 
 @api("admin", "executive")
 async def admin_users(request, user):
-    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,
+    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,u.corporate_card,
+                          u.away_until,(SELECT name FROM users x WHERE x.id=u.delegate_id) AS delegate,
                           (SELECT MAX(created_at) FROM audit a WHERE a.user_id=u.id AND a.action='login') AS last_login
                    FROM users u LEFT JOIN departments d ON d.id=u.department_id ORDER BY u.active DESC, d.id, u.role, u.name""")
 
@@ -72,12 +73,15 @@ async def admin_update_user(request, user):
         if target["role"] == "admin" and not _other_active_admins(target["id"]):
             raise HTTPError(400, "Keep at least one active Admin.")
         cols["role"] = b["role"]
+    if "corporate_card" in b:                                       # §13.1: issued at the Department Head's request
+        cols["corporate_card"] = 1 if b["corporate_card"] else 0
     if not cols:
         return {"ok": True}
     db.update("users", target["id"], **cols)
     if cols.get("active") == 0:
         auth.end_all_sessions(target["id"])
-    db.audit(user["id"], "deactivate" if cols.get("active") == 0 else "reactivate" if cols.get("active") == 1 else "role",
+    db.audit(user["id"], "deactivate" if cols.get("active") == 0 else "reactivate" if cols.get("active") == 1 else
+             "corporate_card" if "corporate_card" in cols and len(cols) == 1 else "role",
              "user", target["id"], {**cols, "email": target["email"]})
     return {"ok": True}
 
@@ -211,6 +215,76 @@ async def admin_https(request, user):
     return {**await run_in_threadpool(tlsinfo.status, force), "scheme": request.url.scheme}
 
 
+@api("admin", "executive")
+async def admin_fx(request, user):
+    return {"rates": fx.table(), "auto": config.FX_AUTO, "source_url": config.FX_URL, "demo_source": fx.DEMO_SOURCE}
+
+
+@api("admin", "executive")
+async def admin_fx_set(request, user):
+    """Finance enters a rate (§9.2): KRW per 1 unit, valid from a date. Lines not yet submitted are repriced."""
+    b = await body(request)
+    cur = str(b.get("currency") or "").strip().upper()
+    if not re.match(r"^[A-Z]{3}$", cur) or cur == "KRW":
+        raise HTTPError(400, "Use a 3-letter currency code such as EUR.")
+    if not rules.parse_date(b.get("valid_from")):
+        raise HTTPError(400, "Choose the date the rate is valid from.")
+    try:
+        rate = float(b.get("rate"))
+    except (TypeError, ValueError):
+        rate = 0
+    if not 0 < rate < 100000:
+        raise HTTPError(400, "Enter KRW per 1 unit of the currency, e.g. 1,610 for EUR.")
+    fx.set_rate(cur, b["valid_from"][:10], rate, f"Entered by {user['name']}", user["id"])
+    n = fx.reprice_open_expenses()
+    db.audit(user["id"], "fx_rate", "settings", None, f"{cur} {rate} from {b['valid_from'][:10]} ({n} open lines repriced)")
+    return {"rates": fx.table(), "repriced": n}
+
+
+@api("admin", "executive")
+async def admin_fx_update(request, user):
+    try:
+        out = await run_in_threadpool(jobs.run, "exchange_rates") if config.FX_AUTO else await run_in_threadpool(_ecb_once)
+    except (OSError, ValueError) as e:
+        raise HTTPError(502, f"The exchange-rate service could not be reached ({str(e)[:80]}).")
+    if not out.get("ok", True):
+        raise HTTPError(502, "The exchange-rate service could not be reached.")
+    db.audit(user["id"], "fx_update", "settings", None, str(out)[:200])
+    return {"rates": fx.table(), "result": out}
+
+
+def _ecb_once():
+    r = fx.update_from_ecb()
+    r["repriced_lines"] = fx.reprice_open_expenses()
+    return r
+
+
+@api("admin", "executive")
+async def admin_notifications(request, user):
+    return notify.status()
+
+
+@api("admin")
+async def admin_notifications_test(request, user):
+    nid = notify.send(user["id"], "test", link="/settings")
+    return {"ok": bool(nid), "status": db.val("SELECT status FROM notifications WHERE id=?", nid) if nid else None}
+
+
+@api("admin", "executive")
+async def admin_jobs(request, user):
+    return jobs.status()
+
+
+@api("admin")
+async def admin_job_run(request, user):
+    name = request.path_params["name"]
+    if name not in jobs.JOBS:
+        raise HTTPError(404, "Not found.")
+    out = await run_in_threadpool(jobs.run, name)
+    db.audit(user["id"], "job_run", "system", None, name)
+    return {**out, "jobs": jobs.status()}
+
+
 @api("admin")
 async def admin_reset(request, user):
     if not DEMO_MODE:
@@ -232,6 +306,13 @@ routes = [
     R("/api/admin/backups", admin_backup_now, ["POST"]),
     R("/api/admin/backups/{name}", admin_backup_download),
     R("/api/admin/https", admin_https),
+    R("/api/admin/fx", admin_fx),
+    R("/api/admin/fx", admin_fx_set, ["POST"]),
+    R("/api/admin/fx/update", admin_fx_update, ["POST"]),
+    R("/api/admin/notifications", admin_notifications),
+    R("/api/admin/notifications/test", admin_notifications_test, ["POST"]),
+    R("/api/admin/jobs", admin_jobs),
+    R("/api/admin/jobs/{name}", admin_job_run, ["POST"]),
     R("/api/admin/departments", admin_departments),
     R("/api/admin/departments", admin_add_department, ["POST"]),
     R("/api/admin/departments/{id}", admin_update_department, ["PATCH"]),

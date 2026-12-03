@@ -55,9 +55,15 @@ async def flow():
         await pg.wait_for_selector(".reg-result.ok")
         await pg.click(".tabs button:has-text('Wrong answers')")
         await pg.wait_for_selector("text=Fixed by FAQ-")
+        # Finance: pay an approved report with the payroll run (§12)
+        await pg.click(".side a[href='#/payments']")
+        await pg.wait_for_selector("text=Payroll on")
+        await pg.click("table tbody tr:first-child input[type=checkbox]")
+        await pg.click("button:has-text('Mark 1 as paid')")
+        await pg.wait_for_selector("text=marked as paid")
         await b.close()
         assert not errors, errors
-        print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves → admin fixes a wrong answer (regression passes)")
+        print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves → admin fixes a wrong answer (regression passes) → Finance pays")
 
 
 def main():

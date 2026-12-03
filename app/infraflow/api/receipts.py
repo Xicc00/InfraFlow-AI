@@ -103,7 +103,7 @@ async def scan(request, user):
         report = db.q1("SELECT * FROM reports WHERE id=? AND user_id=?", int(b["report_id"]), user["id"])
     checks = rules.localize(services.compute_checks(fields, extra, user["id"], name, h, report))
     return {"fields": fields, "extra": extra, "source": source, "warning": warn, "receipt": name, "receipt_hash": h,
-            "receipt_url": services.receipt_url(name), "checks": checks}
+            "receipt_url": services.receipt_url(name), "checks": checks, "amount_krw": rules.to_krw(fields["total"], fields["currency"], fields["date"])}
 
 
 @api("any")
@@ -111,8 +111,9 @@ async def recheck(request, user):
     b = await body(request)
     f = rules.normalize(b.get("fields") or {}, db.today())
     report = db.q1("SELECT * FROM reports WHERE id=? AND user_id=?", int(b["report_id"]), user["id"]) if b.get("report_id") else None
-    return {"fields": f, "checks": rules.localize(services.compute_checks(f, b.get("extra") or {}, user["id"], b.get("receipt"), b.get("receipt_hash"),
-                                                                       report, exclude_id=b.get("expense_id")))}
+    return {"fields": f, "amount_krw": rules.to_krw(f["total"], f["currency"], f["date"]),
+            "checks": rules.localize(services.compute_checks(f, b.get("extra") or {}, user["id"], b.get("receipt"), b.get("receipt_hash"),
+                                                             report, exclude_id=b.get("expense_id"), payment=b.get("payment")))}
 
 
 @api("any")
@@ -121,7 +122,7 @@ async def create_expense(request, user):
     report = editable_report(int(b["report_id"]), user) if b.get("report_id") else None
     receipt = b.get("receipt") if re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", b.get("receipt") or "") else None
     eid = services.save_expense(user, b.get("fields") or {}, b.get("extra") or {}, receipt=receipt, receipt_hash=b.get("receipt_hash"),
-                                source=(b.get("source") or "Manual entry")[:80], report=report, csat=None)
+                                source=(b.get("source") or "Manual entry")[:80], report=report, csat=None, payment=b.get("payment"))
     db.audit(user["id"], "create", "expense", eid)
     return services.expense_out(db.q1("SELECT * FROM expenses WHERE id=?", eid))
 
@@ -147,9 +148,11 @@ async def update_expense(request, user):
     if "fields" in b:
         f = rules.normalize(b["fields"], db.today())
         cols.update(merchant=f["merchant"], date=f["date"], time=f["time"], amount=f["total"], currency=f["currency"],
-                    amount_krw=rules.to_krw(f["total"], f["currency"]) or 0, category=f["category"], city=f["city"], nights=f["nights"], persons=f["persons"])
+                    amount_krw=rules.to_krw(f["total"], f["currency"], f["date"]) or 0, category=f["category"], city=f["city"], nights=f["nights"], persons=f["persons"])
     if "extra" in b:
         cols["extra"] = json.dumps(b["extra"] or {}, ensure_ascii=False)
+    if "payment" in b:
+        cols["payment"] = services.clean_payment(b["payment"])
     if "report_id" in b:
         cols["report_id"] = editable_report(int(b["report_id"]), user)["id"] if b["report_id"] else None
     db.update("expenses", e["id"], **cols)

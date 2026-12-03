@@ -1,0 +1,90 @@
+"""Scheduled jobs — run inside the app (no cron needed), by one process only (file lock on the data volume).
+
+| job            | when                         | what                                                                 |
+| backup         | daily at BACKUP_HOUR         | consistent copy of the database (backup.py)                          |
+| approvals      | hourly                       | §3.1 reminders and escalation after 3 business days, end of absences |
+| exchange_rates | daily at 01:00 (FX_AUTO)     | ECB reference rates of the previous working day (fx.py)              |
+| advances       | daily at 09:00               | §14.4 advances not settled 30 days after the trip                    |
+| retention      | daily at 04:00               | delete data past its retention period (privacy.py)                   |
+| email_retry    | hourly                       | send failed e-mails again                                            |
+"""
+import asyncio
+import datetime as dt
+import logging
+import threading
+
+from . import backup, config, db, finance, fx, notify, privacy, services
+
+log = logging.getLogger("infraflow.jobs")
+_run_lock = threading.Lock()
+
+
+def _approvals():
+    services.end_expired_absences()
+    return services.escalate_overdue()
+
+
+def _rates():
+    out = fx.update_from_ecb()
+    out["repriced_lines"] = fx.reprice_open_expenses()
+    return out
+
+
+JOBS = {
+    "backup": {"every": "daily", "hour": config.BACKUP_HOUR, "fn": lambda: backup.create("daily")["name"], "on": lambda: config.BACKUPS},
+    "approvals": {"every": "hourly", "fn": _approvals, "on": lambda: True},
+    "exchange_rates": {"every": "daily", "hour": 1, "fn": _rates, "on": lambda: config.FX_AUTO},
+    "advances": {"every": "daily", "hour": 9, "fn": finance.flag_overdue_advances, "on": lambda: True},
+    "retention": {"every": "daily", "hour": 4, "fn": privacy.retention, "on": lambda: True},
+    "email_retry": {"every": "hourly", "fn": notify.retry_failed, "on": notify.smtp_ready},
+}
+
+
+def state():
+    return db.get_setting("jobs", {}) or {}
+
+
+def due(name, now):
+    j, last = JOBS[name], state().get(name, {}).get("last_run")
+    if not j["on"]():
+        return False
+    if not last:
+        return j["every"] == "hourly" or now.hour >= j["hour"]
+    last = dt.datetime.fromisoformat(last)
+    if j["every"] == "hourly":
+        return (now - last).total_seconds() >= 3600
+    return last.date() < now.date() and now.hour >= j["hour"]
+
+
+def run(name):
+    """Run one job now and record the result (also used by Settings → Scheduled jobs → Run now)."""
+    with _run_lock:
+        st = state()
+        try:
+            result = JOBS[name]["fn"]()
+            st[name] = {"last_run": db.now_s(), "ok": True, "result": result}
+        except Exception as e:  # keep the app running; Settings shows the error
+            log.exception("job %s failed", name)
+            st[name] = {"last_run": db.now_s(), "ok": False, "error": str(e)[:300]}
+        db.set_setting("jobs", st)
+        return st[name]
+
+
+def status():
+    st = state()
+    return [{"name": n, "every": j["every"], "hour": j.get("hour"), "enabled": bool(j["on"]()), **st.get(n, {})} for n, j in JOBS.items()]
+
+
+async def scheduler(first_delay=30):
+    if not backup.take_lock():
+        return
+    await asyncio.sleep(first_delay)
+    while True:
+        now = db.now()
+        for name in JOBS:
+            try:
+                if due(name, now):
+                    await asyncio.to_thread(run, name)
+            except Exception:
+                log.exception("scheduler: %s", name)
+        await asyncio.sleep(60)

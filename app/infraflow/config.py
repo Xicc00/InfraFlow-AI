@@ -70,6 +70,29 @@ BACKUPS = env_bool("BACKUPS", True)
 BACKUP_DIR = DATA_DIR / "backups"
 BACKUP_HOUR = env_int("BACKUP_HOUR", 3)                  # business time (KST)
 BACKUP_KEEP = env_int("BACKUP_KEEP", 14)
+# Approvals (§3.1): escalate to the approver's manager after this many business days; remind one day before
+AUTO_ESCALATE = env_bool("AUTO_ESCALATE", True)
+ESCALATE_AFTER_DAYS = env_int("ESCALATE_AFTER_DAYS", 3)
+# Exchange rates (§9.2): FX_AUTO=true stores the ECB reference rates every working day (Frankfurter API, no key)
+FX_AUTO = env_bool("FX_AUTO", False)
+FX_URL = env("FX_URL", "https://api.frankfurter.app")
+# E-mail notifications (optional; without SMTP they are still shown in the app)
+SMTP_HOST = env("SMTP_HOST")
+SMTP_PORT = env_int("SMTP_PORT", 587)
+SMTP_SECURITY = env("SMTP_SECURITY", "starttls").lower()     # starttls | ssl | none
+SMTP_USER = env("SMTP_USER")
+SMTP_PASSWORD = env("SMTP_PASSWORD")
+SMTP_FROM = env("SMTP_FROM")
+SMTP_FROM_NAME = env("SMTP_FROM_NAME", "InfraFlow AI")
+APP_URL = env("APP_URL")                                    # e.g. https://43.108.56.203 — links in e-mails
+# Personal information (privacy notice, retention). Expense records: 5 years after the tax filing deadline (§21.4)
+PRIVACY_CONTACT = env("PRIVACY_CONTACT")                    # name / e-mail of the person in charge of personal information
+PRIVACY_VERSION = "2026-12-03"
+QUESTION_RETENTION_DAYS = env_int("QUESTION_RETENTION_DAYS", 730)
+RECORD_RETENTION_YEARS = env_int("RECORD_RETENTION_YEARS", 6)
+ORPHAN_IMAGE_DAYS = env_int("ORPHAN_IMAGE_DAYS", 7)
+NOTIFICATION_RETENTION_DAYS = env_int("NOTIFICATION_RETENTION_DAYS", 365)
+AUDIT_RETENTION_DAYS = env_int("AUDIT_RETENTION_DAYS", 1825)
 # HTTPS certificate check (Settings → HTTPS): a mounted certificate file and/or the HTTPS endpoints next to this app
 CERT_FILE = pathlib.Path(env("CERT_FILE", "/certs/fullchain.crt"))
 TLS_CHECK = env("TLS_CHECK", "caddy:443,app-https:8443")
@@ -102,5 +125,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-RATES = {"KRW": 1, "USD": 1400, "JPY": 9.5}  # demo exchange rates (Finance converts at the transaction date, §9.2)
 VERSION = "1.1.0"

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { LuCheckCheck, LuClock, LuInbox } from "react-icons/lu";
 import { api, ago, fdate, krw, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, Modal, PageHead, Pill, RecBadge, Spinner, Tabs } from "../ui.jsx";
-import { ReportBody } from "./Reports.jsx";
+import { ReportBody } from "./reports/index.js";
 
 function Detail({ id, onChanged }) {
   const { data: r, loading, reload } = useApi(`/api/reports/${id}`);

@@ -1,0 +1,56 @@
+import { t } from "../../i18n.js";
+import { LuHotel, LuCar, LuTrainFront, LuPlane, LuUtensils, LuWine, LuReceipt } from "react-icons/lu";
+import { Btn, Field } from "../../ui.jsx";
+
+export const CAT_ICON = { Hotel: LuHotel, Taxi: LuCar, "Public Transport": LuTrainFront, Airfare: LuPlane, Meal: LuUtensils, "Client Entertainment": LuWine, Other: LuReceipt };
+
+const CATS = Object.keys(CAT_ICON);
+
+export const RATES = { KRW: 1, USD: 1400, JPY: 9.5 };
+
+const TAXI = ["Carrying equipment or samples", "No public transport available"];
+
+/* shared fix-it controls under a rule check */
+
+export function fixInput(extra, setExtra, setField) {
+  return (c) => {
+    if (c.input === "taxi") return (
+      <select value={extra.taxiReason || ""} onChange={(e) => setExtra({ ...extra, taxiReason: e.target.value })}>
+        <option value="">{t("Choose a reason (§7.2)…")}</option>{TAXI.map((r) => <option key={r} value={r}>{t(r)}</option>)}
+      </select>);
+    if (c.input === "ent") return (
+      <div className="fix-grid">
+        <input placeholder={t("Business purpose, e.g. 2027 campaign contract")} value={extra.purpose || ""} onChange={(e) => setExtra({ ...extra, purpose: e.target.value })} />
+        <input placeholder={t("Attendees: Tanaka (ABC Corp), Sato (ABC Corp), Kim Minji")} value={extra.attendees || ""} onChange={(e) => setExtra({ ...extra, attendees: e.target.value })} />
+      </div>);
+    if (c.input === "cabin") return (
+      <select value={extra.cabin || "Economy"} onChange={(e) => setExtra({ ...extra, cabin: e.target.value })}><option value="Economy">{t("Economy")}</option><option value="Business">{t("Business")}</option></select>);
+    if (c.input === "missing") return (
+      <label className="check-inline"><input type="checkbox" checked={!!extra.missingDeclaration} onChange={(e) => setExtra({ ...extra, missingDeclaration: e.target.checked })} /> {t("I attach a Missing Receipt Declaration signed by my manager (§9.3)")}</label>);
+    if (c.input === "category" && setField) return <Btn size="sm" onClick={() => setField("category", "Client Entertainment")}>{t("Change to Client Entertainment")}</Btn>;
+    return null;
+  };
+}
+
+const USED = ["Taxi", "Public Transport", "Airfare", "Hotel"];
+
+export function ExpenseFields({ f, setField, extra, setExtra }) {
+  const inp = (k, l, type = "text", props = {}) => (
+    <Field label={l}><input type={type} value={f[k] ?? ""} onChange={(e) => setField(k, type === "number" ? Number(e.target.value) : e.target.value)} {...props} /></Field>);
+  return (
+    <div className="fields">
+      {inp("merchant", "Merchant")}{inp("city", "City")}
+      {inp("date", "Receipt date", "date")}{inp("time", "Receipt time", "time")}
+      {setExtra && USED.includes(f.category) && <>
+        <Field label={f.category === "Hotel" ? "Check-out date" : "Used on (travel date)"} hint={t("for the policy checks")}><input type="date" value={extra.usedDate || ""} onChange={(e) => setExtra({ ...extra, usedDate: e.target.value })} /></Field>
+        <Field label={f.category === "Taxi" ? "Boarding time" : "Departure time"} hint={t("blank = same as receipt")}><input type="time" value={extra.usedTime || ""} onChange={(e) => setExtra({ ...extra, usedTime: e.target.value })} /></Field>
+      </>}
+      {inp("total", "Total", "number", { min: 0, step: "any" })}
+      <Field label={t("Currency")}><select value={f.currency} onChange={(e) => setField("currency", e.target.value)}>
+        {[...new Set(["KRW", "USD", "JPY", f.currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+      <Field label={t("Category")}><select value={f.category} onChange={(e) => setField("category", e.target.value)}>{CATS.map((c) => <option key={c} value={c}>{t(c)}</option>)}</select></Field>
+      {f.category === "Hotel" && inp("nights", "Nights", "number", { min: 1 })}
+      {["Meal", "Client Entertainment"].includes(f.category) && inp("persons", "People", "number", { min: 1 })}
+    </div>
+  );
+}

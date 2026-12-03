@@ -1,0 +1,43 @@
+import { t } from "../../i18n.js";
+import { ago, fdate } from "../../lib.jsx";
+import { Seal } from "../../ui.jsx";
+
+const stampDate = (ts) => (ts ? `${ts.slice(5, 7)}.${ts.slice(8, 10)}` : "");
+
+const isFresh = (ts) => !!ts && Date.now() - new Date(ts.replace(" ", "T") + "+09:00").getTime() < 20000;
+
+/* 결재란 — the approval boxes of a Korean paper form: one box per approver, stamped when they decide (§3). */
+
+export function ApprovalBoxes({ r }) {
+  const pre = r.precheck || {};
+  const chain = pre.chain && pre.chain.length ? pre.chain : ["Direct Manager"];
+  const steps = chain.map((label, i) => ({ label, a: (r.approvals || []).filter((x) => x.step === i + 1).slice(-1)[0] }));
+  const sub = r.submitted_at && r.status !== "draft";
+  const lastName = (n) => (n || "").split(" ")[0];
+  return (
+    <section className="card gyeol-card">
+      <div className="gyeol">
+        <div className="gyeol-side"><b>결재</b><span>{t("Approval")}</span></div>
+        <div className="gbox">
+          <div className="gbox-h">{t("Employee")}</div>
+          <div className="gbox-b">{sub ? <Seal kind="submit" name={lastName(r.employee)} date={stampDate(r.submitted_at)} /> : <span className="gbox-empty">{t("draft")}</span>}</div>
+          <div className="gbox-f">{r.employee}</div>
+        </div>
+        {steps.map(({ label, a }) => (
+          <div key={label} className={`gbox ${a && !a.decision ? "now" : ""}`}>
+            <div className="gbox-h">{t(label)}</div>
+            <div className="gbox-b">
+              {a && a.decision ? <Seal kind={a.decision} name={lastName(a.approver)} date={stampDate(a.decided_at)} fresh={isFresh(a.decided_at)} />
+                : a ? <span className="gbox-wait">{t("waiting")}<br />{ago(a.created_at)}</span> : <span className="gbox-empty">—</span>}
+            </div>
+            <div className="gbox-f">{a ? a.approver : t("not yet")}</div>
+          </div>
+        ))}
+      </div>
+      {(r.approvals || []).filter((a) => a.comment).map((a) => <p key={a.id} className="gyeol-note"><b>{a.approver}:</b> {a.comment}</p>)}
+      <p className="gyeol-pay">{r.payment_date
+        ? <>{t(r.paid ? "Paid with payroll on {date} (§12.1)" : "Will be paid with payroll on {date} (§12.1)", { date: fdate(r.payment_date, true) })}</>
+        : <>{t("Route by total claim (§3). Approved reports are paid with payroll on the 25th (§12.1).")}</>}</p>
+    </section>
+  );
+}

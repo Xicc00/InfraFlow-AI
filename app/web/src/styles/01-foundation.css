@@ -1,0 +1,54 @@
+/* 01-foundation.css — Fonts, colour/spacing tokens and base element styles. */
+/* InfraFlow AI — design system. Navy for trust, teal for the AI, status colours reserved for policy results. */
+@font-face { font-family: "Instrument Sans"; src: url(/fonts/InstrumentSans-Regular.woff) format("woff"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url(/fonts/InstrumentSans-Bold.woff) format("woff"); font-weight: 600 800; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url(/fonts/BricolageGrotesque-Bold.woff) format("woff"); font-weight: 500 800; font-display: swap; }
+/* Same Latin faces for the Korean/Chinese UI, minus the punctuation those languages share (“ ” ‘ ’ — …),
+   so quotes and dashes inside Korean/Chinese sentences come from the same CJK font as the characters around them. */
+@font-face { font-family: "IF Latin"; src: url(/fonts/InstrumentSans-Regular.woff) format("woff"); font-weight: 400 500; font-display: swap; unicode-range: U+0000-024F, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-206F, U+20A0-20CF, U+2100-22FF; }
+@font-face { font-family: "IF Latin"; src: url(/fonts/InstrumentSans-Bold.woff) format("woff"); font-weight: 600 800; font-display: swap; unicode-range: U+0000-024F, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-206F, U+20A0-20CF, U+2100-22FF; }
+@font-face { font-family: "IF Display Latin"; src: url(/fonts/BricolageGrotesque-Bold.woff) format("woff"); font-weight: 500 800; font-display: swap; unicode-range: U+0000-024F, U+2000-2013, U+2015-2017, U+201E-2025, U+2027-206F, U+20A0-20CF, U+2100-22FF; }
+/* Ink & paper: indigo ink for structure, teal for everything the AI does, and one vermilion — the approval seal (인주). */
+:root { --navy-900: #131C33; --navy-800: #1A2643; --seal-bg: #FBEAE6; --card: #fff; --ok: #0B7A53; --ok-bg: #E4F4EC; --warn: #9A5A00; --warn-bg: #FCF1DC; --bad: #B32035; --bad-bg: #FBE8EB; --info: #2A5BB8; --info-bg: #E9EFFB; --s1: #257DE0; --shadow: 0 1px 0 rgba(22, 30, 49, .04); --lift: 0 1px 2px rgba(22, 30, 49, .06), 0 8px 24px -12px rgba(22, 30, 49, .18); /* One CJK family per language. Korean fonts also contain hanja, so listing them before a Chinese font would draw
+     some Chinese characters in a Korean face and the rest in a Chinese one — the order below follows the UI language. */; --cjk-ko: "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", "Source Han Sans KR"; --cjk-zh: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC"; --font: "Instrument Sans", var(--cjk-ko), var(--cjk-zh), system-ui, sans-serif; --display: "Bricolage Grotesque", "Instrument Sans", var(--cjk-ko), var(--cjk-zh), system-ui, sans-serif; --ease: cubic-bezier(.2, .8, .2, 1); }
+:root:lang(ko) { --font: "IF Latin", var(--cjk-ko), var(--cjk-zh), system-ui, sans-serif; --display: "IF Display Latin", "IF Latin", var(--cjk-ko), var(--cjk-zh), system-ui, sans-serif; }
+:root:lang(zh) { --font: "IF Latin", var(--cjk-zh), var(--cjk-ko), system-ui, sans-serif; --display: "IF Display Latin", "IF Latin", var(--cjk-zh), var(--cjk-ko), system-ui, sans-serif; }
+/* Chinese and Korean have no tight display tracking or vertical name-stamp spacing to borrow from Latin headings. */
+:root:lang(zh) :is(h1, h2, .stat-v, .login-brand h1), :root:lang(ko) :is(h1, h2, .stat-v, .login-brand h1) { letter-spacing: -.01em; }
+:root:lang(zh) .login-brand h1, :root:lang(ko) .login-brand h1 { line-height: 1.18; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14.5px/1.5 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body.noscroll { overflow: hidden; }
+a { color: var(--navy-2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
+h1, h2 { font-family: var(--display); font-weight: 700; letter-spacing: -.025em; }
+h1 { line-height: 1.1; }
+h2 { font-size: 20px; }
+h3 { font-size: 15.5px; font-weight: 600; }
+p { margin: 0 0 8px; }
+code { background: var(--line-2); padding: 1px 6px; border-radius: 5px; font-size: 12px; margin-right: 4px; }
+svg { flex: none; }
+input, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); padding: 8px 10px; width: 100%; min-width: 0; }
+textarea { resize: vertical; }
+input[type=checkbox] { width: auto; accent-color: var(--teal); }
+button { font: inherit; cursor: pointer; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.center { text-align: center; }
+.r { text-align: right; }
+.nowrap { white-space: nowrap; }
+.ok-c { color: var(--ok); }
+.warn-c { color: var(--warn); }
+.bad-c { color: var(--bad); }
+.row { display: flex; align-items: center; }
+.gap { gap: 8px; }
+.wrap { flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.mt { margin-top: 8px; }
+.grow { flex: 1; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.boot { min-height: 100vh; display: grid; place-items: center; }

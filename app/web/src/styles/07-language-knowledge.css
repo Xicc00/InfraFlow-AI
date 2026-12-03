@@ -1,0 +1,25 @@
+/* 07-language-knowledge.css — Language switch and the knowledge-base retrieval panel. */
+/* language switch */
+.lang { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--line-2); margin-bottom: 10px; }
+.lang button { border: 0; background: transparent; color: var(--muted); font: 600 12.5px var(--font); min-width: 34px; height: 26px; border-radius: 9px; transition: background .2s, color .2s, transform .5s var(--spring); }
+.lang button:hover { color: var(--ink); transform: translateY(-1px); }
+.lang button.on { background: #fff; color: var(--iris-d); box-shadow: 0 2px 6px -2px rgba(14, 17, 32, .25); }
+.login-lang { display: flex; justify-content: flex-end; }
+.login-lang .lang { margin: 0; background: #fff; box-shadow: var(--sh1); }
+.login-lang .lang button.on { background: var(--iris-bg); box-shadow: none; }
+/* ---- knowledge base: how the AI finds the right section ---- */
+.engine { display: grid; gap: 8px; }
+.eng { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; }
+.eng > svg { flex: none; width: 20px; height: 20px; color: var(--iris); }
+.eng > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.eng span { color: var(--muted); font-size: 12.5px; }
+.small-chips { margin: 8px 0 2px; }
+.small-chips .chip { font-size: 12px; }
+.retr .pill + .pill { margin-left: 4px; }
+.basis { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; }
+.basis a { color: var(--iris-d, #3B2FD9); text-decoration: underline; text-underline-offset: 2px; }
+.basis .btypes { white-space: nowrap; }
+.basis .btypes .pill { margin: 0 2px; font-size: 11px; }
+.basis-box { margin: 4px 0 10px; padding: 10px 12px; border-radius: 10px; background: #F7F6FF; border: 1px solid #E7E4FF; }
+.basis-box > b { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--iris-d, #3B2FD9); }
+.kb-foot { align-items: center; }

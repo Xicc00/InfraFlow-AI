@@ -113,7 +113,7 @@ def compute():
         {"label": "Repeat questions to Admin −40% or better", "ok": red >= 40, "value": f"−{red}%"},
         {"label": "Satisfaction (CSAT) ≥ 80%", "ok": bool(rated) and csat >= 80, "value": f"{csat}%" if rated else "—"},
         {"label": "Answer accuracy ≥ 90% (Admin spot-check)", "ok": bool(reviewed) and acc >= 90, "value": f"{acc}%" if reviewed else "—"},
-        {"label": f"At least 6 of {pilot_users} pilot users active each week", "ok": all(w["wau"] >= 6 for w in weekly if w["week"] != "live"),
+        {"label": "At least 6 of {n} pilot users active each week", "vars": {"n": pilot_users}, "ok": all(w["wau"] >= 6 for w in weekly if w["week"] != "live"),
          "value": f"{w3['wau']} of {pilot_users}"},
     ]
     top = depts[0]["name"] if depts else None

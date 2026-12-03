@@ -1,12 +1,15 @@
+import { t } from "./i18n.js";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuX, LuLoaderCircle } from "react-icons/lu";
 import { CSAT, REC } from "./lib.jsx";
+
+const tx = (x) => (typeof x === "string" ? t(x) : x);
 
 export function Btn({ kind = "", size = "", icon: I, children, loading, ...p }) {
   return (
     <button className={`btn ${kind} ${size}`} disabled={loading || p.disabled} {...p}>
       {loading ? <LuLoaderCircle className="spin" /> : I ? <I /> : null}
-      {children && <span>{children}</span>}
+      {children && <span>{tx(children)}</span>}
     </button>
   );
 }
@@ -18,7 +21,7 @@ export function Card({ title, sub, action, children, className = "", pad = true 
     <section className={`card ${className}`}>
       {(title || action) && (
         <header className="card-h">
-          <div>{title && <h3>{title}</h3>}{sub && <p className="muted small">{sub}</p>}</div>
+          <div>{title && <h3>{tx(title)}</h3>}{sub && <p className="muted small">{tx(sub)}</p>}</div>
           {action}
         </header>
       )}
@@ -30,22 +33,22 @@ export function Card({ title, sub, action, children, className = "", pad = true 
 export function PageHead({ title, sub, actions }) {
   return (
     <div className="page-head">
-      <div><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>
+      <div><h1>{tx(title)}</h1>{sub && <p className="muted">{tx(sub)}</p>}</div>
       {actions && <div className="row gap">{actions}</div>}
     </div>
   );
 }
 
-export const Spinner = ({ label = "Loading…" }) => <div className="spinner"><LuLoaderCircle className="spin" /> {label}</div>;
-export const Typing = () => <span className="typing" aria-label="AI is thinking"><i /><i /><i /></span>;
+export const Spinner = ({ label = "Loading…" }) => <div className="spinner"><LuLoaderCircle className="spin" /> {t(label)}</div>;
+export const Typing = () => <span className="typing" aria-label={t("AI is thinking")}><i /><i /><i /></span>;
 
 export function Empty({ icon: I, title, children }) {
-  return <div className="empty">{I && <I />}<b>{title}</b>{children && <div className="muted small">{children}</div>}</div>;
+  return <div className="empty">{I && <I />}<b>{tx(title)}</b>{children && <div className="muted small">{tx(children)}</div>}</div>;
 }
 
 export function ErrorBox({ error, retry }) {
   if (!error) return null;
-  return <div className="alert bad"><LuCircleX /> <span>{error}</span>{retry && <button className="link" onClick={retry}>Retry</button>}</div>;
+  return <div className="alert bad"><LuCircleX /> <span>{error}</span>{retry && <button className="link" onClick={retry}>{t("Retry")}</button>}</div>;
 }
 
 export function Modal({ title, onClose, children, wide, footer }) {
@@ -58,7 +61,7 @@ export function Modal({ title, onClose, children, wide, footer }) {
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Close"><LuX /></button></header>
+        <header><h3>{tx(title)}</h3><button className="icon-btn" onClick={onClose} aria-label={t("Close")}><LuX /></button></header>
         <div className="modal-b">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>
@@ -67,7 +70,7 @@ export function Modal({ title, onClose, children, wide, footer }) {
 }
 
 export function Field({ label, hint, children, className = "" }) {
-  return <label className={`field ${className}`}><span className="lbl">{label}</span>{children}{hint && <span className="hint">{hint}</span>}</label>;
+  return <label className={`field ${className}`}><span className="lbl">{tx(label)}</span>{children}{hint && <span className="hint">{tx(hint)}</span>}</label>;
 }
 
 export function Tabs({ tabs, value, onChange }) {
@@ -76,13 +79,13 @@ export function Tabs({ tabs, value, onChange }) {
   useEffect(() => {
     const b = box.current && box.current.querySelector("button.on");
     setInd(b ? { x: b.offsetLeft, w: b.offsetWidth } : null);
-  }, [value, tabs.map((t) => t[2]).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [value, tabs.map((x) => x[2]).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="tabs" role="tablist" ref={box}>
       {ind && <span className="tab-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} aria-hidden="true" />}
       {tabs.map(([k, l, n]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? "on" : ""} onClick={() => onChange(k)}>
-          {l}{n ? <span className="count">{n}</span> : null}
+          {t(l)}{n ? <span className="count">{n}</span> : null}
         </button>
       ))}
     </div>
@@ -94,10 +97,10 @@ export function SevIcon({ sev }) { const [I, c] = SEV[sev] || SEV.info; return <
 
 export function Verdict({ verdict, errors = 0, warnings = 0, compact }) {
   const v = verdict === "error"
-    ? ["bad", `Fix ${errors} thing${errors > 1 ? "s" : ""}`, "Errors would get this rejected by Finance."]
-    : verdict === "warn" ? ["warn", "OK — with a note for your approver", `${warnings} warning${warnings > 1 ? "s" : ""}: they don't block you, but the approver sees them.`]
-      : ["ok", "Good to go", "Follows the policy."];
-  if (compact) return <Pill kind={v[0]}>{verdict === "error" ? `${errors} error${errors > 1 ? "s" : ""}` : verdict === "warn" ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "Within policy"}</Pill>;
+    ? ["bad", t(errors > 1 ? "Fix {n} things" : "Fix {n} thing", { n: errors }), t("Errors would get this rejected by Finance.")]
+    : verdict === "warn" ? ["warn", t("OK — with a note for your approver"), t(warnings > 1 ? "{n} warnings: they don't block you, but the approver sees them." : "{n} warning: it doesn't block you, but the approver sees it.", { n: warnings })]
+      : ["ok", t("Good to go"), t("Follows the policy.")];
+  if (compact) return <Pill kind={v[0]}>{verdict === "error" ? t(errors > 1 ? "{n} errors" : "{n} error", { n: errors }) : verdict === "warn" ? t(warnings > 1 ? "{n} warnings" : "{n} warning", { n: warnings }) : t("Within policy")}</Pill>;
   return <div className={`verdict ${v[0]}`}><SevIcon sev={verdict === "error" ? "error" : verdict} /><div><b>{v[1]}</b><span>{v[2]}</span></div></div>;
 }
 
@@ -105,7 +108,7 @@ export function Verdict({ verdict, errors = 0, warnings = 0, compact }) {
 export function Checks({ items, renderInput, hideOk }) {
   const order = { error: 0, warn: 1, info: 2, ok: 3 };
   const list = [...(items || [])].filter((i) => !(hideOk && i.sev === "ok")).sort((a, b) => order[a.sev] - order[b.sev]);
-  if (!list.length) return <p className="muted small">No checks.</p>;
+  if (!list.length) return <p className="muted small">{t("No checks.")}</p>;
   return (
     <ul className="checks">
       {list.map((c, i) => (
@@ -121,19 +124,20 @@ export function Checks({ items, renderInput, hideOk }) {
 export function RecBadge({ rec, big }) {
   const r = REC[rec];
   if (!r) return null;
-  return <span className={`rec ${r.cls} ${big ? "big" : ""}`}><SevIcon sev={r.cls === "bad" ? "error" : r.cls} />AI: {r.label}</span>;
+  return <span className={`rec ${r.cls} ${big ? "big" : ""}`}><SevIcon sev={r.cls === "bad" ? "error" : r.cls} />{t("AI: {label}", { label: t(r.label) })}</span>;
 }
 
 const STATUS = { draft: "", submitted: "info", approved: "ok", returned: "warn", rejected: "bad", open: "warn", answered: "ok", closed: "" };
-export const Status = ({ s, children }) => <Pill kind={STATUS[s] ?? ""}>{children || s}</Pill>;
+export const Status = ({ s, children }) => <Pill kind={STATUS[s] ?? ""}>{children || t(s)}</Pill>;
 
 export function CsatButtons({ value, onRate, label = "Was this helpful?" }) {
+  label = t(label);
   const [v, setV] = useState(value || null);
   return (
     <div className="csat">
       <span>{label}</span>
       {CSAT.map(([k, e, l]) => (
-        <button key={k} className={v === k ? "on" : ""} disabled={!!v} title={l} aria-label={l} onClick={() => { setV(k); onRate(k); }}>{e}</button>
+        <button key={k} className={v === k ? "on" : ""} disabled={!!v} title={t(l)} aria-label={t(l)} onClick={() => { setV(k); onRate(k); }}>{e}</button>
       ))}
     </div>
   );
@@ -166,18 +170,18 @@ export function Answer({ text, onCite }) {
 
 /* highlight query terms inside a source excerpt (why did the AI pick this?) */
 export function Highlight({ text, terms = [] }) {
-  const t = terms.filter((x) => x && x.length > 2).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (!t.length) return <>{text}</>;
-  const re = new RegExp(`(${t.join("|")})`, "gi");
+  const tt = terms.filter((x) => x && x.length > 2).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!tt.length) return <>{text}</>;
+  const re = new RegExp(`(${tt.join("|")})`, "gi");
   return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : <Fragment key={i}>{p}</Fragment>))}</>;
 }
 
 export function Stat({ label, value, sub, status, icon: I, animate }) {
   return (
     <div className={`stat ${animate ? "tilt" : ""}`}>
-      <div className="stat-l">{I && <I />}{label}</div>
+      <div className="stat-l">{I && <I />}{tx(label)}</div>
       <div className="stat-v">{animate && typeof value === "string" ? <CountUp text={value} /> : value}</div>
-      {(sub || status) && <div className="stat-s">{sub && <span>{sub}</span>}{status}</div>}
+      {(sub || status) && <div className="stat-s">{sub && <span>{tx(sub)}</span>}{status}</div>}
     </div>
   );
 }

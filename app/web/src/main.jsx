@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
@@ -6,6 +7,7 @@ import {
   LuSettings, LuLogOut, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
 } from "react-icons/lu";
 import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useRoute } from "./lib.jsx";
+import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
 import { Btn, ErrorBox, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
 import Ask from "./pages/Ask.jsx";
@@ -47,11 +49,21 @@ export function Mark({ size = 30 }) {
   );
 }
 
+export function LangSwitch({ lang, onChange }) {
+  return (
+    <div className="lang" role="group" aria-label="Language">
+      {LANGS.map(([k, short, name]) => (
+        <button key={k} className={lang === k ? "on" : ""} onClick={() => onChange(k)} title={name} aria-pressed={lang === k}>{short}</button>
+      ))}
+    </div>
+  );
+}
+
 function Logo({ light }) {
   return <div className={`logo ${light ? "light" : ""}`}><Mark /><span>InfraFlow</span><i className="ai-tag">AI</i></div>;
 }
 
-function Login({ config, onLogin }) {
+function Login({ config, onLogin, lang, onLang }) {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState(null);
@@ -66,53 +78,54 @@ function Login({ config, onLogin }) {
     <div className="login">
       <div className="login-brand">
         <Logo light />
-        <h1>One place to ask, check and approve.</h1>
-        <p>InfraFlow AI answers policy questions with sources, reads receipts, checks them against the rules and routes approvals — so the Admin team stops answering the same question twenty times a week.</p>
+        <h1>{t("One place to ask, check and approve.")}</h1>
+        <p>{t("InfraFlow AI answers policy questions with sources, reads receipts, checks them against the rules and routes approvals — so the Admin team stops answering the same question twenty times a week.")}</p>
         <div className="scene" aria-hidden="true">
           <div className="sc-receipt">
-            <b>HOTEL SAKURA</b><i /><i /><i className="w" /><i />
-            <div className="sc-total"><span>TOTAL</span><span>¥79,400</span></div>
+            <b>{t("HOTEL SAKURA")}</b><i /><i /><i className="w" /><i />
+            <div className="sc-total"><span>{t("TOTAL")}</span><span>¥79,400</span></div>
             <div className="sc-scan" />
           </div>
           <div className="sc-flow">
-            <div className="sc-field f1"><small>Merchant</small>Hotel Sakura Shinjuku, Tokyo</div>
-            <div className="sc-field f2"><small>Total</small>₩754,300 for 2 nights</div>
-            <div className="sc-check c1"><span className="ok">✓</span>Itemized receipt attached<em>§9.1</em></div>
-            <div className="sc-check c2"><span className="warn">!</span>27,150 KRW over the Tokyo cap<em>§5</em></div>
-            <div className="sc-ai c3"><span>AI</span>Review: hotel above cap, the rest is within policy</div>
+            <div className="sc-field f1"><small>{t("Merchant")}</small>{t("Hotel Sakura Shinjuku, Tokyo")}</div>
+            <div className="sc-field f2"><small>{t("Total")}</small>{t("₩754,300 for 2 nights")}</div>
+            <div className="sc-check c1"><span className="ok">✓</span>{t("Itemized receipt attached")}<em>§9.1</em></div>
+            <div className="sc-check c2"><span className="warn">!</span>{t("27,150 KRW over the Tokyo cap")}<em>§5</em></div>
+            <div className="sc-ai c3"><span>{t("AI")}</span>{t("Review: hotel above cap, the rest is within policy")}</div>
           </div>
           <div className="sc-seal"><Seal kind="approve" name="Choi" date="12.02" /></div>
         </div>
-        <p className="foot">{config.company} · fictional demo data · v{config.version}</p>
+        <p className="foot">{config.company} · {t("fictional demo data")} · v{config.version}</p>
       </div>
       <div className="login-form">
+        <div className="login-lang"><LangSwitch lang={lang} onChange={onLang} /></div>
         <form onSubmit={submit} className="card card-b">
-          <h2>Sign in</h2>
-          <label className="field"><span className="lbl">Work email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
-          <label className="field"><span className="lbl">Password</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
+          <h2>{t("Sign in")}</h2>
+          <label className="field"><span className="lbl">{t("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
+          <label className="field"><span className="lbl">{t("Password")}</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
           <ErrorBox error={err} />
-          <Btn kind="primary" type="submit" loading={busy === "form"}>Sign in</Btn>
+          <Btn kind="primary" type="submit" loading={busy === "form"}>{t("Sign in")}</Btn>
         </form>
         {config.demo_mode && config.demo_accounts.length > 0 && (
           <div className="demo-accounts">
-            <p className="muted small"><LuSparkles /> Demo — one click to sign in as a role (password <code>{config.demo_password}</code>)</p>
+            <p className="muted small"><LuSparkles /> {t("Demo — one click to sign in as a role (password")} <code>{config.demo_password}</code>)</p>
             {config.demo_accounts.map((a) => (
               <button key={a.email} className="demo-acc" disabled={!!busy} onClick={() => submit(null, a.email, config.demo_password)}>
                 <span className={`avatar r-${a.role}`}>{a.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
-                <span><b>{a.label}</b><small>{a.name} · {a.title}</small></span>
+                <span><b>{t(a.label)}</b><small>{a.name} · {t(a.title)}</small></span>
                 {busy === a.email ? <Spinner label="" /> : <LuArrowRight />}
               </button>
             ))}
           </div>
         )}
-        <p className="muted small center"><LuLock /> API keys stay on the server. Demo data only — do not enter real personal or financial data.</p>
+        <p className="muted small center"><LuLock /> {t("API keys stay on the server. Demo data only — do not enter real personal or financial data.")}</p>
       </div>
     </div>
   );
 }
 
 function Sidebar({ open, onClose }) {
-  const { me, page, logout } = useApp();
+  const { me, page, logout, lang, changeLang } = useApp();
   const u = me.user;
   const nav = useRef(null);
   const [ind, setInd] = useState(null);
@@ -124,26 +137,27 @@ function Sidebar({ open, onClose }) {
     <>
       {open && <div className="scrim" onClick={onClose} />}
       <aside className={`side ${open ? "open" : ""}`}>
-        <div className="side-top"><Logo /><button className="icon-btn only-m" onClick={onClose} aria-label="Close menu"><LuX /></button></div>
+        <div className="side-top"><Logo /><button className="icon-btn only-m" onClick={onClose} aria-label={t("Close menu")}><LuX /></button></div>
         <nav ref={nav}>
           {ind && <span className="nav-ind" style={{ transform: `translateY(${ind.y}px)`, height: ind.h }} aria-hidden="true" />}
           {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
             <div key={g.group} className="nav-g">
-              <div className="nav-h">{g.group}</div>
+              <div className="nav-h">{t(g.group)}</div>
               {g.items.filter((it) => !it[4] || it[4].includes(u.role)).map(([k, label, I, badge]) => (
                 <a key={k} href={`#/${k}`} className={page === k ? "on" : ""} onClick={onClose}>
-                  <I /><span>{label}</span>{badge && me.badges[badge] ? <span className="badge">{me.badges[badge]}</span> : null}
+                  <I /><span>{t(label)}</span>{badge && me.badges[badge] ? <span className="badge">{me.badges[badge]}</span> : null}
                 </a>
               ))}
             </div>
           ))}
         </nav>
         <div className="side-foot">
-          <div className={`ai-pill ${me.ai.active === "offline" ? "off" : "on"}`} title={me.ai.label}><LuBot /> <span>{me.ai.active === "offline" ? "AI offline · rules only" : me.ai.label}</span></div>
+          <LangSwitch lang={lang} onChange={changeLang} />
+          <div className={`ai-pill ${me.ai.active === "offline" ? "off" : "on"}`} title={me.ai.label}><LuBot /> <span>{me.ai.active === "offline" ? t("AI offline · rules only") : me.ai.label}</span></div>
           <div className="me">
             <span className={`avatar r-${u.role}`}>{u.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
-            <span className="me-t"><b>{u.name}</b><small>{ROLE_LABEL[u.role]} · {u.department}</small></span>
-            <button className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out"><LuLogOut /></button>
+            <span className="me-t"><b>{u.name}</b><small>{t(ROLE_LABEL[u.role])} · {t(u.department)}</small></span>
+            <button className="icon-btn" onClick={logout} title={t("Sign out")} aria-label={t("Sign out")}><LuLogOut /></button>
           </div>
         </div>
       </aside>
@@ -156,7 +170,9 @@ function App() {
   const [me, setMe] = useState(null);
   const [err, setErr] = useState(null);
   const [menu, setMenu] = useState(false);
+  const [lang, setLang] = useState(() => { const l = initialLang(); applyLang(l); return l; });
   const route = useRoute();
+  const changeLang = (l) => { applyLang(l); setLang(l); api("/api/config").then(setConfig).catch(() => {}); };
 
   const refresh = useCallback(async () => {
     if (!getToken()) { setMe(false); return; }
@@ -172,25 +188,25 @@ function App() {
   useEffect(() => { if (me) refresh(); }, [route.path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
-  if (!config || me === null) return <div className="boot"><Spinner label="Starting InfraFlow AI…" /></div>;
-  if (!me) return <><Login config={config} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Toaster /></>;
+  if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
+  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Toaster /></>;
 
   const logout = () => { setToken(null); setMe(false); go("/home"); };
   const Page = PAGES[route.page] || Home;
-  const ctx = { me, config, refresh, logout, page: route.page, route };
+  const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
         <Sidebar open={menu} onClose={() => setMenu(false)} />
         <main>
           <div className="topbar only-m">
-            <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Open menu"><LuMenu /></button>
+            <button className="icon-btn" onClick={() => setMenu(true)} aria-label={t("Open menu")}><LuMenu /></button>
             <Logo />
             <span />
           </div>
-          {config.demo_mode && <div className="demo-bar">Demo environment · fictional company and data · <b>{me.user.name}</b> ({ROLE_LABEL[me.user.role]})</div>}
+          {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
-            <div className="page-in" key={route.path}>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</div>
+            <div className="page-in" key={`${route.path}|${lang}`}>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</div>
           </div>
         </main>
       </div>

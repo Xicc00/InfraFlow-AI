@@ -6,7 +6,7 @@ one-department pilots, and every match can be shown to the user ("why did the AI
 import io
 import re
 
-from . import db
+from . import db, i18n
 
 STOP = set("""a an the is are am be to of in on for at by and or i my me we our you your it its this that what when
 where which who how can do does did need needs should would will with from as if than then about any much many there
@@ -221,9 +221,21 @@ def extractive_answer(question: str, r):
     if gl:
         g = gl[0]
         if g["matched"] != g["term"].lower():
-            note = f"\n\nNote: \"{g['matched']}\" is called the **{g['term']}** in Finance terms (§13)."
-    return "Here is what the policy says:\n" + "\n".join(lines) + note
+            note = "\n\n" + i18n.fmt(EXTRACT["note"], m=g["matched"], t=g["term"])
+    return i18n.pick(EXTRACT["head"]) + "\n" + "\n".join(lines) + note
+
+
+EXTRACT = {"head": {"en": "Here is what the policy says:", "ko": "규정 원문은 다음과 같습니다:", "zh": "政策原文如下："},
+           "note": {"en": "Note: \"{m}\" is called the **{t}** in Finance terms (§13).",
+                    "ko": "참고: \"{m}\"은(는) 재무 용어로 **{t}**라고 합니다 (§13).",
+                    "zh": "注：“{m}”在财务术语中叫作 **{t}**（§13）。"}}
 
 
 NOT_FOUND = "I couldn't find this in the company policies. Send it to the Admin desk with the button below — they will answer you and can add it to the FAQ."
+NOT_FOUND_T = {"ko": "회사 규정에서 이 내용을 찾을 수 없습니다. 아래 버튼으로 관리팀 데스크에 보내 주세요 — 관리팀이 답하고 FAQ에 추가할 수 있습니다.",
+               "zh": "在公司政策中找不到这个问题的答案。请用下面的按钮发给行政服务台——他们会回复你，并可以加入 FAQ。"}
+
+
+def not_found() -> str:
+    return NOT_FOUND_T.get(i18n.lang(), NOT_FOUND)
 NOT_FOUND_RE = re.compile(r"couldn.t find this|찾을 수 없|找不到|未找到|没有找到", re.I)

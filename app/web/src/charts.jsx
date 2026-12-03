@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { t } from "./i18n.js";
 
 /* Small SVG charts in the app's design system: thin marks, 4px rounded data-ends, direct labels,
    one y-axis, recessive grid, hover tooltip on every mark. */
@@ -22,7 +23,7 @@ const bar = (x, y0, w, h) => (h <= 4 ? `M${x},${y0} v${-h} h${w} v${h} z` : `M${
 
 /* vertical bars with optional dashed target lines (labelled in the right margin) */
 export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 230 }) {
-  const t = useTip();
+  const tip = useTip();
   const W = 560, H = height, L = 34, B = 28, T = 18, PR = targets.length ? W - 112 : W - 8;
   const max = Math.max(1, ...data.map((d) => d.value), ...targets.map((x) => x.value)) * 1.15;
   const y = (v) => H - B - (v / max) * (H - B - T);
@@ -30,13 +31,13 @@ export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 2
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((p) => p * max);
   let prev = null;
   return (
-    <div className="chart" ref={t.ref}>
+    <div className="chart" ref={tip.ref}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         {ticks.map((v, i) => <g key={i}><line x1={L} x2={PR} y1={y(v)} y2={y(v)} stroke={C.grid} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{Math.round(v)}</text></g>)}
         {data.map((d, i) => {
           const x = L + gap / 2 + i * (bw + gap), h = H - B - y(d.value);
           return (
-            <g key={d.label} onMouseMove={(e) => t.show(e, d.tip || `${d.label}: ${fmt(d.value)}`)} onMouseLeave={t.hide}>
+            <g key={d.label} onMouseMove={(e) => tip.show(e, d.tip || `${d.label}: ${fmt(d.value)}`)} onMouseLeave={tip.hide}>
               <rect x={x - gap / 2} y={T} width={bw + gap} height={H - B - T} fill="transparent" />
               <path className="grow" style={{ animationDelay: `${i * 90}ms` }} d={bar(x, H - B, bw, Math.max(0, h))} fill={d.color || C.s1} />
               <text x={x + bw / 2} y={y(d.value) - 6} textAnchor="middle" className="val">{fmt(d.value)}</text>
@@ -58,14 +59,14 @@ export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 2
         })}
         <line x1={L} x2={PR} y1={H - B} y2={H - B} stroke={C.axis} />
       </svg>
-      {t.el}
+      {tip.el}
     </div>
   );
 }
 
 /* stacked bars; `percent` = 100% stacked (share), otherwise counts. series: [{key,label,color}] */
 export function StackedBars({ groups, series, percent, target, label, height = 230 }) {
-  const t = useTip();
+  const tip = useTip();
   const W = 560, H = height, L = 34, B = 28, T = 22, PR = target ? W - 112 : W - 8;
   const totals = groups.map((g) => series.reduce((s, k) => s + (g[k.key] || 0), 0));
   const max = percent ? 1 : Math.max(1, ...totals) * 1.15;
@@ -73,7 +74,7 @@ export function StackedBars({ groups, series, percent, target, label, height = 2
   const bw = Math.min(56, ((PR - L) / groups.length) * 0.55), gap = (PR - L - bw * groups.length) / groups.length;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((p) => p * max);
   return (
-    <div className="chart" ref={t.ref}>
+    <div className="chart" ref={tip.ref}>
       <div className="legend">{series.map((s) => <span key={s.key}><i style={{ background: s.color }} />{s.label}</span>)}</div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         {ticks.map((v, i) => <g key={i}><line x1={L} x2={PR} y1={y(v)} y2={y(v)} stroke={C.grid} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{percent ? `${Math.round(v * 100)}%` : Math.round(v)}</text></g>)}
@@ -89,9 +90,9 @@ export function StackedBars({ groups, series, percent, target, label, height = 2
           });
           const tip = `${g.label}: ` + series.map((s) => `${g[s.key] || 0} ${s.label.toLowerCase()}`).join(" · ");
           return (
-            <g key={g.label} onMouseMove={(e) => t.show(e, tip)} onMouseLeave={t.hide}>
+            <g key={g.label} onMouseMove={(e) => tip.show(e, tip)} onMouseLeave={tip.hide}>
               <rect x={x - gap / 2} y={T} width={bw + gap} height={H - B - T} fill="transparent" />
-              {tot ? segs : <text x={x + bw / 2} y={y(0.06 * max)} textAnchor="middle" className="ax">no data</text>}
+              {tot ? segs : <text x={x + bw / 2} y={y(0.06 * max)} textAnchor="middle" className="ax">{t("no data")}</text>}
               {tot ? <text x={x + bw / 2} y={y(percent ? 1 : tot) - 6} textAnchor="middle" className="val">{g.top}</text> : null}
               <text x={x + bw / 2} y={H - B + 17} textAnchor="middle" className="ax">{g.label}</text>
             </g>
@@ -101,7 +102,7 @@ export function StackedBars({ groups, series, percent, target, label, height = 2
           <text x={PR + 6} y={y(target.value) + 4} className="tl">{target.label}</text><text x={PR + 6} y={y(target.value) + 16} className="ax">{target.sub}</text></g>}
         <line x1={L} x2={PR} y1={H - B} y2={H - B} stroke={C.axis} />
       </svg>
-      {t.el}
+      {tip.el}
     </div>
   );
 }
@@ -112,7 +113,7 @@ export function Heatmap({ rows, cols, get, rowLabel = "Department" }) {
   return (
     <div className="heat-wrap">
       <table className="heat">
-        <thead><tr><th>{rowLabel}</th>{cols.map((c) => <th key={c.key} title={c.title}>{c.label}<small>{c.key === "gap" ? "not covered" : (c.title || "").split(" ")[0]}</small></th>)}</tr></thead>
+        <thead><tr><th>{rowLabel}</th>{cols.map((c) => <th key={c.key} title={c.title}>{c.label}<small>{c.key === "gap" ? t("not covered") : (c.short ?? c.title)}</small></th>)}</tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.name}>
@@ -120,7 +121,7 @@ export function Heatmap({ rows, cols, get, rowLabel = "Department" }) {
               {cols.map((c) => {
                 const v = get(r, c.key) || 0, gap = c.key === "gap";
                 const k = v ? Math.min(RAMP.length - 1, 1 + Math.floor((v / max) * (RAMP.length - 2))) : 0;
-                return <td key={c.key} title={`${r.name} · ${c.label} ${c.title}: ${v} question${v === 1 ? "" : "s"}`}
+                return <td key={c.key} title={`${r.name} · ${c.label} ${c.title}: ${t("{n} questions", { n: v })}`}
                   style={{ background: gap && v ? "#FDECEC" : RAMP[k], color: gap && v ? "#C53030" : k >= 4 ? "#fff" : C.ink }}>{v || ""}</td>;
               })}
             </tr>

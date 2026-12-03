@@ -2,7 +2,7 @@
 import datetime as dt
 import json
 
-from . import ai, auth, db, rules
+from . import ai, auth, db, i18n, rules
 
 
 class Forbidden(Exception):
@@ -22,7 +22,7 @@ def receipt_url(name):
 def expense_out(e):
     e = dict(e)
     e["extra"] = db.jload(e.get("extra"), {})
-    e["checks"] = db.jload(e.get("checks"), [])
+    e["checks"] = rules.localize(db.jload(e.get("checks"), []))
     e["receipt_url"] = receipt_url(e.get("receipt"))
     e["verdict"] = rules.verdict(e["checks"])[0]
     return e
@@ -91,24 +91,50 @@ def approver_for(role, dept_id, submitter_id):
     return uid if uid and uid != submitter_id else None
 
 
+SUMMARY = {
+    "head": {"en": "{emp} claims {total} KRW for \"{title}\" ({start} – {end}, {kind}), including a per diem of {pd} KRW.",
+             "ko": "{emp}님이 \"{title}\"({start} – {end}, {kind}) 출장비로 일비 {pd}원을 포함해 {total}원을 청구했습니다.",
+             "zh": "{emp} 为“{title}”（{start} – {end}，{kind}）申请报销 {total} 韩元，其中每日补贴 {pd} 韩元。"},
+    "clean": {"en": " All lines pass the policy checks. Recommendation: approve.", "ko": " 모든 항목이 정책 검사를 통과했습니다. 권고: 승인.",
+              "zh": " 所有明细均通过政策检查。建议：批准。"},
+    "probs": {"en": " The rules found {e} error(s) and {w} warning(s): {top}. Recommendation: {verb}.",
+              "ko": " 규칙 검사 결과 오류 {e}건, 경고 {w}건이 있습니다: {top}. 권고: {verb}.",
+              "zh": " 规则检查发现 {e} 个错误、{w} 个警告：{top}。建议：{verb}。"},
+    "return": {"en": "return it to the employee", "ko": "직원에게 보완 요청", "zh": "退回给员工"},
+    "review": {"en": "review these points before approving", "ko": "승인 전에 위 내용을 확인", "zh": "批准前核实以上问题"},
+}
+
+
 def summary_template(report, pre, emp_name):
+    """Rule-based approver summary in the current request language."""
+    pre = rules.localize_pre(pre)
     rec = rules.recommendation(pre)
     probs = [i for i in pre["items"] if i["sev"] in ("error", "warn")]
-    head = (f"{emp_name} claims {rules.fmt(pre['total_krw'])} KRW for \"{report.get('title') or report.get('destination')}\" "
-            f"({report.get('start_date')} – {report.get('end_date')}, {'overseas' if report.get('overseas') else 'domestic'}), "
-            f"including a per diem of {rules.fmt(pre['per_diem']['total_krw'])} KRW.")
+    head = i18n.fmt(SUMMARY["head"], emp=emp_name, total=rules.fmt(pre["total_krw"]), title=report.get("title") or report.get("destination"),
+                    start=report.get("start_date"), end=report.get("end_date"), kind=i18n.w("overseas" if report.get("overseas") else "domestic"),
+                    pd=rules.fmt(pre["per_diem"]["total_krw"]))
     if not probs:
-        return head + " All lines pass the policy checks. Recommendation: approve."
+        return head + i18n.pick(SUMMARY["clean"])
     top = "; ".join(f"{p['text']} ({p['ref']})" for p in probs[:3])
-    verb = "return it to the employee" if rec == "return" else "review these points before approving"
-    return f"{head} The rules found {pre['errors']} error(s) and {pre['warnings']} warning(s): {top}. Recommendation: {verb}."
+    return head + i18n.fmt(SUMMARY["probs"], e=pre["errors"], w=pre["warnings"], top=top, verb=i18n.pick(SUMMARY["return" if rec == "return" else "review"]))
+
+
+def summary_for(report, pre, emp_name):
+    """Stored AI summary (JSON with en/ko/zh) in the viewer's language, else the rule-based summary."""
+    s = report.get("ai_summary") or ""
+    if s.startswith("{"):
+        d = db.jload(s, {})
+        return d.get(i18n.lang()) or d.get("en") or summary_template(report, pre, emp_name)
+    if s and i18n.lang() == "en":
+        return s
+    return summary_template(report, pre, emp_name)
 
 
 def ai_summary(report, pre, emp_name, user_id):
+    """Returns (stored value, source). AI writes the summary once in all three languages; offline → rendered on read."""
     rec = rules.recommendation(pre)
-    base = summary_template(report, pre, emp_name)
     if ai.active() == "offline":
-        return base, "rules"
+        return "", "rules"
     data = {"employee": emp_name, "trip": {k: report.get(k) for k in ("title", "purpose", "destination", "start_date", "end_date")},
             "overseas": bool(report.get("overseas")), "total_krw": pre["total_krw"], "per_diem_krw": pre["per_diem"]["total_krw"],
             "approval_chain": pre["chain"], "rule_results": [{k: i[k] for k in ("sev", "text", "ref")} for i in pre["items"] if i["sev"] != "ok"],
@@ -116,14 +142,18 @@ def ai_summary(report, pre, emp_name, user_id):
     prompt = f"""You help a manager approve a business-travel expense report at {db.get_setting('company', 'the company')}.
 The policy rule engine already decided the recommendation: "{rec}" (approve / review / return). Do not change it.
 Write 2-3 short sentences for the approver: what the trip was and the total; then exactly what to look at, citing policy sections like (§5).
-If the employee wrote a note, mention it. Plain English, no headings, under 80 words.
+If the employee wrote a note, mention it. Plain language, no headings, under 80 words.
+Return JSON only: {{"en": "<English>", "ko": "<the same in natural Korean>", "zh": "<the same in Simplified Chinese>"}}
 
 Report data (JSON): {json.dumps(data, ensure_ascii=False)}"""
     try:
-        text, pid, _, model = ai.complete(prompt, max_tokens=300, user_id=user_id)
-        return text or base, model
+        text, _, _, model = ai.complete(prompt, json_mode=True, max_tokens=900, user_id=user_id)
+        d = ai.parse_json(text)
+        if isinstance(d, dict) and d.get("en"):
+            return json.dumps({k: str(d.get(k) or d["en"]) for k in ("en", "ko", "zh")}, ensure_ascii=False), model
     except ai.AIError:
-        return base, "rules"
+        pass
+    return "", "rules"
 
 
 def submit(report, user, note="", at=None, use_ai=True):
@@ -131,7 +161,7 @@ def submit(report, user, note="", at=None, use_ai=True):
     pre = precheck(report, today=at.date(), submitted_on=at.date())
     emp = db.q1("SELECT name FROM users WHERE id=?", report["user_id"])["name"]
     report = {**report, "note": note}
-    summary, _ = ai_summary(report, pre, emp, user["id"]) if use_ai else (summary_template(report, pre, emp), "rules")
+    summary, _ = ai_summary(report, pre, emp, user["id"]) if use_ai else ("", "rules")
     db.update("reports", report["id"], status="submitted", note=note, total_krw=pre["total_krw"], ai_rec=rules.recommendation(pre),
               ai_summary=summary, ai_checks=json.dumps(pre, ensure_ascii=False), ai_feedback=None, submitted_at=at.isoformat(), decided_at=None)
     db.ex("DELETE FROM approvals WHERE report_id=? AND decision IS NULL", report["id"])
@@ -164,15 +194,26 @@ def decide(approval, user, decision, comment="", at=None):
     return None
 
 
+STAGE = {
+    "review": {"en": "{label} review · {name}", "ko": "{label} 결재 대기 · {name}", "zh": "{label}审批中 · {name}"},
+    "submitted": {"en": "Submitted", "ko": "제출됨", "zh": "已提交"},
+    "paid": {"en": "Paid", "ko": "지급 완료", "zh": "已支付"},
+    "approved": {"en": "Approved · paid on {date}", "ko": "승인 · {date} 지급", "zh": "已批准 · {date} 支付"},
+    "draft": {"en": "Draft", "ko": "임시 저장", "zh": "草稿"},
+    "returned": {"en": "Returned for correction", "ko": "보완 요청", "zh": "已退回修改"},
+    "rejected": {"en": "Rejected", "ko": "거절됨", "zh": "已拒绝"},
+}
+
+
 def stage_of(r):
-    if r["status"] in ("submitted",):
+    if r["status"] == "submitted":
         p = db.q1("""SELECT a.label, u.name FROM approvals a JOIN users u ON u.id=a.approver_id
                      WHERE a.report_id=? AND a.decision IS NULL ORDER BY a.step DESC LIMIT 1""", r["id"])
-        return f"{p['label']} review · {p['name']}" if p else "Submitted"
+        return i18n.fmt(STAGE["review"], label=i18n.w(p["label"]), name=p["name"]) if p else i18n.pick(STAGE["submitted"])
     if r["status"] == "approved":
         pay = rules.expected_payment(rules.parse_date(r["decided_at"]))
-        return "Paid" if db.today() >= pay else f"Approved · paid on {pay.isoformat()}"
-    return {"draft": "Draft", "returned": "Returned for correction", "rejected": "Rejected"}.get(r["status"], r["status"])
+        return i18n.pick(STAGE["paid"]) if db.today() >= pay else i18n.fmt(STAGE["approved"], date=pay.isoformat())
+    return i18n.pick(STAGE[r["status"]]) if r["status"] in STAGE else r["status"]
 
 
 def can_view(r, user):
@@ -192,10 +233,13 @@ def report_out(r, viewer, full=False):
         r["total_krw"] = pre["total_krw"]
     else:
         pre = db.jload(r["ai_checks"], {})
+    raw_pre = pre
+    pre = rules.localize_pre(pre)
     r["ai_checks"] = None
     r["precheck"] = pre if full else {k: pre.get(k) for k in ("verdict", "errors", "warnings", "total_krw")}
     if r["status"] == "approved" and r["decided_at"]:
-        r["payment_date"] = rules.expected_payment(rules.parse_date(r["decided_at"])).isoformat()
+        pay = rules.expected_payment(rules.parse_date(r["decided_at"]))
+        r["payment_date"], r["paid"] = pay.isoformat(), db.today() >= pay
     if full:
         r["expenses"] = report_expenses(r["id"])
         r["approvals"] = db.q("""SELECT a.*, u.name AS approver, u.title AS approver_title FROM approvals a
@@ -204,7 +248,7 @@ def report_out(r, viewer, full=False):
         r["my_approval_id"] = mine["id"] if mine else None
         r["can_edit"] = editable and r["user_id"] == viewer["id"]
         if r["status"] != "draft":
-            r["ai"] = {"rec": r["ai_rec"], "summary": r["ai_summary"], "feedback": r["ai_feedback"]}
+            r["ai"] = {"rec": r["ai_rec"], "summary": summary_for(r, raw_pre, owner["name"]) if raw_pre else r["ai_summary"], "feedback": r["ai_feedback"]}
     for k in ("ai_rec", "ai_summary"):
         if not full:
             r.pop(k, None)

@@ -36,7 +36,9 @@ class Mock(BaseHTTPRequestHandler):
         elif "Employee question" in text:
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
         elif "approver" in text.lower():
-            out = "Seo Yuna's Tokyo trip totals 2.2M KRW. All checks pass (§5, §8). Approve."
+            out = json.dumps({"en": "Seo Yuna's Tokyo trip totals 2.2M KRW. All checks pass (§5, §8). Approve.",
+                              "ko": "서윤아의 도쿄 출장 합계는 220만 원입니다. 모든 점검을 통과했습니다 (§5, §8). 승인하세요.",
+                              "zh": "徐允雅的东京出差合计 220 万韩元。所有检查均通过（§5、§8）。建议批准。"}, ensure_ascii=False)
         else:
             out = "1. Add an FAQ on roaming (§9).\nNext department to onboard: Sales.\nFor executives: CSAT 84%."
         data = json.dumps({"choices": [{"message": {"content": out}}]}).encode()
@@ -70,6 +72,9 @@ def main():
         st.call("POST", "/api/expenses", emp, {"fields": s["fields"], "receipt": s["receipt"], "receipt_hash": s["receipt_hash"], "report_id": rep["id"]})
         sub = st.call("POST", f"/api/reports/{rep['id']}/submit", emp, {"note": "Conference hotel was full."})
         assert sub["ai"]["summary"].startswith("Seo Yuna") or "Approve" in sub["ai"]["summary"], sub["ai"]
+        sub_ko = st.call("GET", f"/api/reports/{rep['id']}", emp, lang="ko")
+        assert sub_ko["ai"]["summary"].startswith("서윤아"), sub_ko["ai"]
+        assert any("호텔" in c["text"] or "한도" in c["text"] for c in sub_ko["precheck"]["items"]), sub_ko["precheck"]["items"]
         assert sub["ai"]["rec"] == "review", "the rules decide, not the model"
         adm = st.login("soyeon")
         t = st.call("GET", "/api/tickets?all=1&status=open", adm)[0]

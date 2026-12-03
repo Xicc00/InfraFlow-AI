@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { getLang, t as tr } from "./i18n.js";
 
 /* ---------------- API ---------------- */
 const TOKEN_KEY = "infraflow-token";
@@ -9,15 +10,15 @@ export async function api(path, { method = "GET", body } = {}) {
   const t = getToken();
   let r;
   try {
-    r = await fetch(path, { method, headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+    r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Lang": getLang(), ...(t ? { Authorization: `Bearer ${t}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw Object.assign(new Error("Cannot reach the server. Check your connection."), { status: 0 });
+    throw Object.assign(new Error(tr("Cannot reach the server. Check your connection.")), { status: 0 });
   }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
   if (r.status === 401 && path !== "/api/auth/login") { setToken(null); window.dispatchEvent(new Event("infraflow:logout")); }
-  if (!r.ok) throw Object.assign(new Error((data && data.error) || `Request failed (${r.status})`), { status: r.status, data });
+  if (!r.ok) throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data });
   return data;
 }
 
@@ -70,6 +71,9 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 export function fdate(s, withYear = false) {
   if (!s) return "—";
   const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+  const L = getLang();
+  if (L === "ko") return `${withYear ? y + "년 " : ""}${m}월 ${d}일`;
+  if (L === "zh") return `${withYear ? y + "年" : ""}${m}月${d}日`;
   return `${MON[m - 1]} ${d}${withYear ? ", " + y : ""}`;
 }
 export function ftime(s) { return s && s.length > 11 ? s.slice(11, 16) : ""; }
@@ -77,12 +81,12 @@ export function ago(s) {
   if (!s) return "";
   const t = new Date(s.replace(" ", "T") + "+09:00").getTime();
   const m = Math.round((Date.now() - t) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
+  if (m < 1) return tr("just now");
+  if (m < 60) return tr("{n} min ago", { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return tr("{n}h ago", { n: h });
   const d = Math.round(h / 24);
-  return d < 14 ? `${d}d ago` : fdate(s);
+  return d < 14 ? tr("{n}d ago", { n: d }) : fdate(s);
 }
 export const ROLE_LABEL = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
 export const REC = {
@@ -95,12 +99,12 @@ export const CSAT = [["sat", "😊", "Satisfied"], ["neu", "😐", "Neutral"], [
 /* read a File into a (down-scaled) JPEG data URL — receipts are re-encoded in the browser so uploads stay small */
 export function fileToDataURL(file, max = 1600) {
   return new Promise((res, rej) => {
-    if (!file.type.startsWith("image/")) return rej(new Error("Please choose an image file (JPG, PNG, HEIC→JPG)."));
+    if (!file.type.startsWith("image/")) return rej(new Error(tr("Please choose an image file (JPG, PNG, HEIC→JPG).")));
     const r = new FileReader();
-    r.onerror = () => rej(new Error("Could not read the file."));
+    r.onerror = () => rej(new Error(tr("Could not read the file.")));
     r.onload = () => {
       const img = new Image();
-      img.onerror = () => rej(new Error("This image format is not supported by your browser."));
+      img.onerror = () => rej(new Error(tr("This image format is not supported by your browser.")));
       img.onload = () => {
         const s = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement("canvas");
@@ -114,5 +118,5 @@ export function fileToDataURL(file, max = 1600) {
   });
 }
 export function fileToBase64(file) {
-  return new Promise((res, rej) => { const r = new FileReader(); r.onerror = () => rej(new Error("Could not read the file.")); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(file); });
+  return new Promise((res, rej) => { const r = new FileReader(); r.onerror = () => rej(new Error(tr("Could not read the file."))); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(file); });
 }

@@ -17,9 +17,10 @@ PORT = int(os.environ.get("SMOKE_PORT", "8765"))
 BASE = f"http://127.0.0.1:{PORT}"
 
 
-def call(method, path, token=None, data=None, expect=200):
+def call(method, path, token=None, data=None, expect=200, lang=None):
     req = urllib.request.Request(BASE + path, method=method, data=json.dumps(data).encode() if data is not None else None,
-                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {}),
+                                          **({"X-Lang": lang} if lang else {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             code, body = r.status, r.read()

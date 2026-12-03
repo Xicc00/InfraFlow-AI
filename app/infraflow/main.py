@@ -15,7 +15,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import ai, analytics, auth, config, db, kb, rules, seed, services
+from . import ai, analytics, auth, config, db, i18n, kb, rules, seed, services
 from .config import COMPANY, DEMO_MODE, STATIC_DIR, UPLOAD_DIR
 
 MAX_BODY = 12 * 1024 * 1024
@@ -38,6 +38,7 @@ def api(*roles):
     """roles=() → public; ('any',) → any signed-in user; otherwise the allowed roles."""
     def deco(fn):
         async def handler(request):
+            i18n.set_lang((request.headers.get("x-lang") or "en").lower()[:2])
             user = None
             h = request.headers.get("authorization", "")
             if h.startswith("Bearer "):
@@ -123,7 +124,7 @@ async def home(request, user):
     reports = [services.report_out(r, user) for r in db.q("SELECT * FROM reports WHERE user_id=? ORDER BY id DESC LIMIT 5", user["id"])]
     answers = db.q("SELECT id, subject, status, answered_at, seen FROM tickets WHERE user_id=? ORDER BY id DESC LIMIT 4", user["id"])
     recent = db.q("SELECT id, text, found, created_at FROM questions WHERE user_id=? ORDER BY id DESC LIMIT 4", user["id"])
-    pay = next((r for r in reports if r.get("payment_date") and r["stage"] != "Paid"), None)
+    pay = next((r for r in reports if r.get("payment_date") and not r.get("paid")), None)
     return {"reports": reports, "tickets": answers, "questions": recent, "next_payment": pay,
             "inbox": db.val("SELECT COUNT(*) FROM expenses WHERE user_id=? AND report_id IS NULL", user["id"]) or 0}
 
@@ -173,9 +174,9 @@ async def ask(request, user):
             text, provider, ms, model = await run_in_threadpool(ai.complete, ask_prompt(question, r["chunks"]), (), False, 700, user["id"])
             mode = "ai"
         except ai.AIError as e:
-            warn = ai_message(e) + " Showing the matching policy text instead."
+            warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
     if text is None:
-        text = kb.extractive_answer(question, r) or kb.NOT_FOUND
+        text = kb.extractive_answer(question, r) or kb.not_found()
     found = not kb.NOT_FOUND_RE.search(text)
     sources = source_list(r["chunks"], text, r) if found else []
     topic = r["topic"] if found and r["topic"] else ("gap" if not found else "other")
@@ -219,8 +220,14 @@ async def my_questions(request, user):
 @api("any")
 async def suggestions(request, user):
     pop = db.q("""SELECT text, COUNT(*) n FROM questions WHERE found=1 AND department_id=? GROUP BY text ORDER BY n DESC LIMIT 3""", user["department_id"])
-    base = ["What is the hotel limit for a business trip to Tokyo?", "My team calls it a budget code — what do I put on the form?",
-            "Can I take a taxi from the airport at 11 pm?", "When will I get my money back?", "출장비 정산은 언제까지 제출해야 하나요?", "出差的每日补贴是多少？"]
+    base = {"en": ["What is the hotel limit for a business trip to Tokyo?", "My team calls it a budget code — what do I put on the form?",
+                   "Can I take a taxi from the airport at 11 pm?", "When will I get my money back?", "출장비 정산은 언제까지 제출해야 하나요?", "出差的每日补贴是多少？"],
+            "ko": ["도쿄 출장 호텔 한도는 얼마인가요?", "우리 팀은 '예산 코드'라고 부르는데, 양식에 뭘 적어야 하나요?", "밤 11시에 공항에서 택시를 타도 되나요?",
+                   "출장비는 언제 입금되나요?", "출장비 정산은 언제까지 제출해야 하나요?", "What is the per diem overseas?"],
+            "zh": ["去东京出差的酒店上限是多少？", "我们部门叫“预算代码”，表格上应该填什么？", "晚上11点从机场打车可以报销吗？",
+                   "报销款什么时候到账？", "出差的每日补贴是多少？", "출장비 정산은 언제까지 제출해야 하나요?"]}[i18n.lang()]
+    if i18n.lang() != "en":
+        pop = []
     seen, out = set(), []
     for t in [p["text"] for p in pop] + base:
         if t.lower() not in seen:
@@ -317,7 +324,7 @@ async def scan(request, user):
     report = None
     if b.get("report_id"):
         report = db.q1("SELECT * FROM reports WHERE id=? AND user_id=?", int(b["report_id"]), user["id"])
-    checks = services.compute_checks(fields, extra, user["id"], name, h, report)
+    checks = rules.localize(services.compute_checks(fields, extra, user["id"], name, h, report))
     return {"fields": fields, "extra": extra, "source": source, "warning": warn, "receipt": name, "receipt_hash": h,
             "receipt_url": services.receipt_url(name), "checks": checks}
 
@@ -327,8 +334,8 @@ async def recheck(request, user):
     b = await body(request)
     f = rules.normalize(b.get("fields") or {}, db.today())
     report = db.q1("SELECT * FROM reports WHERE id=? AND user_id=?", int(b["report_id"]), user["id"]) if b.get("report_id") else None
-    return {"fields": f, "checks": services.compute_checks(f, b.get("extra") or {}, user["id"], b.get("receipt"), b.get("receipt_hash"),
-                                                         report, exclude_id=b.get("expense_id"))}
+    return {"fields": f, "checks": rules.localize(services.compute_checks(f, b.get("extra") or {}, user["id"], b.get("receipt"), b.get("receipt_hash"),
+                                                                       report, exclude_id=b.get("expense_id")))}
 
 
 def editable_report(rid, user):
@@ -486,9 +493,12 @@ async def list_approvals(request, user):
                     LEFT JOIN departments d ON d.id=r.department_id
                     WHERE a.approver_id=? AND {cond} ORDER BY a.id {'ASC' if status == 'pending' else 'DESC'} LIMIT 60""", user["id"])
     for x in rows:
-        pre = db.jload(x.pop("ai_checks"), {})
+        raw = db.jload(x.pop("ai_checks"), {})
+        pre = rules.localize_pre(raw)
         x["errors"], x["warnings"], x["chain"] = pre.get("errors", 0), pre.get("warnings", 0), pre.get("chain", [])
         x["flags"] = [i for i in pre.get("items", []) if i["sev"] in ("error", "warn")][:4]
+        if raw:
+            x["ai_summary"] = services.summary_for(x, raw, x["employee"])
         x["waiting_days"] = services.overdue(x["waiting_since"]) if x["decision"] is None else None
         x["overdue"] = (x["waiting_days"] or 0) > 3
     return rows
@@ -712,6 +722,9 @@ async def insights(request, user):
     return analytics.compute()
 
 
+LANG_NAME = {"en": "English", "ko": "Korean", "zh": "Simplified Chinese"}
+
+
 @api("admin", "executive")
 async def insights_ai(request, user):
     d = analytics.compute()
@@ -723,21 +736,33 @@ async def insights_ai(request, user):
         top = d["departments"][0] if d["departments"] else None
         gap = d["gaps"][0] if d["gaps"] else None
         iss = d["issues"][0] if d["issues"] else None
+        L = {"gap": {"en": "1. Answer \"{q}\" in the FAQ ({n}× unanswered, {d}).", "ko": "1. FAQ에 \"{q}\" 답변을 추가하세요 ({n}회 미답변, {d}).",
+                     "zh": "1. 在 FAQ 中回答“{q}”（{n} 次未能回答，{d}）。"},
+             "iss": {"en": "2. Brief employees on \"{l}\" — the most common receipt issue ({n}× caught before Finance).",
+                     "ko": "2. 가장 흔한 영수증 문제 \"{l}\"에 대해 직원들에게 안내하세요 (재무팀 전에 {n}회 발견).",
+                     "zh": "2. 向员工说明“{l}”——这是最常见的收据问题（在财务审核前发现 {n} 次）。"},
+             "top": {"en": "3. {name} asks the most questions ({n}); show them the glossary and top answers.",
+                     "ko": "3. {name}에서 질문이 가장 많습니다 ({n}건). 용어집과 자주 묻는 답변을 공유하세요.",
+                     "zh": "3. {name}提问最多（{n} 个），请向他们介绍术语表和常见回答。"},
+             "next": {"en": "Next department to onboard: {d} — the heaviest question load.", "ko": "다음 도입 부서: {d} — 질문 부담이 가장 큽니다.",
+                      "zh": "下一个上线的部门：{d}——提问负担最重。"},
+             "exec": {"en": "For executives: CSAT {c}%, accuracy {a}%, repeat questions to Admin −{r}%.", "ko": "경영진 요약: 만족도 {c}%, 정확도 {a}%, 관리부서 반복 문의 −{r}%.",
+                      "zh": "给管理层：满意度 {c}%，准确率 {a}%，行政部门重复提问 −{r}%。"}}
         lines = []
         if gap:
-            lines.append(f"1. Answer \"{gap['question']}\" in the FAQ ({gap['count']}× unanswered, {', '.join(gap['departments'])}). Status: {gap['status']}.")
+            lines.append(i18n.fmt(L["gap"], q=gap["question"], n=gap["count"], d=i18n.join([i18n.w(x) for x in gap["departments"]])))
         if iss:
-            lines.append(f"2. Brief employees on \"{iss['label']}\" — the most common receipt issue ({iss['count']}× caught before Finance).")
+            lines.append(i18n.fmt(L["iss"], l=i18n.w(iss["label"]), n=iss["count"]))
         if top:
-            lines.append(f"3. {top['name']} asks the most questions ({top['questions']}); show them the glossary and top answers.")
-        lines.append(f"Next department to onboard: {d['first_department']} — the heaviest question load.")
-        lines.append(f"For executives: CSAT {d['kpis']['csat']}%, accuracy {d['kpis']['accuracy']}%, repeat questions to Admin −{d['kpis']['tally_reduction']}%.")
+            lines.append(i18n.fmt(L["top"], name=i18n.w(top["name"]), n=top["questions"]))
+        lines.append(i18n.fmt(L["next"], d=i18n.dept(d["first_department"])))
+        lines.append(i18n.fmt(L["exec"], c=d["kpis"]["csat"], a=d["kpis"]["accuracy"], r=d["kpis"]["tally_reduction"]))
         return {"text": "\n".join(lines), "mode": "rules"}
     prompt = f"""You are an analyst helping the Admin and Finance team of {COMPANY}, using data from InfraFlow AI.
 Write exactly 3 numbered recommendations. Each is 2 short sentences: (1) the action — add a policy rule or FAQ, train a department, or change a process — naming the policy section and the department; (2) why, quoting numbers from the data.
 Then one line starting with "Next department to onboard:" naming one department and why, in one sentence.
 Then one line starting with "For executives:" summarizing the result in one sentence.
-Use only the data below. Plain English, no headings, under 170 words.
+Use only the data below. No headings, under 170 words. Write in {LANG_NAME[i18n.lang()]} (keep the two line prefixes translated naturally).
 
 Data (JSON):
 {json.dumps(data, ensure_ascii=False, default=str)}"""

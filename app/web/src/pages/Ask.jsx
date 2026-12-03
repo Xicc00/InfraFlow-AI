@@ -1,3 +1,4 @@
+import { t, tj } from "../i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles } from "react-icons/lu";
 import { api, toast, useApi, useApp } from "../lib.jsx";
@@ -10,18 +11,18 @@ function Typed({ text, fresh, onCite, onGrow, children }) {
 }
 
 function SourcePanel({ msg, active, setActive }) {
-  if (!msg) return <div className="src-empty"><LuBookOpen /><b>Sources appear here</b><span className="muted small">Every answer shows the policy sections it used, with the matching words highlighted.</span></div>;
-  if (!msg.found) return <div className="src-empty"><LuInbox /><b>Not in the documents</b><span className="muted small">The AI does not guess. Send the question to the Admin desk — their answer can become an FAQ.</span></div>;
+  if (!msg) return <div className="src-empty"><LuBookOpen /><b>{t("Sources appear here")}</b><span className="muted small">{t("Every answer shows the policy sections it used, with the matching words highlighted.")}</span></div>;
+  if (!msg.found) return <div className="src-empty"><LuInbox /><b>{t("Not in the documents")}</b><span className="muted small">{t("The AI does not guess. Send the question to the Admin desk — their answer can become an FAQ.")}</span></div>;
   const terms = (msg.tokens || []).concat((msg.glossary || []).map((g) => g.matched));
   return (
     <div className="sources">
-      <div className="src-h"><b>Sources used</b><span className="muted small">{msg.mode === "ai" ? "the AI answered only from these" : "quoted from these"}</span></div>
+      <div className="src-h"><b>{t("Sources used")}</b><span className="muted small">{t(msg.mode === "ai" ? "the AI answered only from these" : "quoted from these")}</span></div>
       {msg.glossary && msg.glossary.length > 0 && (
-        <div className="gloss"><LuLanguages /><span>“{msg.glossary[0].matched}” = <b>{msg.glossary[0].term}</b> <span className="muted">(company glossary)</span></span></div>
+        <div className="gloss"><LuLanguages /><span>“{msg.glossary[0].matched}” = <b>{msg.glossary[0].term}</b> <span className="muted">{t("(company glossary)")}</span></span></div>
       )}
       {(msg.sources || []).map((s) => (
         <details key={s.ref} open={active === s.ref || (!active && s === msg.sources[0])} className={`src ${active === s.ref ? "hl" : ""}`} onToggle={(e) => e.target.open && setActive(s.ref)}>
-          <summary><span className="ref-tag">{s.ref}</span><span className="st">{s.title}</span>{s.kind === "faq" && <Pill kind="info">FAQ</Pill>}</summary>
+          <summary><span className="ref-tag">{s.ref}</span><span className="st">{s.title}</span>{s.kind === "faq" && <Pill kind="info">{t("FAQ")}</Pill>}</summary>
           {s.text ? <pre className="src-text"><Highlight text={s.text} terms={terms} /></pre> : <p className="muted small">{s.doc}</p>}
           <div className="muted small"><LuFileText /> {s.doc}</div>
         </details>
@@ -65,25 +66,25 @@ export default function Ask() {
     }
     setBusy(false);
   };
-  const rate = (m, v) => api(`/api/questions/${m.id}/csat`, { method: "POST", body: { csat: v } }).then(() => toast("Thanks — ratings help the Admin team improve answers")).catch((e) => toast(e.message, "bad"));
+  const rate = (m, v) => api(`/api/questions/${m.id}/csat`, { method: "POST", body: { csat: v } }).then(() => toast(t("Thanks — ratings help the Admin team improve answers"))).catch((e) => toast(e.message, "bad"));
   const escalate = async (note) => {
     try {
       await api(`/api/questions/${esc.id}/escalate`, { method: "POST", body: { note } });
       setMsgs((m) => m.map((x) => (x === esc ? { ...x, ticket: true } : x)));
-      toast("Sent to the Admin desk — you'll see the answer under My requests");
+      toast(t("Sent to the Admin desk — you'll see the answer under My requests"));
       setEsc(null);
     } catch (e) { toast(e.message, "bad"); }
   };
 
   return (
     <>
-      <PageHead title="Ask AI" sub="Business Travel & Expense Policy · answers only from company documents, with sources" />
+      <PageHead title={t("Ask AI")} sub={t("Business Travel & Expense Policy · answers only from company documents, with sources")} />
       <div className="ask">
         <section className="chat card">
           <div className="msgs" ref={box}>
             <div className="msg bot intro">
               <span className="bot-av"><LuBot /></span>
-              <div><p>Hi {me.user.name.split(" ")[1] || me.user.name}! Ask me about limits, receipts, approvals or deadlines. I answer <b>only from the company documents</b> and show which sections I used. English, 한국어 or 中文 are fine.</p></div>
+              <div><p>{tj("Hi {name}! Ask me about limits, receipts, approvals or deadlines. I answer {only} and show which sections I used. English, 한국어 or 中文 are fine.", { name: me.user.name.split(" ")[1] || me.user.name, only: <b>{t("only from the company documents")}</b> })}</p></div>
             </div>
             {msgs.map((m, i) => m.role === "user" ? (
               <div key={i} className={`msg user ${m.old ? "old" : ""}`}><div>{m.text}</div></div>
@@ -94,12 +95,12 @@ export default function Ask() {
                   {m.error ? <p className="bad-c"><LuTriangleAlert /> {m.error}</p> : (
                   <Typed text={m.answer} fresh={m.fresh} onGrow={() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }} onCite={(ref) => { setSel(m); setActive(ref); }}>
                     <div className="msg-meta">
-                      {!m.old && <span className="muted small">{m.mode === "ai" ? <><LuSparkles /> {m.provider} · {(m.latency_ms / 1000).toFixed(1)}s</> : m.provider}</span>}
-                      {m.found && !m.old && (m.sources || []).length > 0 && <button className="link small only-m" onClick={() => setSel(m)}>{m.sources.length} sources</button>}
+                      {!m.old && <span className="muted small">{m.mode === "ai" ? <><LuSparkles /> {m.provider} · {(m.latency_ms / 1000).toFixed(1)}s</> : t(m.provider)}</span>}
+                      {m.found && !m.old && (m.sources || []).length > 0 && <button className="link small only-m" onClick={() => setSel(m)}>{t("{n} sources", { n: m.sources.length })}</button>}
                       {!m.old && <CsatButtons value={m.rated} onRate={(v) => rate(m, v)} />}
-                      {m.ticket ? <Pill kind="info">Sent to Admin desk</Pill> : (
+                      {m.ticket ? <Pill kind="info">{t("Sent to Admin desk")}</Pill> : (
                         <Btn size="sm" kind={m.found ? "ghost" : "primary"} icon={LuInbox} onClick={(e) => { e.stopPropagation(); setEsc(m); }}>
-                          {m.found ? "Not what I need — ask Admin" : "Ask the Admin desk"}
+                          {t(m.found ? "Not what I need — ask Admin" : "Ask the Admin desk")}
                         </Btn>
                       )}
                     </div>
@@ -109,16 +110,16 @@ export default function Ask() {
                 </div>
               </div>
             ))}
-            {busy && <div className="msg bot"><span className="bot-av"><LuBot /></span><div><Typing /> <span className="muted small">Searching the policy and writing an answer…</span></div></div>}
+            {busy && <div className="msg bot"><span className="bot-av"><LuBot /></span><div><Typing /> <span className="muted small">{t("Searching the policy and writing an answer…")}</span></div></div>}
           </div>
           <div className="composer">
             <div className="chips">
               {(sug.data?.chips || []).map((c) => <button key={c} className="chip" onClick={() => ask(c)} disabled={busy}>{c}</button>)}
             </div>
             <form onSubmit={(e) => { e.preventDefault(); ask(); }}>
-              <textarea value={q} rows={1} placeholder="Ask about hotels, taxis, per diem, receipts, deadlines…" onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} aria-label="Your question" />
-              <Btn kind="primary" icon={LuSend} type="submit" loading={busy} aria-label="Send" />
+              <textarea value={q} rows={1} placeholder={t("Ask about hotels, taxis, per diem, receipts, deadlines…")} onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} aria-label={t("Your question")} />
+              <Btn kind="primary" icon={LuSend} type="submit" loading={busy} aria-label={t("Send")} />
             </form>
           </div>
         </section>
@@ -133,10 +134,10 @@ function EscalateModal({ msg, onClose, onSend }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <Modal title="Ask the Admin desk" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" icon={LuSend} loading={busy} onClick={async () => { setBusy(true); await onSend(note); setBusy(false); }}>Send to Admin</Btn></>}>
-      <p className="muted small">Your question and the AI's attempt go to the Admin desk. Their answer appears under <b>My requests</b>, and they can publish it as an FAQ so the AI answers it next time.</p>
-      <Field label="Anything to add? (optional)"><textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. It's for the Singapore trip next month." /></Field>
+    <Modal title={t("Ask the Admin desk")} onClose={onClose}
+      footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" icon={LuSend} loading={busy} onClick={async () => { setBusy(true); await onSend(note); setBusy(false); }}>{t("Send to Admin")}</Btn></>}>
+      <p className="muted small">{tj("Your question and the AI's attempt go to the Admin desk. Their answer appears under {page}, and they can publish it as an FAQ so the AI answers it next time.", { page: <b>{t("My requests")}</b> })}</p>
+      <Field label={t("Anything to add? (optional)")}><textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("e.g. It's for the Singapore trip next month.")} /></Field>
     </Modal>
   );
 }

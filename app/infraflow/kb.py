@@ -11,7 +11,7 @@ import io
 import math
 import re
 
-from . import db, embed, i18n, lexicon
+from . import config, db, embed, i18n, lexicon
 
 STOP = set("""a an the is are am be been to of in on for at by and or i my me we our you your it its this that what when
 where which who whom how can could do does did need needs should would will with from as if than then about any much many
@@ -127,6 +127,30 @@ def add_document(title: str, filename: str, kind: str, text: str, user_id=None) 
             c.execute("INSERT INTO chunks(doc_id,ref,title,text,ord) VALUES(?,?,?,?,?)", (doc_id, ref, ch["title"], ch["text"], i))
     embed.index_async(active_chunks)
     return doc_id
+
+
+_BASIS = {"mtime": None, "map": {}, "titles": {}, "intro": ""}
+BASIS_FILES = ("policy.md", "ga_guide.md")
+
+
+def basis():
+    """Section-by-section sources for the demo documents (seed/policy_basis.md). Shown to reviewers, never to the model."""
+    path = config.SEED_DIR / "policy_basis.md"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return _BASIS
+    if _BASIS["mtime"] != mtime:
+        text = path.read_text(encoding="utf-8")
+        parts = re.split(r"(?m)^## ", text)
+        out, titles = {}, {}
+        for part in parts[1:]:
+            title, _, body = part.partition("\n")
+            m = SEC_RE.match(title.strip())
+            key = (f"§{m.group(1)}" if m.group(1) else m.group(2)) if m else title.strip()
+            out[key], titles[key] = body.strip(), SEC_RE.sub("", title.strip()).strip() if m else title.strip()
+        _BASIS.update(mtime=mtime, map=out, titles=titles, intro=parts[0].strip())
+    return _BASIS
 
 
 def faq_doc_id(user_id=None) -> int:

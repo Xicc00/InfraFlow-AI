@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
 import { useRef, useState } from "react";
-import { LuUpload, LuSearch, LuFileText, LuBookMarked, LuTrash2, LuEye, LuLanguages, LuBrainCircuit, LuKeyRound, LuLayers } from "react-icons/lu";
+import { LuUpload, LuSearch, LuFileText, LuBookMarked, LuTrash2, LuEye, LuLanguages, LuBrainCircuit, LuKeyRound, LuLayers, LuScale } from "react-icons/lu";
 import { api, ago, fileToBase64, num, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, Highlight, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 
@@ -29,6 +29,42 @@ function Engine({ admin }) {
 }
 const VIA = { keywords: ["keywords", "info"], meaning: ["meaning", "ok"], glossary: ["glossary", ""], fallback: ["no match — sent in full", "warn"] };
 
+/* ---- where a rule comes from: seed/policy_basis.md rendered per section ---- */
+const BASIS_TYPE = { LAW: ["Law", "info"], PUBLIC: ["Public benchmark", "ok"], MARKET: ["Market data", ""], PRACTICE: ["Common practice", ""], COMPANY: ["Company decision", "warn"] };
+function inlineMd(text, key) {
+  const out = [];
+  const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)|\*\(([^)]*)\)\*/g;
+  let last = 0, m, i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1]) out.push(<b key={key + i++}>{m[1]}</b>);
+    else if (m[2]) out.push(<a key={key + i++} href={m[3]} target="_blank" rel="noopener noreferrer">{m[2]}</a>);
+    else out.push(<span key={key + i++} className="btypes">{m[4].split(/(\bLAW\b|\bPUBLIC\b|\bMARKET\b|\bPRACTICE\b|\bCOMPANY\b)/).map((w, j) => BASIS_TYPE[w]
+      ? <Pill key={j} kind={BASIS_TYPE[w][1]}>{t(BASIS_TYPE[w][0])}</Pill> : w.trim() ? <span key={j} className="muted"> {w.trim()} </span> : null)}</span>);
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+export function BasisText({ text }) {
+  const items = (text || "").split(/\n(?=- )/).map((x) => x.replace(/^- /, "").replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  return <ul className="basis">{items.map((x, i) => <li key={i}>{inlineMd(x, "b" + i)}</li>)}</ul>;
+}
+function BasisModal({ onClose }) {
+  const { data, loading } = useApi("/api/kb/basis");
+  return (
+    <Modal wide title={t("Where every rule comes from")} onClose={onClose}>
+      <p className="muted small">{t("Each amount in the demo documents is traced to a law, a public benchmark or market data. Company decisions are marked so they can be validated in the pilot.")}</p>
+      <p className="small">{Object.entries(BASIS_TYPE).map(([k, [l, kind]]) => <Pill key={k} kind={kind}>{t(l)}</Pill>)}</p>
+      {loading || !data ? <Spinner /> : (
+        <div className="chunks">{data.sections.map((s) => (
+          <details key={s.ref}><summary>{(s.ref.startsWith("§") || s.ref.startsWith("GA-")) && <span className="ref-tag">{s.ref}</span>} {t(s.title || s.ref)}</summary><BasisText text={s.text} /></details>
+        ))}</div>
+      )}
+    </Modal>
+  );
+}
+
 function DocModal({ id, onClose, onChanged, admin }) {
   const { data: d, loading, reload } = useApi(`/api/kb/docs/${id}`);
   const delChunk = async (c) => { if (!confirm(t("Remove {ref}?", { ref: c.ref }))) return; await api(`/api/kb/chunks/${c.id}`, { method: "DELETE" }); reload(); onChanged(); };
@@ -42,6 +78,7 @@ function DocModal({ id, onClose, onChanged, admin }) {
               <details key={c.id}>
                 <summary><span className="ref-tag">{c.ref}</span> {t(c.title)}{admin && d.kind === "faq" && <button className="icon-btn" onClick={(e) => { e.preventDefault(); delChunk(c); }} aria-label={t("Remove")}><LuTrash2 /></button>}</summary>
                 <pre className="src-text">{c.text}</pre>
+                {c.basis && <div className="basis-box"><b><LuScale /> {t("Basis & sources")}</b><BasisText text={c.basis} /></div>}
               </details>
             ))}
             {!d.chunks_list.length && <Empty title={t("No entries yet")} />}
@@ -57,6 +94,7 @@ export default function Knowledge() {
   const admin = me.user.role === "admin";
   const { data, loading, reload } = useApi("/api/kb/docs");
   const [view, setView] = useState(null);
+  const [basisOpen, setBasisOpen] = useState(false);
   const [up, setUp] = useState(false);
   const [q, setQ] = useState(() => t("When do I need a pre-approval number?"));
   const [res, setRes] = useState(null);
@@ -98,7 +136,8 @@ export default function Knowledge() {
             </tbody>
           </table>
         )}
-        <p className="muted small card-b">{t("Supported: .md, .txt, .pdf, .docx — up to 8 MB. Every heading becomes a citable section; tags such as §5 or GA-3 at the start of a heading are kept.")}</p>
+        <div className="card-b row gap wrap kb-foot"><p className="muted small grow">{t("Supported: .md, .txt, .pdf, .docx — up to 8 MB. Every heading becomes a citable section; tags such as §5 or GA-3 at the start of a heading are kept.")}</p>
+          <Btn size="sm" icon={LuScale} onClick={() => setBasisOpen(true)}>{t("Where every rule comes from")}</Btn></div>
       </Card>
       <Card title={<><LuLayers /> {t("How the AI finds the right section")}</>} sub={t("Only the best sections go to the model — the knowledge base can grow without slowing answers down")}>
         <Engine admin={admin} />
@@ -124,6 +163,7 @@ export default function Knowledge() {
         )}
       </Card>
       {view && <DocModal id={view} admin={admin} onClose={() => setView(null)} onChanged={reload} />}
+      {basisOpen && <BasisModal onClose={() => setBasisOpen(false)} />}
     </>
   );
 }

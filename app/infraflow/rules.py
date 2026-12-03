@@ -9,7 +9,11 @@ from . import i18n
 from .config import RATES
 
 CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Other"]
-TIER_A = ["new york", "london", "tokyo", "singapore", "hong kong", "paris"]
+# Tier A = the "Grade 가" cities of the Korean public overseas-travel table (Moscow left out: special travel advisory, §17.1)
+TIER_A = ["tokyo", "new york", "los angeles", "san francisco", "washington", "london", "paris", "geneva", "hong kong", "singapore",
+          "도쿄", "뉴욕", "로스앤젤레스", "샌프란시스코", "워싱턴", "런던", "파리", "제네바", "홍콩", "싱가포르",
+          "东京", "纽约", "洛杉矶", "旧金山", "华盛顿", "伦敦", "巴黎", "日内瓦", "香港", "新加坡"]
+PER_DIEM_USD = {"A": 100, "other": 70}   # §6.1 — overseas per diem by city tier
 KOREA = ["seoul", "busan", "incheon", "daejeon", "daegu", "gwangju", "ulsan", "suwon", "sejong", "jeju", "seongnam",
          "goyang", "changwon", "pohang", "jeonju", "cheongju", "gangneung", "yeosu", "gyeongju", "korea", "서울", "부산", "대전"]
 CAPS = {"Seoul": (180000, "180,000", "KRW"), "Other Korea": (120000, "120,000", "KRW"),
@@ -264,15 +268,22 @@ def per_diem(report) -> dict:
     if not s or not e or e < s:
         return {"days": 0, "rate_krw": 0, "total_krw": 0, "label": ""}
     days = (e - s).days + 1
-    rate = 70 * RATES["USD"] if report.get("overseas") else 50000
+    overseas = bool(report.get("overseas"))
+    tier = ("A" if is_tier_a(report.get("destination")) else "other") if overseas else ""
+    rate = PER_DIEM_USD[tier] * RATES["USD"] if overseas else 50000
     meals = min(days, max(0, int(report.get("meals_provided") or 0)))
     total = round(rate * days - rate * 0.3 * meals)
-    return {"days": days, "rate_krw": rate, "total_krw": total, "meals": meals, "overseas": bool(report.get("overseas")),
-            "label": per_diem_label(days, meals, bool(report.get("overseas")))}
+    return {"days": days, "rate_krw": rate, "total_krw": total, "meals": meals, "overseas": overseas, "tier": tier,
+            "label": per_diem_label(days, meals, overseas, tier)}
 
 
-def per_diem_label(days, meals, overseas):
-    rate = i18n.money("70", "USD") if overseas else i18n.money("50,000")
+def is_tier_a(place) -> bool:
+    low = (place or "").lower()
+    return any(k in low for k in TIER_A)
+
+
+def per_diem_label(days, meals, overseas, tier="other"):
+    rate = i18n.money(str(PER_DIEM_USD.get(tier or "other", 70)), "USD") if overseas else i18n.money("50,000")
     return render("per_diem", {"days": days, "rate": rate}) + (render("per_diem_meals", {"m": meals}) if meals else "")
 
 
@@ -341,7 +352,9 @@ def localize_pre(pre: dict) -> dict:
     pre["items"] = localize(pre.get("items"))
     pd = pre.get("per_diem") or {}
     if pd.get("days"):
-        pre["per_diem"] = {**pd, "label": per_diem_label(pd["days"], pd.get("meals", 0), pd.get("overseas", pd.get("rate_krw", 0) > 50000))}
+        overseas = pd.get("overseas", pd.get("rate_krw", 0) > 50000)
+        tier = pd.get("tier") or ("A" if pd.get("rate_krw", 0) >= PER_DIEM_USD["A"] * RATES["USD"] else "other")
+        pre["per_diem"] = {**pd, "label": per_diem_label(pd["days"], pd.get("meals", 0), overseas, tier)}
     pre["chain_labels"] = [i18n.w(c) for c in pre.get("chain", [])]
     return pre
 

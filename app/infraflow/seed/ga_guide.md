@@ -1,8 +1,10 @@
-# InfraFlow Demo Corp — General Affairs Guide (v1.0)
+# InfraFlow Demo Corp — General Affairs Guide (v1.1)
 
 > **Purpose of this document.** The second document in the InfraFlow AI knowledge base: everyday General Affairs (총무) questions that reach the Admin team besides travel and expenses. It is a fictional sample written for the MVP demo and shows how the knowledge base grows department by department. Replace it with the company's real guide before a real pilot.
 >
-> Effective date: 2026-09-01 · Owner: General Affairs team (Finance & General Affairs) · GA desk: ext. 2300, 3rd floor
+> Effective date: 2026-09-01 (v1.1: 2026-12-03) · Owner: General Affairs team (Finance & General Affairs) · GA desk: ext. 2300, 3rd floor
+>
+> **Where every rule comes from:** see `policy_basis.md` (GA sections).
 
 ---
 
@@ -52,7 +54,7 @@
 1. Apply through a GA request within 30 days of the event, with proof (wedding invitation, birth certificate or a funeral notice).
 2. For a death in the family, tell the GA desk as soon as possible: the funeral wreath and supplies are arranged the same day, also on weekends (GA on-call phone through the reception).
 3. Leave for these events follows the HR leave policy.
-4. The support is paid with the next payroll (§12.1 of the Travel & Expense Policy applies to the timing).
+4. The support is paid with the next payroll (§12.1 of the Travel & Expense Policy applies to the timing). Because the amounts are written in this guide and apply to everyone, they are treated as employee welfare, not as taxable salary.
 
 ## GA-7 Mail and Courier
 

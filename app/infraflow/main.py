@@ -634,7 +634,17 @@ async def kb_docs(request, user):
 async def kb_doc(request, user):
     d = must(db.q1("SELECT * FROM documents WHERE id=?", pid(request)))
     d["chunks_list"] = db.q("SELECT id, ref, title, text FROM chunks WHERE doc_id=? ORDER BY ord", d["id"])
+    if d["kind"] == "policy" and d["filename"] in kb.BASIS_FILES:     # the demo documents come with their sources
+        bmap = kb.basis()["map"]
+        for c in d["chunks_list"]:
+            c["basis"] = bmap.get(c["ref"], "")
     return d
+
+
+@api("admin", "executive")
+async def kb_basis(request, user):
+    b = kb.basis()
+    return {"sections": [{"ref": k, "title": b["titles"].get(k, ""), "text": v} for k, v in b["map"].items()]}
 
 
 @api("admin")
@@ -929,7 +939,7 @@ routes = [
     R("/api/kb/docs", kb_docs), R("/api/kb/docs", kb_upload, ["POST"]), R("/api/kb/docs/{id}", kb_doc),
     R("/api/kb/docs/{id}", kb_update, ["PATCH"]), R("/api/kb/docs/{id}", kb_delete, ["DELETE"]),
     R("/api/kb/chunks/{id}", kb_delete_chunk, ["DELETE"]), R("/api/kb/search", kb_search, ["POST"]),
-    R("/api/kb/status", kb_status), R("/api/kb/reindex", kb_reindex, ["POST"]),
+    R("/api/kb/status", kb_status), R("/api/kb/reindex", kb_reindex, ["POST"]), R("/api/kb/basis", kb_basis),
     R("/api/review", review_queue), R("/api/insights", insights), R("/api/insights/ai", insights_ai, ["POST"]),
     R("/api/insights/tally", set_tally, ["PUT"]),
     R("/api/admin/ai", admin_ai), R("/api/admin/ai", admin_ai_set, ["PUT"]), R("/api/admin/ai/test", admin_ai_test, ["POST"]),

@@ -80,13 +80,23 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     db.init()
     seed_dir = APP / "infraflow" / "seed"
-    kb.add_document("Business Travel & Expense Policy v2.0", "policy.md", "policy", (seed_dir / "policy.md").read_text(encoding="utf-8"))
-    kb.add_document("General Affairs Guide v1.0", "ga_guide.md", "policy", (seed_dir / "ga_guide.md").read_text(encoding="utf-8"))
+    kb.add_document("Business Travel & Expense Policy v2.1", "policy.md", "policy", (seed_dir / "policy.md").read_text(encoding="utf-8"))
+    kb.add_document("General Affairs Guide v1.1", "ga_guide.md", "policy", (seed_dir / "ga_guide.md").read_text(encoding="utf-8"))
     kb.add_faq("Are visa fees reimbursable?", "Yes. Visa fees for an approved overseas business trip are reimbursed as an Other expense with the receipt.")
     chunks = kb.active_chunks()
     refs = [c["ref"] for c in chunks]
     assert refs[:22] == [f"§{i}" for i in range(1, 23)] and "GA-1" in refs and "GA-8" in refs and refs[-1] == "FAQ-1", refs
     print(f"✓ chunking: {len(chunks)} sections, § and GA- tags kept")
+    bmap = kb.basis()["map"]
+    missing = [r for r in refs if not r.startswith("FAQ") and not bmap.get(r)]
+    assert not missing, f"sections without a documented basis: {missing}"
+    print(f"✓ traceability: all {len(refs) - 1} policy and GA sections have a basis entry in policy_basis.md")
+    from infraflow import rules
+    pd_a = rules.per_diem({"start_date": "2026-11-28", "end_date": "2026-11-30", "overseas": 1, "destination": "Tokyo"})
+    pd_b = rules.per_diem({"start_date": "2026-11-28", "end_date": "2026-11-30", "overseas": 1, "destination": "Hanoi"})
+    pd_k = rules.per_diem({"start_date": "2026-11-28", "end_date": "2026-11-28", "overseas": 0, "destination": "Busan"})
+    assert pd_a["rate_krw"] == 100 * 1400 and pd_b["rate_krw"] == 70 * 1400 and pd_k["total_krw"] == 50000, (pd_a, pd_b, pd_k)
+    print("✓ per diem follows §6.1: Tier A 100 USD, other overseas 70 USD, domestic 50,000 KRW (same-day = 1 day)")
 
     # 1) keyword + term map, no model
     ok = 0

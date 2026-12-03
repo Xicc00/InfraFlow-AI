@@ -1,8 +1,10 @@
-# InfraFlow Demo Corp — Business Travel & Expense Policy (v2.0)
+# InfraFlow Demo Corp — Business Travel & Expense Policy (v2.1)
 
 > **Purpose of this document.** This is the "high-frequency document" used in the InfraFlow AI pilot (Lean Canvas, Step 2 Early Adopters / Step 5 Channels). It is a fictional sample policy written for the MVP demo. Replace it with a real company policy before a real pilot.
 >
-> Effective date: 2026-09-01 (replaces v1.0 of 2026-01-01) · Policy owner: Finance Department · Questions: Finance Help Desk, ext. 2345, finance-help@infraflow-demo.com
+> Effective date: 2026-09-01 (replaces v1.0 of 2026-01-01; v2.1 of 2026-12-03 aligns the amounts with public benchmarks and Korean law) · Policy owner: Finance Department · Questions: Finance Help Desk, ext. 2345, finance-help@infraflow-demo.com
+>
+> **Where every rule comes from:** `policy_basis.md` lists, section by section, the law, public benchmark or market data behind each amount, and marks the rules that are company decisions still to be validated in a pilot.
 >
 > **What changed in v2.0:** definitions and job levels (§1), pre-approval details (§2), delegation and Finance review (§3), domestic flights and baggage (§4), hotel details (§5), per diem days (§6), rail, airport transfers and rental cars (§7, now titled Taxis, Rail and Cars), gifts and the Graft Act (§8), accepted proof of payment (§9), and seven new sections: corporate card (§13), travel advance (§14), cancellations (§15), conferences (§16), safety and emergencies (§17), personal days (§18), group travel (§19), non-reimbursable expenses (§20) and audits (§21). The glossary moved from §13 to §22.
 
@@ -76,10 +78,10 @@
 | --- | --- |
 | Seoul | 180,000 KRW |
 | Other cities in Korea | 120,000 KRW |
-| Overseas — Tier A cities (New York, London, Tokyo, Singapore, Hong Kong, Paris) | 250 USD |
+| Overseas — Tier A cities (Tokyo, New York, Los Angeles, San Francisco, Washington D.C., London, Paris, Geneva, Hong Kong, Singapore) | 250 USD |
 | Overseas — other cities | 180 USD |
 
-5.1 Amounts above the cap are paid by the employee unless the Department Head approves an exception before booking.
+5.1 Amounts above the cap are paid by the employee unless the Department Head approves an exception before booking. An exception can be at most 30% above the cap in Korea and 50% above the cap overseas.
 
 5.2 The cap covers the room rate and taxes. Breakfast is reimbursed only when it is included in the room rate; otherwise it is covered by the per diem (§6).
 
@@ -87,7 +89,7 @@
 
 5.4 Book through the company travel agency or a hotel booking site, and upload the itemized hotel bill (folio) as the receipt (§9.1).
 
-5.5 Staying with friends or family is allowed, but no accommodation allowance is paid instead.
+5.5 Staying with friends or family is allowed. Instead of a hotel, a flat 20,000 KRW per night is paid (no receipt needed).
 
 5.6 Early check-in or late check-out is reimbursed when flight times make it necessary. The extra charge counts toward that night's cap.
 
@@ -95,7 +97,7 @@
 
 ## §6 Daily Allowance (Per Diem)
 
-6.1 Domestic: **50,000 KRW per day**. Overseas: **70 USD per day**.
+6.1 Domestic: **50,000 KRW per day** (25,000 KRW for meals and 25,000 KRW for incidentals). Overseas: **100 USD per day in Tier A cities** (see the §5 table) and **70 USD per day elsewhere**.
 
 6.2 The per diem covers meals and small incidentals. Receipts are **not** required for the per diem itself, and meals covered by it cannot be claimed again as separate expenses.
 
@@ -115,7 +117,7 @@
 
 7.2 Taxis are reimbursable only (a) at night, between 22:00 and 06:00, (b) when carrying equipment or samples, or (c) when no public transport is available. The reason must be written in the expense line.
 
-7.3 Personal car use is reimbursed at 300 KRW per km plus tolls and parking.
+7.3 Personal car use is reimbursed for fuel at distance × (national average price of regular gasoline in the previous month ÷ 10 km per litre), plus tolls and parking. Finance publishes the per-km rate on the 1st of each month from Opinet (about 185 KRW per km in November 2026). Employees who receive the monthly car allowance (자가운전보조금) cannot claim fuel for trips in their own city.
 
 7.4 Intercity rail (KTX, SRT, ITX) is the default between Korean cities. Standard class is reimbursed. First class (특실) is reimbursed for Director level, or for other employees when the Direct Manager agrees that working on the train is necessary.
 
@@ -123,7 +125,7 @@
 
 7.6 Rental cars are reimbursed when they cost less than the alternatives or when three or more employees travel together. Book a compact or midsize car and accept the rental company's standard insurance. Fuel, tolls and parking need receipts.
 
-7.7 For personal car use (7.3), write the route and distance in the expense line; a map screenshot is enough as proof.
+7.7 For personal car use (7.3), write the route and distance in the expense line; a map screenshot is enough as proof. When several employees share one car, only the driver claims the fuel.
 
 7.8 Traffic fines, parking tickets and towing fees are never reimbursed.
 
@@ -135,13 +137,17 @@
 
 8.3 Spending above 8.2 needs Department Head approval before the meal.
 
-8.4 When a guest is a public official, journalist or teacher, the limits of the Improper Solicitation and Graft Act (청탁금지법) apply and can be lower than 8.2. Check with Finance before the meal.
+8.4 When a guest is a public official, journalist, teacher or private-school staff member, the Improper Solicitation and Graft Act (청탁금지법) applies: meals up to 50,000 KRW per person, gifts up to 50,000 KRW (150,000 KRW for agricultural, livestock and fishery products) and congratulatory or condolence money up to 50,000 KRW. These limits cannot be exceeded, even with Department Head approval.
 
 8.5 Gifts to clients: up to 50,000 KRW per person per occasion, with the recipient's name and company in the expense line. Cash and gift certificates are not allowed.
 
 8.6 Entertainment at bars, clubs or karaoke venues is not reimbursed.
 
 8.7 The most senior employee present pays the bill and claims it (§19.1); the other employees do not claim the same meal.
+
+8.8 Client entertainment over 30,000 KRW must be paid with the corporate card (§13). Korean tax law does not accept a personal card or a simple receipt as proof for entertainment above that amount.
+
+8.9 Congratulatory or condolence money for a client contact: up to 100,000 KRW per event, paid by bank transfer with the wedding invitation or funeral notice as proof (50,000 KRW if the person is covered by §8.4).
 
 ## §9 Receipts and Documentation
 
@@ -151,7 +157,7 @@
 
 9.3 Lost receipts: complete the "Missing Receipt Declaration" form, signed by the Direct Manager. Maximum two declarations per year.
 
-9.4 Accepted proof of payment in Korea: a corporate card slip, a cash receipt (현금영수증) issued for business use (지출증빙용) with the company registration number, or an electronic tax invoice (세금계산서). A simple receipt (간이영수증) is accepted only for amounts under 30,000 KRW.
+9.4 Accepted proof of payment in Korea: a corporate card slip, a cash receipt (현금영수증) issued for business use (지출증빙용) with the company registration number, or an electronic tax invoice (세금계산서). A simple receipt (간이영수증) is accepted only for amounts of 30,000 KRW or less, the threshold of the tax law.
 
 9.5 A clear photo or PDF uploaded in InfraFlow counts as the receipt. Keep the paper original until the report is paid, because Finance may ask for it.
 
@@ -191,13 +197,15 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 13.2 Use the corporate card for business expenses only. Personal use is not allowed; if it happens by mistake, report it to Finance within 5 business days and repay the amount.
 
-13.3 Not allowed with the corporate card: cash withdrawals, gift certificates, and purchases at bars, clubs, karaoke venues and other entertainment businesses (also blocked by the card company).
+13.3 Not allowed with the corporate card (most are blocked by the card company): cash withdrawals and gift certificates; bars, clubs and other entertainment venues; karaoke rooms; golf courses; casinos and lottery; saunas, massage and beauty services.
 
 13.4 Match every card transaction to an expense report line by the 5th business day of the following month. The card slip is the receipt (§9.4), but the expense line still needs the business purpose.
 
 13.5 Report a lost or stolen card immediately to the card company and to Finance (ext. 2345).
 
 13.6 Repeated late matching or personal use can lead to the card being withdrawn.
+
+13.7 Card use between 23:00 and 06:00, or on weekends and public holidays, needs the business reason in the expense line.
 
 ## §14 Travel Advance (출장 가지급금)
 
@@ -235,9 +243,9 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 ## §17 Safety, Illness and Emergencies
 
-17.1 Before an overseas trip, check the destination's travel safety level on the Ministry of Foreign Affairs website (0404.go.kr). Trips to destinations at level 3 (departure recommended) or level 4 (travel ban) are not approved.
+17.1 Before an overseas trip, check the destination's travel alert level on the Ministry of Foreign Affairs website (0404.go.kr). Trips to areas at level 3 (departure recommended) or level 4 (travel ban) are not approved. Trips to areas under a special travel advisory (특별여행주의보) need Department Head approval and a written business reason.
 
-17.2 In an emergency, call the company travel agency's 24-hour line and inform your Direct Manager within 24 hours.
+17.2 In an emergency, call the company travel agency's 24-hour line or the Ministry of Foreign Affairs consular call center (+82-2-3210-0404, 24 hours), and inform your Direct Manager within 24 hours.
 
 17.3 Medical costs during a business trip are covered by the company group travel insurance: pay, keep every document and claim through HR after the trip. Do not put medical costs in the expense report.
 
@@ -283,7 +291,7 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 21.3 Honest mistakes are corrected without penalty when the employee reports them.
 
-21.4 Expense reports and receipts are kept for 5 years.
+21.4 Expense reports and receipts are kept for 5 years after the tax filing deadline of the year they belong to, as the Framework Act on National Taxes requires.
 
 ## §22 Cross-Department Glossary (same meaning, different words)
 

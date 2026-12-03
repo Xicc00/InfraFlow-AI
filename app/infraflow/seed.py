@@ -145,8 +145,8 @@ def seed():
     users = {k: auth.load_user(v) for k, v in uid.items()}
 
     # knowledge base
-    kb.add_document("Business Travel & Expense Policy v2.0", "policy.md", "policy", (SEED_DIR / "policy.md").read_text(encoding="utf-8"), uid["soyeon"])
-    kb.add_document("General Affairs Guide v1.0", "ga_guide.md", "policy", (SEED_DIR / "ga_guide.md").read_text(encoding="utf-8"), uid["soyeon"])
+    kb.add_document("Business Travel & Expense Policy v2.1", "policy.md", "policy", (SEED_DIR / "policy.md").read_text(encoding="utf-8"), uid["soyeon"])
+    kb.add_document("General Affairs Guide v1.1", "ga_guide.md", "policy", (SEED_DIR / "ga_guide.md").read_text(encoding="utf-8"), uid["soyeon"])
 
     # questions (pilot)
     by_dept = {}

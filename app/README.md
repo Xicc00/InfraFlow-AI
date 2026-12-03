@@ -44,12 +44,17 @@ Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEM
 
 | Document | Sections | What it covers |
 | --- | --- | --- |
-| Business Travel & Expense Policy v2.0 (`infraflow/seed/policy.md`) | §1–§22 | Pre-approval, approval chain, air and rail, hotel caps, per diem, taxis and cars, client entertainment and gifts, receipts (현금영수증, 세금계산서), deadlines, payment, corporate card, travel advance, cancellations, conferences, safety and emergencies, personal days, group travel, non-reimbursable items, audits, cross-department glossary |
-| General Affairs Guide v1.0 (`infraflow/seed/ga_guide.md`) | GA-1–GA-8 | Office supplies, business cards, meeting rooms, visitors and access cards, parking, congratulatory and condolence support (경조사), mail and courier, repairs and lost items |
+| Business Travel & Expense Policy v2.1 (`infraflow/seed/policy.md`) | §1–§22 | Pre-approval, approval chain, air and rail, hotel caps, per diem, taxis and cars, client entertainment and gifts, receipts (현금영수증, 세금계산서), deadlines, payment, corporate card, travel advance, cancellations, conferences, safety and emergencies, personal days, group travel, non-reimbursable items, audits, cross-department glossary |
+| General Affairs Guide v1.1 (`infraflow/seed/ga_guide.md`) | GA-1–GA-8 | Office supplies, business cards, meeting rooms, visitors and access cards, parking, congratulatory and condolence support (경조사), mail and courier, repairs and lost items |
 | Admin FAQ | FAQ-n | Answers the Admin desk published from tickets (visa fees and travel insurance in the demo) |
 
-Both documents are fictional samples. Mobile roaming and laundry are deliberately not covered, so the demo can show the gap loop
-(question → Admin desk → FAQ). Replace the files, or upload the company's own documents on the **Knowledge base** page.
+Both documents are fictional samples, but every amount is traceable: **`infraflow/seed/policy_basis.md`** lists, section by
+section, the Korean law (tax proof above 30,000 KRW, the Graft Act limits, 5-year record keeping), the public benchmark
+(공무원 여비 규정: 50,000 KRW per diem, hotel caps and margins; public-institution overseas rates), the market data (Seoul hotel
+rates, gasoline price, taxi night hours) or the company decision behind it. The same notes appear under each section on the
+**Knowledge base** page ("Where every rule comes from"); they are never given to the model. Mobile roaming and laundry are
+deliberately not covered, so the demo can show the gap loop (question → Admin desk → FAQ). Replace the files, or upload the
+company's own documents on the **Knowledge base** page.
 
 **How the AI finds the right section** (`infraflow/kb.py`, visible on the Knowledge base page with a retrieval test):
 

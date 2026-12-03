@@ -396,6 +396,9 @@ def report_out(r, viewer, full=False):
         mine = next((a for a in r["approvals"] if a["approver_id"] == viewer["id"] and a["decision"] is None), None)
         r["my_approval_id"] = mine["id"] if mine else None
         r["can_edit"] = editable and r["user_id"] == viewer["id"]
+        if r["status"] == "draft" and not r.get("advance_status"):
+            from . import finance                      # local import: finance imports services
+            r["advance_too_late"] = finance.too_late(r)
         if r["status"] != "draft":
             r["ai"] = {"rec": r["ai_rec"], "summary": summary_for(r, raw_pre, owner["name"]) if raw_pre else r["ai_summary"], "feedback": r["ai_feedback"]}
     for k in ("ai_rec", "ai_summary"):

@@ -92,6 +92,19 @@ The built-in rates are demo reference values. Either Finance enters its rates in
 the date it is valid from), or set `FX_AUTO=true` to store the ECB reference rates every working day at 01:00 (Frankfurter API,
 no key; the server needs outgoing internet). Lines not yet submitted are repriced when a rate changes.
 
+### Public holidays
+
+Business days (the 3-day approval limit, reminders, the 5-day notice for travel advances, card checks and the payroll
+date) skip Korean public holidays. 2026 and 2027 are built in, from the government almanac, substitute holidays included.
+When the government adds a day (an election, a temporary holiday), or for 2028 onwards, list the dates in `.env` and run
+`update.sh`:
+
+```bash
+HOLIDAYS_EXTRA=2028-01-01,2028-01-26,2028-01-27,2028-01-28
+```
+
+Settings → **Scheduled jobs** shows the next holidays and warns from October of the last built-in year.
+
 ### Personal information
 
 Settings shows the notice the app generates from the settings in force (which AI service receives questions and receipt

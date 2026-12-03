@@ -2,7 +2,7 @@
 
 > **Purpose of this document.** This is the "high-frequency document" used in the InfraFlow AI pilot (Lean Canvas, Step 2 Early Adopters / Step 5 Channels). It is a fictional sample policy written for the MVP demo. Replace it with a real company policy before a real pilot.
 >
-> Effective date: 2026-09-01 (replaces v1.0 of 2026-01-01; v2.1 of 2026-12-03 aligns the amounts with public benchmarks and Korean law) · Policy owner: Finance Department · Questions: Finance Help Desk, ext. 2345, finance-help@infraflow-demo.com
+> Effective date: 2026-09-01 (replaces v1.0 of 2026-01-01; v2.1 of 2026-12-03 aligns the amounts with public benchmarks and Korean law; clarified 2026-12-04: payday on a holiday §12.1, department cards §13.1, advances §14.1) · Policy owner: Finance Department · Questions: Finance Help Desk, ext. 2345, finance-help@infraflow-demo.com
 >
 > **Where every rule comes from:** `policy_basis.md` lists, section by section, the law, public benchmark or market data behind each amount, and marks the rules that are company decisions still to be validated in a pilot.
 >
@@ -183,7 +183,7 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 ## §12 Reimbursement Timing
 
-12.1 Approved reports are paid with the next payroll cycle (paid on the 25th of each month). Reports fully approved after the 15th are paid the following month.
+12.1 Approved reports are paid with the next payroll cycle (paid on the 25th of each month). Reports fully approved after the 15th are paid the following month. When the 25th is a weekend or public holiday, payroll and reimbursements are paid on the business day before.
 
 12.2 Reimbursements are paid to the bank account registered for payroll.
 
@@ -193,7 +193,7 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 ## §13 Corporate Card (법인카드)
 
-13.1 Corporate cards are issued to Manager level and above, and to employees who travel at least four times a year, at the Department Head's request.
+13.1 Personal corporate cards are issued to Manager level and above, and to employees who travel at least four times a year, at the Department Head's request. Each department also keeps a shared corporate card (부서 공용카드) that other employees sign out from the team lead for a trip or a client meal; the employee who used it matches the transactions in their own report (§13.4) and chooses "Corporate card" under Paid with.
 
 13.2 Use the corporate card for business expenses only. Personal use is not allowed; if it happens by mistake, report it to Finance within 5 business days and repay the amount.
 
@@ -209,7 +209,7 @@ Every report must include: Employee Name, Employee ID, Department, Cost Center C
 
 ## §14 Travel Advance (출장 가지급금)
 
-14.1 For overseas trips of 5 days or more, or trips with an estimated total over 2,000,000 KRW, employees without a corporate card may request an advance of up to 70% of the estimated cost.
+14.1 For overseas trips of 5 days or more, or trips with an estimated total over 2,000,000 KRW, employees without a personal corporate card may request an advance of up to 70% of the estimated cost. Costs paid with the department's shared card (§13.1) do not count toward the advance.
 
 14.2 Request the advance together with the pre-approval, at least 5 business days before departure. It is paid to the payroll bank account.
 

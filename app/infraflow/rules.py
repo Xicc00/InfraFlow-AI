@@ -5,7 +5,7 @@ The AI reads receipts and explains; these rules decide what is within policy.
 import datetime as dt
 import re
 
-from . import fx, i18n
+from . import fx, holidays, i18n
 
 CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Other"]
 # Tier A = the "Grade 가" cities of the Korean public overseas-travel table (Moscow left out: special travel advisory, §17.1)
@@ -19,8 +19,10 @@ CAPS = {"Seoul": (180000, "180,000", "KRW"), "Other Korea": (120000, "120,000", 
         "Overseas Tier A": (250, "250", "USD"), "Overseas Other": (180, "180", "USD")}
 USD_FALLBACK = 1400
 # §13.3: merchant types the corporate card must not be used for (most are blocked by the card company anyway)
-CARD_BLOCKED = ["karaoke", "노래방", "noraebang", "bar ", " bar", "pub", "club", "클럽", "단란주점", "유흥", "golf", "골프", "casino", "카지노",
-                "lottery", "로또", "sauna", "사우나", "massage", "마사지", "beauty", "미용", "gift card", "상품권", "cash advance", "현금서비스"]
+# Latin words match whole words only ("Barcelona", "Republic", "Clubhouse Hotel" are not bars or pubs); Korean words match anywhere.
+CARD_BLOCKED_WORDS = re.compile(r"\b(karaoke|noraebang|bars?|pubs?|night ?clubs?|clubs?|golf|casinos?|lottery|saunas?|massages?|beauty|"
+                                r"gift ?cards?|gift ?certificates?|cash advance)\b", re.I)
+CARD_BLOCKED_KO = ["노래방", "노래연습장", "주점", "클럽", "유흥", "골프", "카지노", "로또", "복권", "사우나", "찜질방", "마사지", "미용", "상품권", "현금서비스"]
 PAYMENTS = ("personal", "corporate")
 
 
@@ -38,7 +40,7 @@ ISSUE_LABEL = {
     "TAXI_REASON": "Taxi without a valid reason (§7.2)", "ENT_ATTENDEES": "Client entertainment without attendees / purpose (§8.1)",
     "ENT_PER_PERSON": "Client entertainment above 50,000 KRW per person (§8.2)",
     "MEAL_PER_DIEM": "Personal meal claimed separately (per diem, §6.2)", "CURRENCY": "No exchange rate for the currency (§9.2)",
-    "ENT_CARD": "Client entertainment over 30,000 KRW not on the corporate card (§8.8)", "CARD_HOURS": "Corporate card at night or on a weekend without a reason (§13.7)",
+    "ENT_CARD": "Client entertainment over 30,000 KRW not on the corporate card (§8.8)", "CARD_HOURS": "Corporate card at night, on a weekend or holiday without a reason (§13.7)",
     "CARD_BLOCKED": "Corporate card at a blocked merchant type (§13.3)",
     "RECEIPT_MISSING": "Receipt missing for 30,000 KRW or more (§9.1)", "DUPLICATE": "Possible duplicate receipt",
     "AIR_CLASS": "Business class without approval (§4.2)", "OUTSIDE_TRIP": "Expense date outside the trip dates (§1.2)",
@@ -138,9 +140,9 @@ MSG = {
                   "ko": "비즈니스석은 8시간 넘는 비행과 이사급 이상이거나, 부서장의 서면 승인이 필요합니다.", "zh": "商务舱需要飞行超过 8 小时且为总监级以上，或有部门负责人的书面批准。"},
     "air_ok": {"en": "Economy class (default).", "ko": "이코노미석 (기본).", "zh": "经济舱（默认）。"},
     "ent_card_ok": {"en": "Paid with the corporate card (required above 30,000 KRW).", "ko": "법인카드로 결제했습니다 (30,000원 초과 시 필수).", "zh": "已用公司卡支付（超过 30,000 韩元时必须）。"},
-    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above 30,000 KRW. If it was paid with a corporate card, choose it under Paid with.",
-                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — 30,000원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드로 결제했다면 '결제 수단'에서 선택하세요.",
-                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 30,000 韩元时，税法不认可个人卡凭证。如果是用公司卡付的，请在“支付方式”中选择。"},
+    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above 30,000 KRW. If it was paid with a corporate card (your own or the department's shared card, §13.1), choose it under Paid with.",
+                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — 30,000원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드(본인 카드 또는 부서 공용카드, §13.1)로 결제했다면 '결제 수단'에서 선택하세요.",
+                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 30,000 韩元时，税法不认可个人卡凭证。如果是用公司卡（本人的或部门共用卡，§13.1）支付的，请在“支付方式”中选择。"},
     "card_blocked": {"en": "\"{merchant}\" looks like a merchant type the corporate card must not be used for (bars, karaoke, golf, saunas, gift certificates…). Explain or repay it to Finance.",
                      "ko": "\"{merchant}\"은(는) 법인카드 사용 제한 업종(주점, 노래방, 골프장, 사우나, 상품권 등)으로 보입니다. 사유를 적거나 재무팀에 반납하세요.",
                      "zh": "“{merchant}”看起来属于公司卡禁止使用的商户类型（酒吧、KTV、高尔夫、桑拿、礼品券等）。请说明理由，或退还给财务。"},
@@ -279,8 +281,8 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
         else:
             add("AIR_OK", "ok", "air_ok", "§4.1", "cabin")
     if payment == "corporate":
-        low = f" {(f.get('merchant') or '').lower()} "
-        if any(k in low for k in CARD_BLOCKED):
+        merchant = f.get("merchant") or ""
+        if CARD_BLOCKED_WORDS.search(merchant) or any(k in merchant for k in CARD_BLOCKED_KO):
             add("CARD_BLOCKED", "warn", "card_blocked", "§13.3", merchant=f.get("merchant") or "")
         tm = f.get("time") or ""
         try:
@@ -289,8 +291,10 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             night = False
         day = parse_date(f["date"])
         weekend = bool(day and day.weekday() >= 5)
-        if (night or weekend) and len((extra.get("cardReason") or "").strip()) < 5:
-            add("CARD_HOURS", "warn", "card_hours", "§13.7", "cardReason", when="at night" if night else "on a weekend")
+        holiday = bool(day and holidays.is_holiday(day))
+        if (night or weekend or holiday) and len((extra.get("cardReason") or "").strip()) < 5:
+            add("CARD_HOURS", "warn", "card_hours", "§13.7", "cardReason",
+                when="at night" if night else "on a public holiday" if holiday else "on a weekend")
     for o in others:
         if receipt_hash and o.get("receipt_hash") == receipt_hash:
             add("DUPLICATE", "error", "dup_image", "§9.1", id=o["id"])
@@ -416,19 +420,16 @@ def recommendation(pre: dict) -> str:
 
 
 def expected_payment(approved: dt.date) -> dt.date:
-    """§12.1: paid on the 25th; fully approved after the 15th → next month."""
+    """§12.1: paid with payroll on the 25th; fully approved after the 15th → next month. When the 25th is a weekend or
+    public holiday, payroll (and the reimbursement) goes out on the business day before."""
     y, m = approved.year, approved.month
     if approved.day > 15:
         m += 1
         if m > 12:
             y, m = y + 1, 1
-    return dt.date(y, m, 25)
+    return holidays.previous_business_day(dt.date(y, m, 25))
 
 
 def business_days_between(a: dt.datetime, b: dt.datetime) -> int:
-    d, n = a.date(), 0
-    while d < b.date():
-        d += dt.timedelta(days=1)
-        if d.weekday() < 5:
-            n += 1
-    return n
+    """Business days (§1.3: Monday–Friday except Korean public holidays) after a, up to b."""
+    return holidays.business_days_between(a.date(), b.date())

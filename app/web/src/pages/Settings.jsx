@@ -5,6 +5,12 @@ import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 
+/* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
+const auditDetail = (d) => {
+  const m = /^database schema v(\d+): (.*)$/.exec(d);
+  return m ? t("database schema v{n}: {desc}", { n: m[1], desc: t(m[2]) }) : t(d);
+};
+
 export default function Settings() {
   const { me, refresh } = useApp();
   const admin = me.user.role === "admin";
@@ -102,7 +108,7 @@ export default function Settings() {
         </Card>
         <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
           {audit.loading ? <div className="card-b"><Spinner /></div> : (
-            <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {t(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
+            <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {auditDetail(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
           )}
         </Card>
       </div>

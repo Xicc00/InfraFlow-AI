@@ -4,11 +4,12 @@ import csv
 import datetime as dt
 import io
 
-from . import db, notify, rules, services
+from . import db, holidays, notify, rules, services
 
 ADVANCE_SHARE = 0.7           # §14.1: up to 70 % of the estimated cost
 ADVANCE_MIN_DAYS = 5          # §14.1: overseas trips of 5 days or more …
 ADVANCE_MIN_ESTIMATE = 2_000_000   # … or an estimated total over 2,000,000 KRW
+ADVANCE_LEAD_DAYS = 5         # §14.2: requested at least 5 business days before departure
 
 
 def pay_date(r):
@@ -72,12 +73,20 @@ def finance_return(r, user, comment):
 def advance_rule(r, user, estimate):
     """None if the employee may request an advance for this trip, else the reason (§14.1)."""
     if user.get("corporate_card"):
-        return "Employees with a corporate card pay with the card instead of an advance (§14.1)."
+        return "Employees with their own corporate card pay with the card instead of an advance (§14.1)."
     s, e = rules.parse_date(r.get("start_date")), rules.parse_date(r.get("end_date"))
+    if too_late(r):
+        return "An advance must be requested at least 5 business days before departure (§14.2)."
     days = (e - s).days + 1 if s and e and e >= s else 0
     if not ((r.get("overseas") and days >= ADVANCE_MIN_DAYS) or estimate > ADVANCE_MIN_ESTIMATE):
         return "An advance is for overseas trips of 5 days or more, or trips estimated over 2,000,000 KRW (§14.1)."
     return None
+
+
+def too_late(r):
+    """§14.2: fewer than 5 business days left before the trip starts (or it has started)."""
+    s = rules.parse_date(r.get("start_date"))
+    return bool(s) and holidays.business_days_between(db.today(), s) < ADVANCE_LEAD_DAYS
 
 
 def request_advance(r, user, estimate, amount):

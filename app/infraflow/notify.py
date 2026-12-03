@@ -6,6 +6,7 @@ answered · travel advance requested / paid / overdue · approvals delegated to 
 Messages use the recipient's language (the language they last used in the app). Demo and example addresses
 (*.demo, example.com, *.test, *.invalid) are never mailed.
 """
+import json
 import logging
 import smtplib
 import ssl
@@ -99,6 +100,31 @@ def render(kind, lang, vals):
     return subj[lang].format(**vals), body[lang].format(**vals)
 
 
+def localized(kind, vals, lang):
+    """Subject and text of a notification in one language; words like the approval step are translated too."""
+    before = i18n.lang()
+    i18n.set_lang(lang)
+    try:
+        return render(kind, lang, {k: (i18n.w(v) if k in ("step",) else v) for k, v in vals.items()})
+    finally:
+        i18n.set_lang(before)
+
+
+def for_reader(n):
+    """A stored notification in the language of the current request (the bell, the admin log). Rows written before
+    schema v4 have no values and keep the text they were sent with."""
+    n = dict(n)
+    vals = db.jload(n.pop("vals", None), None)
+    if vals is not None and n.get("kind") in T:
+        try:
+            n["subject"], body = localized(n["kind"], vals, i18n.lang())
+            if "body" in n:
+                n["body"] = body
+        except (KeyError, IndexError, ValueError):
+            pass
+    return n
+
+
 def send(user_id, kind, link="", at=None, **vals):
     """Store the notification and, if possible, e-mail it in the background. Never raises."""
     if SILENT["on"] or not user_id:
@@ -108,17 +134,12 @@ def send(user_id, kind, link="", at=None, **vals):
         if not u or not u["active"]:
             return None
         lang = u["lang"] or "en"
-        before = i18n.lang()
-        i18n.set_lang(lang)
-        try:
-            vals = {k: (i18n.w(v) if k in ("step",) else v) for k, v in vals.items()}
-            subject, text = render(kind, lang, vals)
-        finally:
-            i18n.set_lang(before)
+        raw = {k: ("" if v is None else str(v)) for k, v in vals.items()}
+        subject, text = localized(kind, raw, lang)          # the e-mail: in the recipient's language
         mail = smtp_ready() and deliverable(u["email"])
         status = "queued" if mail else ("app only" if not smtp_ready() else "not mailed (demo or example address)")
         nid = db.insert("notifications", user_id=u["id"], kind=kind, subject=subject, body=text, link=link, email=u["email"],
-                        status=status, created_at=(at.isoformat() if at else db.now_s()))
+                        status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
             threading.Thread(target=_deliver, args=(nid,), daemon=True).start()
         return nid
@@ -165,7 +186,8 @@ def retry_failed():
 
 
 def mine(user_id, n=20):
-    return db.q("SELECT id, kind, subject, body, link, created_at, read_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT ?", user_id, n)
+    rows = db.q("SELECT id, kind, subject, body, vals, link, created_at, read_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT ?", user_id, n)
+    return [for_reader(r) for r in rows]
 
 
 def unread(user_id):
@@ -178,8 +200,8 @@ def mark_read(user_id):
 
 def status():
     counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) AS n FROM notifications GROUP BY status")}
-    recent = db.q("""SELECT n.id, n.kind, n.subject, n.status, n.error, n.created_at, n.sent_at, u.name AS user FROM notifications n
-                     LEFT JOIN users u ON u.id=n.user_id ORDER BY n.id DESC LIMIT 12""")
+    recent = [for_reader(r) for r in db.q("""SELECT n.id, n.kind, n.subject, n.vals, n.status, n.error, n.created_at, n.sent_at, u.name AS user
+                                              FROM notifications n LEFT JOIN users u ON u.id=n.user_id ORDER BY n.id DESC LIMIT 12""")]
     return {"smtp": smtp_ready(), "host": config.SMTP_HOST, "from": config.SMTP_FROM, "app_url": config.APP_URL, "counts": counts, "recent": recent}
 
 

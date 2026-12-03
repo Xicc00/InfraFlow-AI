@@ -116,11 +116,12 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Step | What the system does | Policy |
 | --- | --- | --- |
 | Foreign currency | Converted at the rate **valid on the receipt date** (17 currencies built in; Finance enters its rates or switches on the daily ECB reference rates). A currency without a rate is an error and blocks submission — never counted as 0 KRW | §9.2 |
-| Corporate card | Each line says how it was paid. Client entertainment over 30,000 KRW on a personal card is an error; card use at night or on weekends needs a reason; blocked merchant types are flagged; card lines are **not reimbursed** | §8.8, §12.3, §13 |
-| Travel advance | Requested on the draft (overseas 5+ days or estimate over 2M KRW, up to 70 %), paid by Finance, **deducted** when the report is paid; a larger advance becomes an amount to repay; unsettled after 30 days → flagged for payroll deduction | §12.4, §14 |
+| Corporate card | Each line says how it was paid — the employee's own card or the **department's shared card**. Client entertainment over 30,000 KRW on a personal card is an error; card use at night, on weekends or **public holidays** needs a reason; blocked merchant types are flagged (whole words, so "Barcelona" is not a bar); card lines are **not reimbursed** | §8.8, §12.3, §13 |
+| Travel advance | Requested on the draft by staff without their own card, **at least 5 business days before departure** (overseas 5+ days or estimate over 2M KRW, up to 70 %), paid by Finance, **deducted** when the report is paid; a larger advance becomes an amount to repay; unsettled after 30 days → flagged for payroll deduction | §12.4, §14 |
 | Approvals | Chain by total; **delegates** while away (same level or higher); reminder before and **escalation** after 3 business days — one decision then covers both steps; returned reports restart the chain | §3 |
+| Business days | Monday–Friday except **Korean public holidays** and substitute holidays (2026–2027 built in; `HOLIDAYS_EXTRA` adds one-off days). Used by the approval clock, card checks and payday: when the 25th is a weekend or holiday, Finance pays on the business day before | §1.3, §12.1 |
 | Finance check | Nothing is "paid" by the calendar: Finance checks the approved report, returns it with a comment or **marks it paid** with the payroll run; payroll file (one line per report: pay / repay) and accounting file (every line with currency, rate, KRW, card or personal, open flags) | §3.5, §12 |
-| Notifications | Each step notifies the next person — in the app (bell) and by **e-mail** when SMTP is set, in the language they use | — |
+| Notifications | Each step notifies the next person — in the app (bell) and by **e-mail** when SMTP is set. E-mail goes out in the recipient's language; the bell shows every message in the language the reader has chosen now | — |
 
 ## Security and operations
 
@@ -128,7 +129,7 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | --- | --- |
 | Passwords | PBKDF2-HMAC-SHA256 with 600,000 iterations (OWASP); older hashes upgraded at the next sign-in; at least 10 characters |
 | Sessions | Signed tokens that expire after 12 h. **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
-| Permissions | Four roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately |
+| Permissions | Four roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately. A page a role may not open sends a typed URL back to that role's start page, and a page that fails shows a message instead of a blank screen |
 | Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
@@ -142,10 +143,11 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 
 ```bash
 cd app
+python tests/i18n_test.py      # every visible text (UI, check labels, holidays, server errors, notifications) exists in English, Korean and Chinese
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
 python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
-python tests/finance_test.py   # exchange rates by date, corporate card, advance, Finance pay/return + CSV, delegates, escalation, e-mail, privacy
+python tests/finance_test.py   # exchange rates by date, corporate card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy
 python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
 python tests/kb_test.py        # retrieval quality in en/ko/zh, offline "not found", semantic search against a fake embedding server
 python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
@@ -208,5 +210,6 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
   interface (e.g. Douzone, SAP) would replace the export.
 * Notifications go by e-mail and in the app; a messenger channel (Slack, Teams, KakaoWork) would be a small addition to `notify.py`.
 * The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
+* Korean public holidays are built in for 2026 and 2027 (from the government almanac). Later years, and one-off holidays such as an election day, go in `HOLIDAYS_EXTRA`; Settings warns from October of the last covered year.
 * The personal-information notice is generated from the settings in force, but the company's own notice and any consent
   for transfers abroad must be reviewed by its privacy officer or a lawyer.

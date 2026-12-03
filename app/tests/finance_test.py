@@ -144,7 +144,7 @@ def demo_checks(data):
     assert eur["rate"] == 1610 and eur["demo"], eur
     cfg = call("GET", "/api/config")
     assert {"EUR", "GBP", "SGD", "CHF"} <= set(cfg["currencies"]) and cfg["rates"]["EUR"] == 1610, cfg["currencies"]
-    start_ = T - dt.timedelta(days=20)
+    start_ = T + dt.timedelta(days=14)          # a trip still to come: the advance (§14.2) is requested 5+ business days before
     end_ = start_ + dt.timedelta(days=4)
     rep = call("POST", "/api/reports", emp, {"title": "Paris trade fair", "purpose": "Partner meetings at the fair", "destination": "Paris",
                                             "overseas": True, "start_date": str(start_), "end_date": str(end_), "cost_center": "CC-3107",
@@ -180,7 +180,27 @@ def demo_checks(data):
                                        "extra": {"receiptOnFile": True, "purpose": "Partner dinner", "attendees": "Dupont (Fair SA), Martin (Fair SA), Kim Minji"}})
     print("✓ corporate card: client dinner on a personal card is an error, night use needs a reason, blocked merchants flagged")
 
+    # ---- business days and public holidays (§1.3, §3.1, §12.1, §13.7) ----
+    sys.path.insert(0, str(APP))
+    from infraflow import holidays, rules
+    assert rules.expected_payment(dt.date(2026, 12, 10)) == dt.date(2026, 12, 24)        # Dec 25 is Christmas → the day before
+    assert rules.expected_payment(dt.date(2026, 9, 1)) == dt.date(2026, 9, 23)            # Chuseok 24–26 Sep → Wednesday 23rd
+    assert holidays.business_days_between(dt.date(2026, 9, 23), dt.date(2026, 9, 30)) == 3   # Chuseok Thu–Sat: Mon 28, Tue 29, Wed 30
+    assert rules.business_days_between(dt.datetime(2026, 12, 23, 9), dt.datetime(2026, 12, 28, 9)) == 2   # Thu 24, Mon 28 (Fri 25 Christmas)
+    hol = {**dinner, "date": "2026-10-09", "time": "13:00", "merchant": "Hangeul Day lunch"}
+    assert chk(hol, "corporate").get("CARD_HOURS") == "warn"                                # §13.7 also on public holidays
+    for name, flagged in (("Barcelona Hilton", False), ("Republic Coffee", False), ("Public Kitchen", False), ("Blue Bar", True), ("강남 노래연습장", True)):
+        assert (chk({**dinner, "merchant": name, "category": "Other"}, "corporate").get("CARD_BLOCKED") == "warn") is flagged, name
+    print("✓ business days skip Korean public holidays; payday on a holiday moves to the day before; holiday card use needs a reason; whole-word merchant check")
+
     # ---- travel advance (§14) ----
+    past = call("POST", "/api/reports", emp, {"title": "Osaka visit", "purpose": "Supplier visit", "destination": "Osaka", "overseas": True,
+                                             "start_date": str(T - dt.timedelta(days=9)), "end_date": str(T - dt.timedelta(days=3)),
+                                             "cost_center": "CC-3107", "preapproval": "PA-2026-141"})
+    late = call("POST", f"/api/reports/{past['id']}/advance", emp, {"estimate": 3000000, "amount": 1500000}, expect=400)
+    assert "5 business days before departure" in late["error"], late
+    assert call("GET", f"/api/reports/{past['id']}", emp)["advance_too_late"] is True
+    assert call("GET", f"/api/reports/{rep['id']}", emp)["advance_too_late"] is False
     call("POST", f"/api/reports/{rep['id']}/advance", emp, {"estimate": 3000000, "amount": 2500000}, expect=400)
     call("POST", f"/api/reports/{rep['id']}/advance", emp, {"estimate": 3000000, "amount": 1500000})
     call("POST", f"/api/reports/{rep['id']}/advance", emp, {"estimate": 3000000, "amount": 1500000}, expect=400)
@@ -190,9 +210,15 @@ def demo_checks(data):
     call("POST", f"/api/reports/{rep['id']}/advance/pay", adm)
     notes = call("GET", "/api/notifications", emp)["items"]
     assert any(n["kind"] == "advance_paid" for n in notes), notes
+    # the bell follows the language the reader uses now, whatever language the message was first written in
+    zh = next(n for n in call("GET", "/api/notifications", emp, lang="zh")["items"] if n["kind"] == "advance_paid")
+    ko = next(n for n in call("GET", "/api/notifications", emp, lang="ko")["items"] if n["kind"] == "advance_paid")
+    en = next(n for n in call("GET", "/api/notifications", emp, lang="en")["items"] if n["kind"] == "advance_paid")
+    assert "预支" in zh["subject"] + zh["body"] and "가지급금" in ko["subject"] + ko["body"] and "advance" in (en["subject"] + en["body"]).lower(), (zh, ko, en)
+    assert "vals" not in en
     full = call("GET", f"/api/reports/{rep['id']}", emp)
     assert full["precheck"]["advance_krw"] == 1500000 and any(i["id"] == "ADVANCE" for i in full["precheck"]["items"]), full["precheck"]
-    print("✓ travel advance: 70% cap, once per trip, Finance pays it, employee notified, deducted in the pre-check")
+    print("✓ travel advance: 5 business days before departure, 70% cap, once per trip, Finance pays it, employee notified, deducted in the pre-check")
 
     # ---- submit → approvals → Finance check, return, resubmit, pay (§3.5, §12) ----
     call("POST", f"/api/reports/{rep['id']}/submit", emp, {"note": "Hotel near the fair; all others were full."})
@@ -222,10 +248,10 @@ def demo_checks(data):
     assert first["label"] == "Direct Manager" and first["approver"] == "Choi Jiwoo", first        # the chain starts again, not the fallback
     done = approve_through(rep["id"], tok)
     assert done["status"] == "approved", (done["status"], [(a["label"], a["approver"], a["decision"], a["step"]) for a in done["approvals"]])
-    paid = call("POST", "/api/payments/pay", adm, {"ids": [rep["id"]], "paid_on": "2026-12-25"})
+    paid = call("POST", "/api/payments/pay", adm, {"ids": [rep["id"]], "paid_on": "2026-12-24"})
     assert rep["id"] in paid["paid_ids"]
     final = call("GET", f"/api/reports/{rep['id']}", emp)
-    assert final["status"] == "paid" and final["paid"] and final["payment_date"] == "2026-12-25" and final["advance_status"] == "settled", final["stage"]
+    assert final["status"] == "paid" and final["paid"] and final["payment_date"] == "2026-12-24" and final["advance_status"] == "settled", final["stage"]
     kind = "paid" if final["payout_krw"] >= 0 else "repay"          # here the advance was larger than the claim → repay (§14.3)
     assert any(n["kind"] == kind for n in call("GET", "/api/notifications", emp)["items"]), kind
     seeded = call("GET", "/api/payments", adm)

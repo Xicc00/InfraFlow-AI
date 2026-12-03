@@ -135,10 +135,16 @@ def _m3_finance(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_approvals_open ON approvals(decision, created_at)")
 
 
+def _m4_notification_values(c):
+    """Notifications keep their values, so the bell shows each message in the language the reader uses now."""
+    add_column(c, "notifications", "vals", "TEXT")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
     (3, "finance: exchange rates by date, payment step, travel advance, corporate card, delegates, escalation, notifications, privacy", _m3_finance),
+    (4, "notifications: shown in the reader's language", _m4_notification_values),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

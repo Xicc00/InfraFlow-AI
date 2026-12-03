@@ -117,12 +117,13 @@ function AdvanceCard({ r, reload }) {
       ) : (
         <>
           <p className="small muted">{t("For overseas trips of 5 days or more, or trips estimated over 2,000,000 KRW: up to 70% of the estimated cost, paid before you leave.")}
-            {r.overseas && days >= 5 ? "" : ` ${t("This trip qualifies only if the estimate is over 2,000,000 KRW.")}`}</p>
+            {r.advance_too_late ? "" : r.overseas && days >= 5 ? "" : ` ${t("This trip qualifies only if the estimate is over 2,000,000 KRW.")}`}</p>
+          {r.advance_too_late ? <p className="small"><Pill kind="warn">{t("Too late")}</Pill> {t("An advance must be requested at least 5 business days before departure (§14.2).")}</p> : <>
           <div className="row gap wrap">
             <Field label={t("Estimated cost (KRW)")}><input type="number" min="0" value={est} onChange={(e) => { setEst(e.target.value); setAmt(String(Math.floor(Number(e.target.value || 0) * 0.7))); }} /></Field>
             <Field label={t("Advance (KRW)")} hint={t("max. 70%")}><input type="number" min="0" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
           </div>
-          <Btn size="sm" loading={busy} disabled={!est || !amt} onClick={ask}>{t("Request advance")}</Btn>
+          <Btn size="sm" loading={busy} disabled={!est || !amt} onClick={ask}>{t("Request advance")}</Btn></>}
         </>
       )}
     </Card>

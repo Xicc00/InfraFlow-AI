@@ -68,3 +68,8 @@
 .tbl tfoot tr.sub td { background: transparent; border-top: 0; color: var(--muted); font-size: 12.5px; padding-top: 2px; padding-bottom: 2px; }
 .rates-scroll { max-height: 460px; overflow-y: auto; }
 .rate-form input { width: 130px; }
+
+/* business calendar line under Scheduled jobs (§1.3) */
+.hol-line { display: flex; gap: 8px; align-items: flex-start; border-top: 1px solid var(--line); color: var(--muted); flex-wrap: wrap; }
+.hol-line svg { flex: none; margin-top: 2px; }
+.hol-line span { flex: 1 1 260px; }

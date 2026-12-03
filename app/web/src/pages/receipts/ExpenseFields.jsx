@@ -63,7 +63,7 @@ export function ExpenseFields({ f, setField, extra, setExtra, payment, setPaymen
       {setPayment && (
         <Field label={t("Paid with")} hint={t("corporate card lines are not reimbursed to you (§12.3)")}>
           <select value={payment || "personal"} onChange={(e) => setPayment(e.target.value)}>
-            <option value="personal">{t("My own card or cash")}</option><option value="corporate">{t("Corporate card")}</option>
+            <option value="personal">{t("My own card or cash")}</option><option value="corporate">{t("Corporate card (mine or the department's)")}</option>
           </select>
         </Field>)}
     </div>

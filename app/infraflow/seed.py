@@ -336,9 +336,10 @@ def seed_reports(U, T):
         ({"merchant": "Summit dinner — Lau Pa Sat", "date": D(3, 2).isoformat(), "time": "19:30", "total": 1100, "currency": "USD", "category": "Client Entertainment", "payment": "corporate",
           "city": "Singapore", "persons": 32}, {**ok, "purpose": "Distributor appreciation dinner", "attendees": "30 distributor guests (list attached), Park Sora, Han Seojun"}),
         ({"merchant": "Summit booth & materials", "date": D(3, 1).isoformat(), "time": "10:00", "total": 1350000, "currency": "KRW", "category": "Other", "city": "Singapore", "payment": "corporate"}, ok)])
-    # §14: Park Sora has no corporate card and the trip is 5 days overseas → a travel advance was paid before departure
+    # §14: Park Sora has no card of her own (the airfare, booth and dinner went on the Sales department's shared card, §13.1)
+    # and the trip is 5 days overseas → she asked for an advance with the pre-approval, 5 business days before departure (§14.2)
     db.update("reports", rep["id"], advance_estimate_krw=3_000_000, advance_krw=2_000_000, advance_status="paid",
-              advance_requested_at=W(D(2, 1), 11).isoformat(), advance_paid_at=W(D(2, 3), 15).isoformat())
+              advance_requested_at=W(D(1, 4), 11).isoformat(), advance_paid_at=W(D(2, 1), 15).isoformat())
     rep = db.q1("SELECT * FROM reports WHERE id=?", rep["id"])
     _flow(rep, [("approve", 6, ""), ("approve", 20, "Budgeted in Q4 plan."), (None, 0, "")], W(T - dt.timedelta(days=2), 9), feedback=None)
 

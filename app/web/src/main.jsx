@@ -1,6 +1,6 @@
 import { t } from "./i18n.js";
 import { createRoot } from "react-dom/client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
@@ -34,6 +34,21 @@ const NAV = [
     ["payments", "Payments", LuBanknote, "payments", ["admin", "executive"]], ["settings", "Settings", LuSettings, null, ["admin", "executive"]]] },
 ];
 const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights" };
+/* Pages a role may open: the same list the sidebar shows. A typed URL for any other page goes to the role's start page. */
+const pagesFor = (role) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
+  .flatMap((g) => g.items.filter((it) => !it[4] || it[4].includes(role)).map((it) => it[0]))]);
+function Redirect({ to }) { useEffect(() => { go(to); }, [to]); return null; }
+
+/* A page that fails to render shows a message in its own area; the menu and the rest of the app keep working. */
+class PageBoundary extends Component {
+  constructor(props) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err) { console.error(err); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return <ErrorBox error={t("This page could not be shown. Check your connection and try again.")} retry={() => this.setState({ err: null })} />;
+  }
+}
 const PAGES = { home: Home, ask: Ask, receipts: Receipts, reports: ReportList, approvals: Approvals, requests: MyRequests, desk: Desk,
   knowledge: Knowledge, quality: Quality, insights: Insights, settings: Settings, payments: Payments };
 
@@ -210,6 +225,7 @@ function App() {
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
   const Page = PAGES[route.page] || Home;
+  const allowed = pagesFor(me.user.role).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   return (
@@ -224,7 +240,8 @@ function App() {
           </div>
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
-            <div className="page-in" key={`${route.path}|${lang}`}>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</div>
+            <div className="page-in" key={`${route.path}|${lang}`}>{!allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
+              <PageBoundary>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</PageBoundary>)}</div>
           </div>
         </main>
       </div>

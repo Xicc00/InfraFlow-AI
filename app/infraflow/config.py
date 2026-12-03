@@ -73,6 +73,8 @@ BACKUP_KEEP = env_int("BACKUP_KEEP", 14)
 # Approvals (§3.1): escalate to the approver's manager after this many business days; remind one day before
 AUTO_ESCALATE = env_bool("AUTO_ESCALATE", True)
 ESCALATE_AFTER_DAYS = env_int("ESCALATE_AFTER_DAYS", 3)
+# Business days (§1.3) skip Korean public holidays (holidays.py); add one-off days the government announces
+HOLIDAYS_EXTRA = env("HOLIDAYS_EXTRA")
 # Exchange rates (§9.2): FX_AUTO=true stores the ECB reference rates every working day (Frankfurter API, no key)
 FX_AUTO = env_bool("FX_AUTO", False)
 FX_URL = env("FX_URL", "https://api.frankfurter.app")
@@ -125,4 +127,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.1.0"
+VERSION = "1.2.0"

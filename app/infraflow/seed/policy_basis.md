@@ -91,16 +91,19 @@ Main public benchmark: the Regulations on Travel Expenses for Public Officials (
 ## §12 Reimbursement Timing
 
 - **Paid with payroll on the 25th; approved after the 15th → next month** — assumption about the customer's payroll calendar. *(COMPANY — validate)*
+- **Business day before when the 25th is a weekend or holiday** — Korean payroll practice: wages must be paid at least once a month on a fixed day (근로기준법 제43조), and companies pay on the preceding business day when that day is a holiday, so pay is not late. [근로기준법 제43조](https://www.law.go.kr/법령/근로기준법) *(LAW + PRACTICE)*
 
 ## §13 Corporate Card (법인카드)
 
 - **Blocked merchants** — the public clean-card list: entertainment bars (유흥주점, 단란주점), karaoke, golf courses, casinos and lottery, saunas, massage and beauty services ([보조사업비 카드 사용제한 업종](https://www.law.go.kr/LSW/flDownload.do?flSeq=160488937)); card companies offer this blocking as a service ([BC카드 클린카드](https://docs.channel.io/gowid-guide/ko/articles/%EB%B9%84%EC%94%A8-%EC%97%85%EC%A2%85-%EC%A0%9C%ED%95%9C%ED%81%B4%EB%A6%B0-%EC%84%9C%EB%B9%84%EC%8A%A4-%EC%84%A4%EC%A0%95--6030fbc2)). *(PUBLIC + PRACTICE)*
 - **Reason needed for use 23:00–06:00, weekends and holidays** — public agencies limit business-promotion spending to 06:00–23:00 on working days and require a written reason otherwise. [한국콘텐츠진흥원 업무추진비 지침](https://www.kocca.kr/about/laws/rule/20260721_59.pdf) *(PUBLIC)*
 - **Entertainment must go on the corporate card** — see §8.8. *(LAW)*
+- **Shared department card for staff without their own card** — common Korean practice (부서 공용 법인카드), so the §8.8 rule can be met by everyone; the user matches the transactions as with a personal card. *(PRACTICE)*
+- **Business days and holidays** — public holidays and substitute holidays follow the government almanac (월력요항, Korea AeroSpace Administration); Labor Day and Constitution Day are public holidays from 2026. *(LAW)*
 
 ## §14 Travel Advance (출장 가지급금)
 
-- **Up to 70%, at most 5 business days before, settled within 30 days** — stricter than the US "accountable plan" safe harbour (advance ≤ 30 days before the expense, account within 60 days, return the excess within 120 days, [Kent State summary](https://www.kent.edu/tax/expense-reimbursement-accountable-vs-non-accountable-plan)). An unsettled advance is money the company lent to an employee, so it is collected through payroll. *(LAW abroad → COMPANY)*
+- **Up to 70%, requested at least 5 business days before departure, settled within 30 days; only for staff without a personal card** — stricter than the US "accountable plan" safe harbour (advance ≤ 30 days before the expense, account within 60 days, return the excess within 120 days, [Kent State summary](https://www.kent.edu/tax/expense-reimbursement-accountable-vs-non-accountable-plan)). An unsettled advance is money the company lent to an employee, so it is collected through payroll. *(LAW abroad → COMPANY)*
 
 ## §15 Cancellations, Changes and No-shows
 

@@ -1,6 +1,6 @@
-import { t } from "../../i18n.js";
+import { getLang, t } from "../../i18n.js";
 import { useState } from "react";
-import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay } from "react-icons/lu";
+import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay, LuCalendarDays } from "react-icons/lu";
 import { ago, api, downloadFile, fdate, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, Field, Pill, Spinner } from "../../ui.jsx";
 
@@ -134,6 +134,21 @@ export function NotificationsCard({ admin }) {
 const JOB = { backup: "Database backup", approvals: "Approval reminders & escalation (§3.1)", exchange_rates: "ECB exchange rates (§9.2)",
   advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails" };
 
+/* §1.3: business days skip Korean public holidays — the approval clock, card checks and payday use this calendar. */
+function HolidayLine() {
+  const { data: h } = useApi("/api/admin/holidays");
+  if (!h) return null;
+  const next = h.upcoming.slice(0, 3);
+  return (
+    <div className="card-b small hol-line">
+      <LuCalendarDays /> <span>{t("Business days skip Korean public holidays ({a}–{b})", { a: h.covered[0], b: h.last_year })}
+        {next.length ? <> · {t("Next: {list}", { list: next.map((x) => `${fdate(x.date)} ${t(x.name)}`).join(getLang() === "zh" ? "、" : ", ") })}</> : null}
+        {h.extra.length ? <> · {t("{n} extra days from HOLIDAYS_EXTRA", { n: h.extra.length })}</> : null}</span>
+      {h.ends_soon && <Pill kind="warn">{t("Add next year's holidays (HOLIDAYS_EXTRA)")}</Pill>}
+    </div>
+  );
+}
+
 export function JobsCard({ admin }) {
   const { data, setData } = useApi("/api/admin/jobs");
   const [busy, setBusy] = useState(null);
@@ -150,6 +165,7 @@ export function JobsCard({ admin }) {
             </tr>))}</tbody>
         </table>
       )}
+      <HolidayLine />
     </Card>
   );
 }

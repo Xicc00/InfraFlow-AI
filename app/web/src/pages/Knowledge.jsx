@@ -2,7 +2,7 @@ import { t } from "../i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { LuUpload, LuSearch, LuFileText, LuBookMarked, LuTrash2, LuEye, LuLanguages, LuBrainCircuit, LuKeyRound, LuLayers, LuScale, LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
 import { api, ago, fileToBase64, num, toast, useApi, useApp } from "../lib.jsx";
-import { Btn, Card, Empty, Highlight, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
+import { Btn, Card, Empty, ErrorBox, Highlight, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { trig } from "./Quality.jsx";
 
 const KIND = { policy: ["Policy", "info"], faq: ["FAQ", "ok"], upload: ["Uploaded", ""] };
@@ -109,7 +109,7 @@ function RegressionStrip({ tick }) {
 export default function Knowledge() {
   const { me } = useApp();
   const admin = me.user.role === "admin";
-  const { data, loading, reload } = useApi("/api/kb/docs");
+  const { data, loading, error, reload } = useApi("/api/kb/docs");
   const [view, setView] = useState(null);
   const [basisOpen, setBasisOpen] = useState(false);
   const [up, setUp] = useState(false);
@@ -137,7 +137,7 @@ export default function Knowledge() {
         actions={admin && <><Btn kind="primary" icon={LuUpload} loading={up} onClick={() => file.current.click()}>{t("Upload document")}</Btn>
           <input ref={file} type="file" hidden accept=".md,.txt,.pdf,.docx" onChange={(e) => { upload(e.target.files[0]); e.target.value = ""; }} /></>} />
       <Card pad={false}>
-        {loading ? <div className="card-b"><Spinner /></div> : (
+        {loading ? <div className="card-b"><Spinner /></div> : error ? <div className="card-b"><ErrorBox error={error} retry={reload} /></div> : (
           <table className="tbl">
             <thead><tr><th>{t("Document")}</th><th>{t("Type")}</th><th className="r">{t("Sections")}</th><th>{t("Updated")}</th><th>{t("Status")}</th><th /></tr></thead>
             <tbody>

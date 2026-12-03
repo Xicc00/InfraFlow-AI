@@ -7,7 +7,7 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse
 
-from .. import ai, auth, backup, config, db, fx, jobs, notify, rules, seed, tlsinfo
+from .. import ai, auth, backup, config, db, fx, holidays, jobs, notify, rules, seed, tlsinfo
 from ..config import DEMO_MODE
 from .common import HTTPError, api, body, pid, must, R
 
@@ -275,6 +275,15 @@ async def admin_jobs(request, user):
     return jobs.status()
 
 
+@api("admin", "executive")
+async def admin_holidays(request, user):
+    """The business calendar (§1.3): public holidays the approval clock, card checks and payday skip."""
+    today = db.today()
+    last = max(holidays.COVERED_YEARS)
+    return {"covered": list(holidays.COVERED_YEARS), "extra": sorted(holidays._extra()), "upcoming": holidays.upcoming(today, 120),
+            "ends_soon": today >= dt.date(last, 10, 1), "last_year": last}
+
+
 @api("admin")
 async def admin_job_run(request, user):
     name = request.path_params["name"]
@@ -312,6 +321,7 @@ routes = [
     R("/api/admin/notifications", admin_notifications),
     R("/api/admin/notifications/test", admin_notifications_test, ["POST"]),
     R("/api/admin/jobs", admin_jobs),
+    R("/api/admin/holidays", admin_holidays),
     R("/api/admin/jobs/{name}", admin_job_run, ["POST"]),
     R("/api/admin/departments", admin_departments),
     R("/api/admin/departments", admin_add_department, ["POST"]),

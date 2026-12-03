@@ -23,7 +23,7 @@ const result = await esbuild.build({
 const files = Object.keys(result.metafile.outputs).map((f) => path.basename(f));
 const js = files.find((f) => f.startsWith("app-") && f.endsWith(".js"));
 const css = files.find((f) => f.startsWith("style-") && f.endsWith(".css"));
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0F9F8F"/><path d="M8 21 L14 11 L18 17 L21 13 L25 21" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B4BFF"/><stop offset="1" stop-color="#16C6B8"/></linearGradient></defs><rect width="40" height="40" rx="12" fill="url(#g)"/><path d="M13 30V14.5a4.5 4.5 0 0 1 4.5-4.5H27" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M13 20.5h9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".78"/><circle cx="28.5" cy="20.5" r="2.7" fill="#fff"/></svg>`;
 fs.writeFileSync(path.join(out, "favicon.svg"), favicon);
 fs.cpSync(path.join(here, "fonts"), path.join(out, "fonts"), { recursive: true });   // self-hosted (CSP: fonts from 'self' only)
 fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
@@ -31,7 +31,7 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0E1B2E">
+<meta name="theme-color" content="#F4F5FB">
 <meta name="description" content="InfraFlow AI — AI admin assistant: policy answers with sources, receipt checks and approvals.">
 <title>InfraFlow AI</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">

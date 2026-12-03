@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
   LuSettings, LuLogOut, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
@@ -30,13 +31,24 @@ const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", exec
 const PAGES = { home: Home, ask: Ask, receipts: Receipts, reports: ReportList, approvals: Approvals, requests: MyRequests, desk: Desk,
   knowledge: Knowledge, quality: Quality, insights: Insights, settings: Settings };
 
-function Logo({ light }) {
+export function Mark({ size = 30 }) {
   return (
-    <div className={`logo ${light ? "light" : ""}`}>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0F9F8F" /><path d="M8 21 L14 11 L18 17 L21 13 L25 21" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      <span>InfraFlow <b>AI</b></span>
-    </div>
+    <svg className="mark" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+      <defs>
+        <linearGradient id="mk-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#5B4BFF" /><stop offset="1" stopColor="#16C6B8" /></linearGradient>
+        <linearGradient id="mk-h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".35" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /></linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="12" fill="url(#mk-g)" />
+      <rect width="40" height="40" rx="12" fill="url(#mk-h)" />
+      <path d="M13 30V14.5a4.5 4.5 0 0 1 4.5-4.5H27" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+      <path d="M13 20.5h9" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity=".78" />
+      <circle className="mark-dot" cx="28.5" cy="20.5" r="2.7" fill="#fff" />
+    </svg>
   );
+}
+
+function Logo({ light }) {
+  return <div className={`logo ${light ? "light" : ""}`}><Mark /><span>InfraFlow</span><i className="ai-tag">AI</i></div>;
 }
 
 function Login({ config, onLogin }) {
@@ -102,12 +114,19 @@ function Login({ config, onLogin }) {
 function Sidebar({ open, onClose }) {
   const { me, page, logout } = useApp();
   const u = me.user;
+  const nav = useRef(null);
+  const [ind, setInd] = useState(null);
+  useLayoutEffect(() => {
+    const a = nav.current && nav.current.querySelector("a.on");
+    setInd(a ? { y: a.offsetTop, h: a.offsetHeight } : null);
+  }, [page, me.user.role]);
   return (
     <>
       {open && <div className="scrim" onClick={onClose} />}
       <aside className={`side ${open ? "open" : ""}`}>
-        <div className="side-top"><Logo light /><button className="icon-btn only-m" onClick={onClose} aria-label="Close menu"><LuX /></button></div>
-        <nav>
+        <div className="side-top"><Logo /><button className="icon-btn only-m" onClick={onClose} aria-label="Close menu"><LuX /></button></div>
+        <nav ref={nav}>
+          {ind && <span className="nav-ind" style={{ transform: `translateY(${ind.y}px)`, height: ind.h }} aria-hidden="true" />}
           {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
             <div key={g.group} className="nav-g">
               <div className="nav-h">{g.group}</div>
@@ -171,7 +190,7 @@ function App() {
           </div>
           {config.demo_mode && <div className="demo-bar">Demo environment · fictional company and data · <b>{me.user.name}</b> ({ROLE_LABEL[me.user.role]})</div>}
           <div className="page">
-            {route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page key={route.page} />}
+            <div className="page-in" key={route.path}>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</div>
           </div>
         </main>
       </div>
@@ -180,4 +199,5 @@ function App() {
   );
 }
 
+installFx();
 createRoot(document.getElementById("root")).render(<App />);

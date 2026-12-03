@@ -71,8 +71,15 @@ export function Field({ label, hint, children, className = "" }) {
 }
 
 export function Tabs({ tabs, value, onChange }) {
+  const box = useRef(null);
+  const [ind, setInd] = useState(null);
+  useEffect(() => {
+    const b = box.current && box.current.querySelector("button.on");
+    setInd(b ? { x: b.offsetLeft, w: b.offsetWidth } : null);
+  }, [value, tabs.map((t) => t[2]).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" ref={box}>
+      {ind && <span className="tab-ind" style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} aria-hidden="true" />}
       {tabs.map(([k, l, n]) => (
         <button key={k} role="tab" aria-selected={value === k} className={value === k ? "on" : ""} onClick={() => onChange(k)}>
           {l}{n ? <span className="count">{n}</span> : null}
@@ -167,7 +174,7 @@ export function Highlight({ text, terms = [] }) {
 
 export function Stat({ label, value, sub, status, icon: I, animate }) {
   return (
-    <div className="stat">
+    <div className={`stat ${animate ? "tilt" : ""}`}>
       <div className="stat-l">{I && <I />}{label}</div>
       <div className="stat-v">{animate && typeof value === "string" ? <CountUp text={value} /> : value}</div>
       {(sub || status) && <div className="stat-s">{sub && <span>{sub}</span>}{status}</div>}

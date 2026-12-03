@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 /* Small SVG charts in the app's design system: thin marks, 4px rounded data-ends, direct labels,
    one y-axis, recessive grid, hover tooltip on every mark. */
-const C = { s1: "#257DE0", base: "#9AA5B1", neu: "#C4C9D0", bad: "#EC4647", grid: "#EEF1F5", axis: "#9AA5B1", ink: "#17212E", muted: "#5B6778", target: "#1E3A5F" };
+const C = { s1: "#5B4BFF", base: "#A9AEC0", neu: "#CDD0DC", bad: "#FF5A4E", grid: "#EEF0F6", axis: "#B4B9C8", ink: "#0E1120", muted: "#5E6478", target: "#0E1120" };
 export const CHART_COLORS = C;
 
 function useTip() {
@@ -106,7 +106,7 @@ export function StackedBars({ groups, series, percent, target, label, height = 2
   );
 }
 
-const RAMP = ["#F3F7FC", "#CCE3FD", "#9DC8F7", "#6AABF1", "#338CED", "#2370CD", "#1757AC"];
+const RAMP = ["#F5F4FF", "#E2DEFF", "#C6BEFF", "#A498FF", "#8070FF", "#5B4BFF", "#4333D8"];
 export function Heatmap({ rows, cols, get, rowLabel = "Department" }) {
   const max = Math.max(1, ...rows.flatMap((r) => cols.map((c) => get(r, c.key) || 0)));
   return (
@@ -155,7 +155,7 @@ export function People({ fte }) {
       <svg key={i} viewBox="0 0 26 40" aria-hidden="true">
         <defs><clipPath id={`pc${i}-${f}`}><rect x="0" y="0" width={26 * f} height="40" /></clipPath></defs>
         <g fill="#D6DCE4"><circle cx="13" cy="8" r="6" /><path d="M3 38 v-14 a10 10 0 0 1 20 0 v14 z" /></g>
-        <g fill="#1E3A5F" clipPath={`url(#pc${i}-${f})`}><circle cx="13" cy="8" r="6" /><path d="M3 38 v-14 a10 10 0 0 1 20 0 v14 z" /></g>
+        <g fill="#5B4BFF" clipPath={`url(#pc${i}-${f})`}><circle cx="13" cy="8" r="6" /><path d="M3 38 v-14 a10 10 0 0 1 20 0 v14 z" /></g>
       </svg>,
     );
     n -= 1;

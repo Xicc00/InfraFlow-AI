@@ -19,15 +19,15 @@ export default function Home() {
         </div>
       )}
       <div className="quick">
-        <a href="#/ask" className="q1"><LuMessagesSquare /><b>Ask a policy question</b><span>“What is the hotel limit in Tokyo?” — answered with the section it comes from.</span></a>
-        <a href="#/receipts" className="q2"><LuCamera /><b>Snap a receipt</b><span>AI reads it, the rules check it before Finance does.{b.inbox ? ` ${b.inbox} in your inbox.` : ""}</span></a>
-        <a href="#/reports" className="q3"><LuFilePlus /><b>Expense report</b><span>Per diem, approval chain and payment date worked out for you.</span></a>
+        <a href="#/ask" className="q1 tilt"><LuMessagesSquare /><b>Ask a policy question</b><span>“What is the hotel limit in Tokyo?” — answered with the section it comes from.</span></a>
+        <a href="#/receipts" className="q2 tilt"><LuCamera /><b>Snap a receipt</b><span>AI reads it, the rules check it before Finance does.{b.inbox ? ` ${b.inbox} in your inbox.` : ""}</span></a>
+        <a href="#/reports" className="q3 tilt"><LuFilePlus /><b>Expense report</b><span>Per diem, approval chain and payment date worked out for you.</span></a>
       </div>
       {loading ? <Spinner /> : data && (
         <div className="grid2">
           <Card title="My reports" action={<a className="link" href="#/reports">All reports</a>}>
             {data.next_payment && (
-              <div className="pay"><LuWallet /><span><b>{krw(data.next_payment.total_krw)}</b> will be paid on <b>{fdate(data.next_payment.payment_date, true)}</b><small>{data.next_payment.code} · {data.next_payment.title} (§12.1: paid with payroll on the 25th)</small></span></div>
+              <div className="pay"><LuWallet /><span><span><b>{krw(data.next_payment.total_krw)}</b> will be paid on <b>{fdate(data.next_payment.payment_date, true)}</b></span><small>{data.next_payment.code} · {data.next_payment.title} (§12.1: paid with payroll on the 25th)</small></span></div>
             )}
             {data.reports.length ? (
               <ul className="list">

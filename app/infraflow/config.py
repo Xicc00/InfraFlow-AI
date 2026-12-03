@@ -70,6 +70,13 @@ OPENAI_API_KEY = env("OPENAI_API_KEY")
 OPENAI_MODEL = env("OPENAI_MODEL", "qwen3-vl:8b")
 OPENAI_LABEL = env("OPENAI_LABEL", "Local model (Ollama)")
 AI_TIMEOUT = env_int("AI_TIMEOUT", 90)
+# --- semantic search for the knowledge base (optional; keyword search + the KO/ZH term map always work) ---
+# auto: Gemini embeddings when GEMINI_API_KEY is set, an OpenAI-compatible server (Ollama) when OPENAI_EMBED_MODEL is set.
+EMBED_PROVIDER = env("EMBED_PROVIDER", "auto").lower()   # auto | gemini | openai | off
+GEMINI_EMBED_MODEL = env("GEMINI_EMBED_MODEL", "gemini-embedding-001")
+OPENAI_EMBED_MODEL = env("OPENAI_EMBED_MODEL")          # e.g. bge-m3 (multilingual) on Ollama
+EMBED_DIM = env_int("EMBED_DIM", 768)
+EMBED_TIMEOUT = env_int("EMBED_TIMEOUT", 8)
 AI_USER_HOURLY_LIMIT = env_int("AI_USER_HOURLY_LIMIT", 60)
 AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 

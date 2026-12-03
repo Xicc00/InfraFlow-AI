@@ -15,7 +15,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import ai, analytics, auth, config, db, i18n, kb, rules, seed, services
+from . import ai, analytics, auth, config, db, embed, i18n, kb, lexicon, rules, seed, services
 from .config import COMPANY, DEMO_MODE, STATIC_DIR, UPLOAD_DIR
 
 MAX_BODY = 12 * 1024 * 1024
@@ -133,18 +133,18 @@ async def home(request, user):
 def ask_prompt(question, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text']}" for c in chunks)
     return f"""You are InfraFlow AI, the admin assistant for {COMPANY} employees.
-Answer ONLY from the policy excerpts provided below. Do not use outside knowledge.
+Answer ONLY from the company document excerpts provided below (Travel & Expense Policy, General Affairs Guide, Admin FAQ). Do not use outside knowledge.
 
 Rules:
 1. Start with a direct answer in 1–2 sentences. Then add up to 3 short bullet points with the key conditions (amounts, deadlines, who approves).
-2. Cite the source tag for every rule you use, in parentheses, for example (§5) or (§9) or (FAQ-1).
+2. Cite the source for every rule you use, in parentheses: the tag in square brackets or one of its numbered clauses, for example (§5), (§9.1), (GA-3) or (FAQ-1).
 3. Use plain language. If the employee uses a department word (for example "budget code", "ticket number", "meal allowance"), explain the matching Finance term from the glossary in one short line.
 4. If the excerpts do not contain the answer, reply exactly: "{kb.NOT_FOUND}" Do not guess.
 5. Reply in the same language the employee used (English, Korean or Chinese). If you reply in Korean or Chinese and cannot find the answer, translate the sentence in rule 4.
 6. Never approve or reject a request yourself. You explain the rules; the approvers decide.
 Do not use headings or tables. Keep it under 120 words.
 
-Policy excerpts:
+Excerpts:
 {ex}
 
 Employee question:
@@ -152,7 +152,8 @@ Employee question:
 
 
 def source_list(chunks, answer, r):
-    cited = [c for c in chunks if re.search(r"\(?" + re.escape(c["ref"]) + r"(?![\d.])", answer or "")]
+    # "(§9)" and clause citations such as "(§9.1)" both cite §9; "§1" never matches inside "§13"
+    cited = [c for c in chunks if re.search(re.escape(c["ref"]) + r"(?:\.\d+)?(?!\d)", answer or "")]
     use = cited or [c for c in chunks if "glossary" not in (c["title"] or "").lower()][:3]
     if r["glossary_hits"] and not any("glossary" in (c["title"] or "").lower() for c in use):
         use += [c for c in chunks if "glossary" in (c["title"] or "").lower()][:1]
@@ -166,7 +167,7 @@ async def ask(request, user):
     question = (b.get("question") or "").strip()[:1000]
     if not question:
         raise HTTPError(400, "Type a question first.")
-    r = kb.retrieve(question)
+    r = await run_in_threadpool(kb.retrieve, question)
     mode, provider, model, ms, warn = "extractive", "rules", "", 0, None
     text = None
     if ai.active() != "offline":
@@ -221,11 +222,14 @@ async def my_questions(request, user):
 async def suggestions(request, user):
     pop = db.q("""SELECT text, COUNT(*) n FROM questions WHERE found=1 AND department_id=? GROUP BY text ORDER BY n DESC LIMIT 3""", user["department_id"])
     base = {"en": ["What is the hotel limit for a business trip to Tokyo?", "My team calls it a budget code — what do I put on the form?",
-                   "Can I take a taxi from the airport at 11 pm?", "When will I get my money back?", "출장비 정산은 언제까지 제출해야 하나요?", "出差的每日补贴是多少？"],
+                   "Can I take a taxi from the airport at 11 pm?", "Can I take KTX first class?", "Who pays if the client cancels and my flight has a change fee?",
+                   "Can I get a travel advance for a 10-day trip to London?", "How do I order business cards?", "출장비 정산은 언제까지 제출해야 하나요?", "出差的每日补贴是多少？"],
             "ko": ["도쿄 출장 호텔 한도는 얼마인가요?", "우리 팀은 '예산 코드'라고 부르는데, 양식에 뭘 적어야 하나요?", "밤 11시에 공항에서 택시를 타도 되나요?",
-                   "출장비는 언제 입금되나요?", "출장비 정산은 언제까지 제출해야 하나요?", "What is the per diem overseas?"],
+                   "KTX 특실을 타도 되나요?", "법인카드로 결제하면 영수증을 따로 올려야 하나요?", "출장 가지급금을 신청할 수 있나요?", "명함은 어떻게 주문하나요?",
+                   "출장비 정산은 언제까지 제출해야 하나요?", "What is the per diem overseas?"],
             "zh": ["去东京出差的酒店上限是多少？", "我们部门叫“预算代码”，表格上应该填什么？", "晚上11点从机场打车可以报销吗？",
-                   "报销款什么时候到账？", "出差的每日补贴是多少？", "출장비 정산은 언제까지 제출해야 하나요?"]}[i18n.lang()]
+                   "高铁可以坐一等座吗？", "客户改期产生的机票改签费谁出？", "出差可以申请预支吗？", "会议室怎么预订？",
+                   "出差的每日补贴是多少？", "출장비 정산은 언제까지 제출해야 하나요?"]}[i18n.lang()]
     if i18n.lang() != "en":
         pop = []
     seen, out = set(), []
@@ -233,7 +237,7 @@ async def suggestions(request, user):
         if t.lower() not in seen:
             seen.add(t.lower())
             out.append(t)
-    return {"popular": [p["text"] for p in pop], "chips": out[:7]}
+    return {"popular": [p["text"] for p in pop], "chips": out[:9]}
 
 
 # ======================= ② Receipts =======================
@@ -582,7 +586,7 @@ async def get_ticket(request, user):
 @api("admin")
 async def draft_ticket(request, user):
     t = visible_ticket(pid(request), user)
-    r = kb.retrieve(t["subject"] + " " + (t["detail"] or ""))
+    r = await run_in_threadpool(kb.retrieve, t["subject"] + " " + (t["detail"] or ""))
     if ai.active() == "offline":
         ex = kb.extractive_answer(t["subject"], r)
         return {"draft": ex or "Hi! Thanks for your question. ", "mode": "offline"}
@@ -688,11 +692,33 @@ async def kb_delete_chunk(request, user):
 @api("admin", "executive")
 async def kb_search(request, user):
     b = await body(request)
-    r = kb.retrieve((b.get("q") or "").strip())
-    return {"tokens": r["tokens"], "fallback": r["fallback"], "topic": r["topic"],
+    r = await run_in_threadpool(kb.retrieve, (b.get("q") or "").strip())
+    return {"tokens": r["tokens"], "fallback": r["fallback"], "topic": r["topic"], "mode": r["mode"],
+            "translated": r["translated"],
             "glossary": [{"term": g["term"], "matched": g["matched"]} for g in r["glossary_hits"]],
-            "chunks": [{"ref": c["ref"], "title": c["title"], "doc": c["doc_title"], "kind": c["kind"], "score": c.get("score", 0), "text": c["text"][:1500]}
+            "chunks": [{"ref": c["ref"], "title": c["title"], "doc": c["doc_title"], "kind": c["kind"], "score": c.get("score", 0),
+                        "similarity": c.get("similarity"), "via": c.get("via", []), "matched": c.get("matched", []), "text": c["text"][:1500]}
                        for c in r["chunks"]]}
+
+
+@api("admin", "executive")
+async def kb_status(request, user):
+    chunks = kb.active_chunks()
+    return {"sections": len(chunks), "documents": db.val("SELECT COUNT(*) FROM documents WHERE status='active'") or 0,
+            "chars": sum(len(c["text"] or "") for c in chunks), "terms": len(lexicon.TERMS), "semantic": embed.status(chunks)}
+
+
+@api("admin")
+async def kb_reindex(request, user):
+    chunks = kb.active_chunks()
+    if not embed.provider():
+        raise HTTPError(400, "No embedding model is configured on the server.")
+    try:
+        n = await run_in_threadpool(embed.index, chunks)
+    except embed.EmbedError as e:
+        raise HTTPError(502, f"The embedding model did not respond ({str(e)[:120]}).")
+    db.audit(user["id"], "update", "settings", None, f"semantic index: {n} sections embedded")
+    return embed.status(chunks)
 
 
 @api("admin")
@@ -903,6 +929,7 @@ routes = [
     R("/api/kb/docs", kb_docs), R("/api/kb/docs", kb_upload, ["POST"]), R("/api/kb/docs/{id}", kb_doc),
     R("/api/kb/docs/{id}", kb_update, ["PATCH"]), R("/api/kb/docs/{id}", kb_delete, ["DELETE"]),
     R("/api/kb/chunks/{id}", kb_delete_chunk, ["DELETE"]), R("/api/kb/search", kb_search, ["POST"]),
+    R("/api/kb/status", kb_status), R("/api/kb/reindex", kb_reindex, ["POST"]),
     R("/api/review", review_queue), R("/api/insights", insights), R("/api/insights/ai", insights_ai, ["POST"]),
     R("/api/insights/tally", set_tally, ["PUT"]),
     R("/api/admin/ai", admin_ai), R("/api/admin/ai", admin_ai_set, ["PUT"]), R("/api/admin/ai/test", admin_ai_test, ["POST"]),

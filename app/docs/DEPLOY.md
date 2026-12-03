@@ -84,5 +84,9 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 
 * `DEMO_MODE=false` (hides demo accounts and reset) and `SEED_DEMO=false` on a fresh database; set `ADMIN_EMAIL` / `ADMIN_PASSWORD`
   for the first admin, then add departments (with their Cost Center Code, manager and head) and people in **Settings**.
-* Upload the company's real policy in **Knowledge base**, delete the demo policy.
+* Upload the company's real policy in **Knowledge base**, delete the demo policy and the demo General Affairs Guide.
+  Headings become citable sections; start a heading with a tag such as `§5` or `GA-3` to keep the company's own numbering.
+* Semantic search turns on by itself when `GEMINI_API_KEY` is set (`gemini-embedding-001`). For a fully on-premise setup,
+  pull a multilingual embedding model (`docker compose exec ollama ollama pull bge-m3`) and set `OPENAI_EMBED_MODEL=bge-m3`.
+  The **Knowledge base** page shows how many sections are indexed and has a **Build index** button.
 * Keep the AI limits in `.env`; back up the `app_infraflow-data` volume daily.

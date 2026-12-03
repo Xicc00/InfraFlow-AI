@@ -40,6 +40,29 @@ Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEM
   Ollama/LM Studio (on-premise: data never leaves the company), or **Offline** (rules + quoted policy text — the app still works).
   API keys live only in the server's `.env`; the browser never sees them. Per-user and daily AI limits protect the key.
 
+## Knowledge base
+
+| Document | Sections | What it covers |
+| --- | --- | --- |
+| Business Travel & Expense Policy v2.0 (`infraflow/seed/policy.md`) | §1–§22 | Pre-approval, approval chain, air and rail, hotel caps, per diem, taxis and cars, client entertainment and gifts, receipts (현금영수증, 세금계산서), deadlines, payment, corporate card, travel advance, cancellations, conferences, safety and emergencies, personal days, group travel, non-reimbursable items, audits, cross-department glossary |
+| General Affairs Guide v1.0 (`infraflow/seed/ga_guide.md`) | GA-1–GA-8 | Office supplies, business cards, meeting rooms, visitors and access cards, parking, congratulatory and condolence support (경조사), mail and courier, repairs and lost items |
+| Admin FAQ | FAQ-n | Answers the Admin desk published from tickets (visa fees and travel insurance in the demo) |
+
+Both documents are fictional samples. Mobile roaming and laundry are deliberately not covered, so the demo can show the gap loop
+(question → Admin desk → FAQ). Replace the files, or upload the company's own documents on the **Knowledge base** page.
+
+**How the AI finds the right section** (`infraflow/kb.py`, visible on the Knowledge base page with a retrieval test):
+
+1. **Keywords** — BM25 ranking over the sections, with light stemming, synonyms and the glossary ("budget code" → Cost Center Code).
+2. **Korean / Chinese term map** (`infraflow/lexicon.py`) — about 550 terms such as 호텔 → hotel or 预支 → travel advance, so
+   Korean and Chinese questions find the English sections without any model.
+3. **Meaning** (optional, `infraflow/embed.py`) — embedding vectors from Gemini (`gemini-embedding-001`, on automatically when
+   `GEMINI_API_KEY` is set) or an Ollama model (`OPENAI_EMBED_MODEL`, e.g. `bge-m3`). Vectors are cached in SQLite; if the
+   embedding service fails, search falls back to 1 + 2 and retries after two minutes.
+
+Only the five best sections go to the model, so answers stay fast as documents are added. Without a model (Offline), the app
+quotes the documents only when they cover more than half of the question; otherwise it says "not found" and offers the Admin desk.
+
 ![Executive insights](../assets/screenshots/app-insights.png)
 
 ## Run it
@@ -77,6 +100,7 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 cd app
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
 python tests/ai_mock_test.py   # every AI code path against a fake OpenAI-compatible model server
+python tests/kb_test.py        # retrieval quality in en/ko/zh, offline "not found", semantic search against a fake embedding server
 ```
 
 The smoke test also checks that the seeded pilot reproduces the numbers in the deck: repeat questions −55%, CSAT 84%
@@ -98,7 +122,7 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  Starlette
 app/
 ├─ infraflow/            Python package (API, rules, AI layer, seed data, built web app in static/)
 ├─ web/                  React source (src/), build script → ../infraflow/static
-├─ tests/                smoke_test.py, ai_mock_test.py
+├─ tests/                smoke_test.py, ai_mock_test.py, ui_flow_test.py, kb_test.py
 ├─ deploy/               setup-ubuntu.sh, Caddyfile (HTTPS)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
 └─ docs/DEPLOY.md
@@ -109,7 +133,7 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 ## Limits of this version (honest list)
 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
-* Retrieval is keyword + glossary based (transparent, no vector DB). Very large document sets would need embeddings.
+* Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
 * Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra) and HR-synced org charts.
 * No ERP/payroll integration yet: "paid on the 25th" is computed from §12, not posted to a payroll system.
 * Overdue approvals are flagged (§3.1) but not yet auto-escalated by e-mail/messenger.

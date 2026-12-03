@@ -143,8 +143,8 @@ export function CsatButtons({ value, onRate, label = "Was this helpful?" }) {
   );
 }
 
-/* --- answer text: **bold**, bullet lines and clickable citations like (§5) or (FAQ-2) --- */
-const CITE_RE = /(§\d+(?:\.\d+)?|FAQ-\d+|D\d+\.\d+)/g;
+/* --- answer text: **bold**, bullet lines and clickable citations like (§5), (§9.1), (GA-3) or (FAQ-2) --- */
+const CITE_RE = /(§\d+(?:\.\d+)?|GA-\d+|FAQ-\d+|D\d+\.\d+)/g;
 function inline(text, onCite, key) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((p, i) => {

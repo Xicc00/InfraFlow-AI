@@ -46,10 +46,10 @@ SIM_Q_T = [
     ("Can I take a taxi to the airport early in the morning?", "Sales", "7", 4), ("Do I need pre-approval for a trip to Busan?", "Sales", "2", 3),
     ("How much is the per diem overseas?", "Sales", "6", 2), ("What is the limit per person for a client dinner?", "Sales", "8", 2),
     ("Can I fly business class to New York?", "Sales", "4", 1), ("Is travel insurance covered by the company?", "Sales", "", 1),
-    ("What is the hotel cap for Tokyo?", "Marketing", "5", 4), ("What is a cost center code? My team calls it a budget code.", "Marketing", "13", 6),
+    ("What is the hotel cap for Tokyo?", "Marketing", "5", 4), ("What is a cost center code? My team calls it a budget code.", "Marketing", "22", 6),
     ("How many days do I have to submit my expense report?", "Marketing", "10", 4), ("How early must I request approval for an overseas trip?", "Marketing", "2", 2),
     ("Can alcohol be included at a client dinner?", "Marketing", "8", 1), ("Are visa fees reimbursable?", "Marketing", "", 2),
-    ("Do I need a receipt for a 25,000 won taxi?", "IT", "9", 4), ("Where do I find my project code for the expense report?", "IT", "13", 3),
+    ("Do I need a receipt for a 25,000 won taxi?", "IT", "9", 4), ("Where do I find my project code for the expense report?", "IT", "22", 3),
     ("When will I get my money back?", "IT", "12", 3), ("Can I expense mobile data roaming abroad?", "IT", "", 2),
     ("I lost my hotel receipt. What should I do?", "Operations", "9", 4), ("Is the KTX fare reimbursed?", "Operations", "7", 3),
     ("How much is reimbursed for using my own car?", "Operations", "7", 2), ("Is laundry covered on a 7-day trip?", "Operations", "", 1),
@@ -145,7 +145,8 @@ def seed():
     users = {k: auth.load_user(v) for k, v in uid.items()}
 
     # knowledge base
-    kb.add_document("Business Travel & Expense Policy v1.0", "policy.md", "policy", (SEED_DIR / "policy.md").read_text(encoding="utf-8"), uid["soyeon"])
+    kb.add_document("Business Travel & Expense Policy v2.0", "policy.md", "policy", (SEED_DIR / "policy.md").read_text(encoding="utf-8"), uid["soyeon"])
+    kb.add_document("General Affairs Guide v1.0", "ga_guide.md", "policy", (SEED_DIR / "ga_guide.md").read_text(encoding="utf-8"), uid["soyeon"])
 
     # questions (pilot)
     by_dept = {}
@@ -162,7 +163,7 @@ def seed():
         n = turn.get((e["week"], e["dept"]), 0)
         turn[(e["week"], e["dept"])] = n + 1
         u = users[active[n % len(active)]]
-        r = kb.retrieve(e["q"])
+        r = kb.retrieve(e["q"], semantic=False)
         if e["found"]:
             ans = kb.extractive_answer(e["q"], r) or f"See §{e['topic']} of the policy."
             srcs = [{"ref": c["ref"], "title": c["title"], "doc": c["doc_title"], "kind": c["kind"]} for c in r["chunks"][:3]]

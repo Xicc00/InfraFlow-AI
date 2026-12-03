@@ -1,24 +1,63 @@
 """Knowledge base: document ingestion (md / txt / pdf / docx), chunking and retrieval (RAG step 1).
 
-Retrieval is a transparent keyword ranker with a company glossary and synonyms — no vector database needed for
-one-department pilots, and every match can be shown to the user ("why did the AI answer this?").
+Retrieval is hybrid and fully explainable ("why did the AI read this section?"):
+1. BM25 keyword ranking over the sections (titles weigh more), with light English stemming and synonyms;
+2. the company glossary (department words → Finance terms) and a Korean/Chinese term map (lexicon.py), so a Korean or
+   Chinese question finds the English sections without any model;
+3. optional semantic search with embedding vectors (embed.py), fused with the keyword ranking.
+Only the best sections go to the model, so the knowledge base can grow without slowing answers down.
 """
 import io
+import math
 import re
 
-from . import db, i18n
+from . import db, embed, i18n, lexicon
 
-STOP = set("""a an the is are am be to of in on for at by and or i my me we our you your it its this that what when
-where which who how can do does did need needs should would will with from as if than then about any much many there
-have has get""".split())
-SYN = {"hotel": ["accommodation"], "hotels": ["accommodation"], "stay": ["accommodation"], "flight": ["air", "flights", "airfare"],
-       "fly": ["air"], "plane": ["air"], "deadline": ["submission", "submitted", "days"], "submit": ["submission", "submitted"],
-       "approve": ["approval", "approver"], "approves": ["approval", "approver"], "approval": ["approvers"],
-       "meal": ["per", "diem"], "meals": ["per", "diem"], "lunch": ["per", "diem"], "dinner": ["entertainment", "meal"],
-       "client": ["entertainment"], "cab": ["taxi"], "paid": ["payroll", "reimbursement"], "pay": ["payroll", "reimbursement"],
-       "money": ["reimbursement", "payroll"], "receipt": ["receipts"], "lost": ["missing"], "car": ["personal"]}
+STOP = set("""a an the is are am be been to of in on for at by and or i my me we our you your it its this that what when
+where which who whom how can could do does did need needs should would will with from as if than then about any much many
+there have has had get got may might must shall so not no yes also only just into out up down over under after before
+please tell know want like use used using one two back bring take give put go come make let allow allowed ok okay possible way there""".split())
+SYN = {"hotel": "accommodation", "stay": "accommodation", "room": "accommodation", "lodging": "accommodation",
+       "flight": "air airline", "fly": "air flight", "plane": "air flight", "airfare": "air fare", "deadline": "submission",
+       "submit": "submission", "late": "submission days", "approve": "approval approver", "approver": "approval chain",
+       "meal": "per diem", "lunch": "per diem", "dinner": "entertainment", "breakfast": "per diem",
+       "food": "per diem meal", "client": "entertainment", "customer": "client entertainment", "cab": "taxi", "uber": "taxi",
+       "paid": "payroll reimbursement", "pay": "payroll reimbursement", "money": "reimbursement payroll",
+       "refund": "reimbursement", "lost": "missing", "car": "personal rental", "drive": "personal car km",
+       "train": "rail", "railway": "rail", "ktx": "rail", "srt": "rail", "card": "corporate", "visa": "visa",
+       "cancel": "cancellation change fee", "cancelled": "cancellation", "noshow": "no-show", "reschedule": "change",
+       "conference": "registration seminar", "seminar": "conference", "expo": "trade show", "fair": "trade show",
+       "sick": "illness medical", "ill": "illness medical", "hospital": "medical illness", "doctor": "medical",
+       "injured": "medical emergency", "passed": "death condolence", "died": "death condolence", "die": "death condolence", "father": "parent", "morning": "06 early", "dawn": "06", "midnight": "night 22", "evening": "night 22", "pm": "night", "mother": "parent", "dad": "parent", "mom": "parent", "son": "child", "daughter": "child", "accident": "emergency", "family": "companion", "wife": "companion",
+       "husband": "companion", "partner": "companion", "vacation": "personal days leave", "holiday": "personal days leave",
+       "weekend": "personal days", "present": "gift", "pub": "bars", "tip": "tips", "gratuity": "tips",
+       "stationery": "office supplies", "pen": "office supplies", "printer": "office supplies", "badge": "access card",
+       "guest": "visitors", "wedding": "congratulatory", "funeral": "condolence", "death": "condolence", "baby": "birth",
+       "parcel": "courier", "package": "courier", "delivery": "courier", "repair": "broken", "fix": "broken",
+       "laptop": "it help desk", "booze": "alcohol", "wine": "alcohol", "beer": "alcohol", "exchange": "currency rate",
+       "dollar": "currency usd", "yen": "currency jpy", "advance": "travel", "prepayment": "advance"}
 HEAD_RE = re.compile(r"(?m)^(#{2,3})\s+(.+?)\s*$")
-SEC_RE = re.compile(r"^§\s?(\d+)")
+SEC_RE = re.compile(r"^(?:§\s?(\d+)|([A-Z]{1,4}-\d+))\b\.?\s*")   # "§5 Accommodation" → §5 · "GA-3 Business Cards" → GA-3
+WORD_RE = re.compile(r"[a-z0-9]+(?:-[a-z]+)?")
+
+
+def stem(w: str) -> str:
+    """Tiny suffix stripper so 'hotels', 'approved' and 'booking' meet 'hotel', 'approve' and 'book'."""
+    if len(w) <= 3 or not w.isalpha():
+        return w
+    for suf, rep, n in (("ies", "y", 5), ("ied", "y", 5), ("ing", "", 6), ("ed", "", 5), ("es", "", 5), ("s", "", 4)):
+        if w.endswith(suf) and len(w) >= n and not (suf == "s" and w[-2] in "su") and not (suf == "es" and w[-3] not in "sxzh"):
+            w = w[: len(w) - len(suf)] + rep
+            break
+    if len(w) > 4 and w[-1] == w[-2] and w[-1] in "lptnmgdrb":
+        w = w[:-1]
+    if len(w) > 4 and w.endswith("e"):
+        w = w[:-1]
+    return w
+
+
+def words(text: str):
+    return [stem(t) for t in WORD_RE.findall(text.lower()) if t not in STOP and (len(t) > 1 or t.isdigit())]
 
 
 def chunk_markdown(text: str):
@@ -33,7 +72,7 @@ def chunk_markdown(text: str):
     out = []
     for i, (title, body) in enumerate(parts):
         sm = SEC_RE.match(title)
-        ref = f"§{sm.group(1)}" if sm else None
+        ref = (f"§{sm.group(1)}" if sm.group(1) else sm.group(2)) if sm else None
         out.append({"title": SEC_RE.sub("", title).strip() if sm else title, "ref": ref, "text": body})
     return out
 
@@ -86,6 +125,7 @@ def add_document(title: str, filename: str, kind: str, text: str, user_id=None) 
         for i, ch in enumerate(chunks):
             ref = ch["ref"] or f"D{doc_id}.{i + 1}"
             c.execute("INSERT INTO chunks(doc_id,ref,title,text,ord) VALUES(?,?,?,?,?)", (doc_id, ref, ch["title"], ch["text"], i))
+    embed.index_async(active_chunks)
     return doc_id
 
 
@@ -106,6 +146,7 @@ def add_faq(question: str, answer: str, user_id=None, source_ticket=None) -> int
     cid = db.insert("chunks", doc_id=doc_id, ref=ref, title=question.strip()[:160], text=text, ord=n)
     db.ex("UPDATE documents SET chunks=(SELECT COUNT(*) FROM chunks WHERE doc_id=?), chars=chars+?, updated_at=? WHERE id=?",
           doc_id, len(text), db.now_s(), doc_id)
+    embed.index_async(active_chunks)
     return cid
 
 
@@ -127,57 +168,185 @@ def glossary(chunks):
             if len(cells) < 2 or cells[0].lower().startswith("policy term"):
                 continue
             alts = [cells[0]] + [a for c in cells[1:-1] if len(cells) > 2 for a in c.split("/")]
-            out.append({"term": cells[0], "alts": [a.strip().lower() for a in alts if a.strip()],
+            home = re.search(r"§\s?(\d+)", cells[-1]) if len(cells) > 2 else None
+            out.append({"term": cells[0], "alts": [a.strip().lower() for a in alts if a.strip()], "home": f"§{home.group(1)}" if home else "",
                         "chunk_id": ch["id"], "aka": " · ".join(cells[1:-1]) if len(cells) > 2 else ""})
     return out
 
 
 def tokens(question: str, gloss):
+    """English words of the question (stemmed) + glossary terms + synonyms + the English words for Korean/Chinese terms."""
     low = question.lower()
-    toks = [t for t in re.findall(r"[a-z0-9]+", low) if t not in STOP and len(t) > 1]
+    raw = [t for t in WORD_RE.findall(low) if t not in STOP and (len(t) > 1 or t.isdigit())]
+    tr_words, translated = lexicon.translate(question)
+    both = low + " | " + " ".join(tr_words).lower()
     hits = []
     for g in gloss:
-        m = next((a for a in g["alts"] if len(a) > 2 and a in low), None)
+        # department words first: "cost center code … my team calls it a budget code" is a glossary question
+        m = next((a for a in g["alts"][1:] + g["alts"][:1] if len(a) > 2 and re.search(r"(?<![a-z])" + re.escape(a) + r"(?:s|es)?(?![a-z])", both)), None)
         if m:
-            toks += g["term"].lower().split()
-            hits.append({**g, "matched": m})
-    for t in list(toks):
-        toks += SYN.get(t, [])
+            raw += g["term"].lower().split()
+            shown = m if m in low else next((h["term"] for h in translated if m in h["to"].lower()), m)
+            # a department word ("budget code", "예산 코드") rather than the Finance term itself → the glossary is the answer
+            dept_word = (m != g["term"].lower() and (" " in m or len(m) >= 8)) or bool(DEFINE_RE.search(question))
+            hits.append({**g, "matched": shown, "dept_word": dept_word})
+    # concepts: one per English word of the question (with its synonyms) and one per Korean/Chinese term.
+    # Place names ("London", "Busan") are details of the question, not its subject: they are marked with a "@" member.
+    proper = {w.lower() for w in re.findall(r"(?<=[a-z,;:] )([A-Z][a-z]+)", question)}
+    groups = [{stem(t)} | {stem(x) for x in SYN.get(t, "").split()} | ({"@"} if t in proper else set()) for t in raw]
+    groups += [{stem(x) for x in h["to"].lower().split()} - STOP for h in translated]
+    raw += [w.lower() for w in tr_words]
+    for t in list(raw):
+        raw += SYN.get(t, "").split()
     seen, uniq = set(), []
-    for t in toks:
-        if t not in seen:
-            seen.add(t)
-            uniq.append(t)
-    return uniq, hits
+    for t in raw:
+        st = stem(t)
+        if st and st not in seen and st not in STOP:
+            seen.add(st)
+            uniq.append(st)
+    return uniq, hits, translated, [g for g in groups if g]
 
 
-def retrieve(question: str, k: int = 4):
+_INDEX = {"sig": None}
+
+
+def _bm25_index(chunks):
+    """Term frequencies per section (title words count twice) and document frequencies; cached."""
+    sig = tuple((c["id"], len(c["text"] or ""), c["title"]) for c in chunks)
+    if _INDEX["sig"] == sig:
+        return _INDEX
+    docs, df = {}, {}
+    for c in chunks:
+        toks = words(c["text"] or "") + words(c["title"] or "") * 2
+        tf = {}
+        for t in toks:
+            tf[t] = tf.get(t, 0) + 1
+        docs[c["id"]] = (tf, len(toks))
+        for t in tf:
+            df[t] = df.get(t, 0) + 1
+    avg = (sum(n for _, n in docs.values()) / len(docs)) if docs else 1
+    _INDEX.update(sig=sig, docs=docs, df=df, avg=avg, n=len(docs))
+    return _INDEX
+
+
+def coverage(chunks, groups) -> dict:
+    """Share of the question's concepts (weighted by rarity) that a section contains: 'bring my dog to the office party'
+    shares 'bring' and 'office' with the mail guide, but not 'dog' or 'party' — that is not an answer."""
+    ix = _bm25_index(chunks)
+    n = ix["n"]
+    idf = lambda t: math.log(1 + (n - ix["df"].get(t, 0) + 0.5) / (ix["df"].get(t, 0) + 0.5))
+    cap = math.log(1 + (n - 1 + 0.5) / 1.5)            # unknown words weigh like the rarest known word
+    # numbers and dates ("10-day", "25,000") are details, not what the question is about
+    weights = [min(1.0 if ("@" in g or any(ch.isdigit() for t in g for ch in t)) else cap, max(idf(t) for t in g)) for g in groups]
+    total = sum(weights) or 1
+    out = {}
+    for c in chunks:
+        tf = ix["docs"][c["id"]][0]
+        out[c["id"]] = sum(w for g, w in zip(groups, weights) if any(t in tf for t in g)) / total
+    out["_weights"] = list(zip(groups, weights, [total] * len(groups)))
+    return out
+
+
+def union_coverage(cov, chunk_ids, docs):
+    """Coverage of the question by several sections together (the extractive answer quotes from more than one)."""
+    found = 0
+    for g, w, total in cov.get("_weights", []):
+        if any(any(t in docs[cid][0] for t in g) for cid in chunk_ids):
+            found += w / total
+    return found
+
+
+def bm25(chunks, toks, k1=1.4, b=0.72):
+    ix = _bm25_index(chunks)
+    out = {}
+    for c in chunks:
+        tf, dl = ix["docs"][c["id"]]
+        sc, matched = 0.0, []
+        for t in toks:
+            f = tf.get(t)
+            if not f:
+                continue
+            idf = math.log(1 + (ix["n"] - ix["df"][t] + 0.5) / (ix["df"][t] + 0.5))
+            sc += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / ix["avg"]))
+            matched.append(t)
+        if sc:
+            out[c["id"]] = (sc * (1.15 if c["kind"] == "faq" else 1.0), matched)   # admin-approved answers win ties
+    return out
+
+
+FALLBACK_BUDGET = 40000   # characters sent to the model when nothing matches at all
+MIN_SCORE = 2.0           # BM25 score a section needs to count as a keyword match
+OFFLINE_CONFIDENCE = 0.55  # without a model, quote the documents only when they cover more than half of the question
+DEFINE_RE = re.compile(r"\bwhat(?: is|'s| are| does)\b.*\b(?:mean|code|number|term)\b|\bwhat (?:is|'s) (?:a|an|the) \w+(?: \w+)? ?\??$|"
+                       r"\bmeaning of\b|\bdefin|뭐예요|뭔가요|무엇인가요|뜻|의미|是什么|什么意思|指什么", re.I)
+
+
+def retrieve(question: str, k: int = 5, semantic: bool = True):
     chunks = active_chunks()
     gloss = glossary(chunks)
     gloss_ids = {g["chunk_id"] for g in gloss}
-    toks, hits = tokens(question, gloss)
-    scored = []
-    for ch in chunks:
-        if ch["id"] in gloss_ids:
-            continue
-        low, tl = ch["text"].lower(), (ch["title"] or "").lower()
-        sc = sum((1 if t in low else 0) + (2 if t in tl else 0) for t in toks)
-        if ch["kind"] == "faq" and sc:
-            sc += 1   # admin-approved answers win ties
-        scored.append((sc, ch))
-    scored.sort(key=lambda x: -x[0])
-    top = [dict(c, score=s) for s, c in scored if s > 0][:k]
+    body = [c for c in chunks if c["id"] not in gloss_ids]
+    toks, hits, translated, groups = tokens(question, gloss)
+    kw = bm25(body, toks) if toks else {}
+    cov = coverage(body, groups) if groups and body else {}
+    top_kw = max((v[0] for v in kw.values()), default=0)
+    # weak matches (only generic words such as "expense" or "trip") are not evidence: below MIN_SCORE nothing counts
+    kw_rank = [cid for cid, _ in sorted(kw.items(), key=lambda x: -x[1][0]) if kw[cid][0] >= max(MIN_SCORE, 0.3 * top_kw)]
+    # a department word from the glossary: the section that defines the Finance term comes first
+    homes = {g["home"] for g in hits if g.get("dept_word") and g.get("home")}
+    home_ids = [c["id"] for c in body if c["ref"] in homes]
+    kw_rank = home_ids + [cid for cid in kw_rank if cid not in home_ids]
+
+    sims, sem_rank = {}, []
+    if semantic and body and embed.provider():
+        vecs = embed.cached(body)
+        if len(vecs) < len(body):
+            embed.index_async(active_chunks)        # new sections are embedded in the background
+        qv = embed.query(question) if vecs else None
+        if qv is not None:
+            sims = embed.similarities(qv, vecs)
+            best = max(sims.values(), default=0)
+            sem_rank = [cid for cid, v in sorted(sims.items(), key=lambda x: -x[1]) if v >= best - 0.08][:k + 1]
+
+    # reciprocal-rank fusion of the two lists (a section found by both comes first)
+    fused = {}
+    for rank_list in (kw_rank, sem_rank):
+        for r, cid in enumerate(rank_list):
+            fused[cid] = fused.get(cid, 0) + 1 / (8 + r)
+    by_id = {c["id"]: c for c in body}
+    order = sorted(fused, key=lambda cid: -fused[cid])[:k]
+    top = []
+    for cid in order:
+        c = dict(by_id[cid])
+        via = []
+        if cid in home_ids:
+            via.append("glossary")
+        if cid in kw and kw[cid][0] >= MIN_SCORE:
+            via.append("keywords")
+        if cid in sem_rank:
+            via.append("meaning")
+        c.update(score=round(kw.get(cid, (0, []))[0], 2), matched=kw.get(cid, (0, []))[1],
+                 similarity=round(sims[cid], 3) if cid in sims else None, via=via)
+        top.append(c)
     fallback = not top
-    if fallback:   # e.g. a Korean or Chinese question: give the model everything (within a budget)
-        budget, top = 16000, []
-        for _, c in scored:
+    if fallback:   # nothing matched at all: give the model everything (within a budget) and let it decide
+        budget = FALLBACK_BUDGET
+        for c in body:
             if budget - len(c["text"]) < 0:
                 break
             budget -= len(c["text"])
-            top.append(dict(c, score=0))
-    glos = [c for c in chunks if c["id"] in gloss_ids]
-    return {"chunks": top + glos, "fallback": fallback, "tokens": toks, "glossary_hits": hits,
-            "topic": "" if fallback else (top[0]["ref"] if top[0]["kind"] == "policy" else ("FAQ" if top[0]["kind"] == "faq" else top[0]["doc_title"]))}
+            top.append(dict(c, score=0, matched=[], similarity=None, via=["fallback"]))
+    glos = [dict(c, score=0, matched=[], similarity=None, via=["glossary"]) for c in chunks if c["id"] in gloss_ids]
+    lead = top[0] if top and not fallback else None
+    # how much of the question the best sections cover together (used by the offline answer to decide "not found")
+    confidence = round(union_coverage(cov, [c["id"] for c in top[:3]], _INDEX["docs"]), 2) if lead and cov else (1.0 if lead else 0.0)
+    if any(g.get("dept_word") for g in hits) and glos:
+        lead = glos[0]
+        return {"chunks": glos + top, "fallback": fallback, "tokens": toks, "glossary_hits": hits, "translated": translated,
+                "mode": "hybrid" if sims else "keywords", "topic": lead["ref"], "confidence": 1.0}
+    return {"chunks": top + glos, "fallback": fallback, "tokens": toks, "glossary_hits": hits, "translated": translated,
+            "mode": "hybrid" if sims else "keywords", "confidence": confidence,
+            "topic": "" if not lead else (lead["ref"] if lead["kind"] == "policy" else ("FAQ" if lead["kind"] == "faq" else lead["doc_title"]))}
 
 
 def sentences(text: str):
@@ -194,7 +363,7 @@ def sentences(text: str):
 
 def extractive_answer(question: str, r):
     """Offline mode: quote the best-matching policy lines instead of generating text."""
-    if r["fallback"]:
+    if r["fallback"] or r.get("confidence", 1) < OFFLINE_CONFIDENCE:
         return None
     toks = set(r["tokens"])
     best = []
@@ -202,8 +371,7 @@ def extractive_answer(question: str, r):
         if "glossary" in (ch["title"] or "").lower():
             continue
         for s in sentences(ch["text"]):
-            words = set(re.findall(r"[a-z0-9]+", s.lower()))
-            sc = len(words & toks)
+            sc = len(set(words(s)) & toks)
             if sc:
                 best.append((sc, s, ch["ref"]))
     if not best:
@@ -214,7 +382,7 @@ def extractive_answer(question: str, r):
         if s in used:
             continue
         used.add(s)
-        clean = re.sub(r"\*\*|`", "", s)
+        clean = re.sub(r"^\d+\.\s(?=[A-Z])", "", re.sub(r"\*\*|`", "", s))
         lines.append(f"- {clean} ({ref})")
     gl = r["glossary_hits"]
     note = ""
@@ -226,9 +394,9 @@ def extractive_answer(question: str, r):
 
 
 EXTRACT = {"head": {"en": "Here is what the policy says:", "ko": "규정 원문은 다음과 같습니다:", "zh": "政策原文如下："},
-           "note": {"en": "Note: \"{m}\" is called the **{t}** in Finance terms (§13).",
-                    "ko": "참고: \"{m}\"은(는) 재무 용어로 **{t}**라고 합니다 (§13).",
-                    "zh": "注：“{m}”在财务术语中叫作 **{t}**（§13）。"}}
+           "note": {"en": "Note: \"{m}\" is called the **{t}** in Finance terms (§22).",
+                    "ko": "참고: \"{m}\"은(는) 재무 용어로 **{t}**라고 합니다 (§22).",
+                    "zh": "注：“{m}”在财务术语中叫作 **{t}**（§22）。"}}
 
 
 NOT_FOUND = "I couldn't find this in the company policies. Send it to the Admin desk with the button below — they will answer you and can add it to the FAQ."

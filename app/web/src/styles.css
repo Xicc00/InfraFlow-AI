@@ -758,3 +758,13 @@ details.src[open] .src-text { animation: rise .4s var(--spring-soft) both; }
 .login-lang { display: flex; justify-content: flex-end; }
 .login-lang .lang { margin: 0; background: #fff; box-shadow: var(--sh1); }
 .login-lang .lang button.on { background: var(--iris-bg); box-shadow: none; }
+
+/* ---- knowledge base: how the AI finds the right section ---- */
+.engine { display: grid; gap: 8px; }
+.eng { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; }
+.eng > svg { flex: none; width: 20px; height: 20px; color: var(--iris); }
+.eng > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.eng span { color: var(--muted); font-size: 12.5px; }
+.small-chips { margin: 8px 0 2px; }
+.small-chips .chip { font-size: 12px; }
+.retr .pill + .pill { margin-left: 4px; }

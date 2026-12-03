@@ -26,7 +26,7 @@ export default function Quality() {
           action={<div className="row gap"><Btn size="sm" kind="primary" icon={LuCheck} onClick={() => mark(q, "correct")}>{t("Correct")}</Btn><Btn size="sm" kind="ghost-bad" icon={LuX} onClick={() => mark(q, "wrong")}>{t("Wrong")}</Btn></div>}>
           <Answer text={q.answer} />
           <div className="row gap wrap">
-            {q.sources.map((s) => <Pill key={s.ref}>{s.ref} {s.title}</Pill>)}
+            {q.sources.map((s) => <Pill key={s.ref}>{s.ref} {t(s.title)}</Pill>)}
             {!q.found && <Pill kind="warn">{t("not found in documents")}</Pill>}
             {q.csat && <Pill kind={q.csat === "sat" ? "ok" : q.csat === "unsat" ? "bad" : ""}>{t(q.csat === "sat" ? "employee: satisfied" : q.csat === "unsat" ? "employee: not satisfied" : "employee: neutral")}</Pill>}
           </div>

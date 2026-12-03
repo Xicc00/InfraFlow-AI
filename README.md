@@ -109,7 +109,7 @@ See [`docs/InfraFlow_AI_Business_Model_Canvas.pdf`](docs/InfraFlow_AI_Business_M
 app/                                      full application: API, web app, Docker, tests (see app/README.md)
 index.html                                the one-page MVP demo (single self-contained page)
 docs/LOCAL_DEPLOYMENT.md                  run the AI fully on-premise (Ollama / LM Studio)
-knowledge-base/travel_expense_policy.md   the policy the AI answers from (fictional)
+knowledge-base/travel_expense_policy.md   policy v1.0 used by the one-page demo (the full app uses v2.0 + the General Affairs Guide in app/infraflow/seed/)
 docs/InfraFlow_AI_Build_Spec_v3.md        build specification for Google AI Studio
 docs/InfraFlow_AI_Business_Model_Canvas.* one-page Business Model Canvas
 docs/InfraFlow_AI_Lean_Canvas_v3.*        one-page Lean Canvas

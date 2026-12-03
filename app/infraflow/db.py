@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS checks_log(
   id INTEGER PRIMARY KEY, user_id INTEGER, department_id INTEGER, expense_id INTEGER, issues TEXT, passed INTEGER,
   csat TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS embeddings(hash TEXT NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(hash, model));
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, entity TEXT, entity_id INTEGER, detail TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_q_user ON questions(user_id);

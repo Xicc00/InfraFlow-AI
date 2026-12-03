@@ -47,7 +47,7 @@ cd /opt/infraflow/app && docker compose up -d
 cd /opt/infraflow/app
 docker compose logs -f app                       # see what the server is doing
 docker compose restart app                       # restart
-git -C /opt/infraflow pull && docker compose up -d --build     # update to the newest version from GitHub
+sudo bash /opt/infraflow/app/deploy/update.sh   # update to the newest version (also restarts the HTTPS service)
 docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backup.tgz /data   # backup database + receipts
 ```
 

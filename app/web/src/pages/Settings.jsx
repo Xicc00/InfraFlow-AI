@@ -1,8 +1,9 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2 } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
+import { BackupsCard, HttpsCard, SecurityCard } from "./settings/SystemCards.jsx";
 
 export default function Settings() {
   const { me, refresh } = useApp();
@@ -16,13 +17,27 @@ export default function Settings() {
   const [testing, setTesting] = useState(null);
   const [result, setResult] = useState({});
   const [reset, setReset] = useState(false);
+  const [temp, setTemp] = useState(null);
+  const setActive = async (u, active) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { active } }); users.reload(); audit.reload();
+      toast(t(active ? "{name} can sign in again" : "{name} is deactivated and signed out everywhere", { name: u.name })); }
+    catch (e) { toast(e.message, "bad"); }
+  };
+  const setRole = async (u, role) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { role } }); users.reload(); audit.reload(); toast(t("Role updated")); }
+    catch (e) { toast(e.message, "bad"); }
+  };
+  const resetPw = async (u) => {
+    try { const r = await api(`/api/admin/users/${u.id}/password`, { method: "POST" }); setTemp({ name: u.name, pw: r.temporary_password }); audit.reload(); }
+    catch (e) { toast(e.message, "bad"); }
+  };
 
   const choose = async (p) => { try { await api("/api/admin/ai", { method: "PUT", body: { provider: p } }); ai.reload(); refresh(); toast(t("AI engine updated")); } catch (e) { toast(e.message, "bad"); } };
   const test = async (p) => { setTesting(p); try { const r = await api("/api/admin/ai/test", { method: "POST", body: { provider: p } }); setResult((x) => ({ ...x, [p]: r })); } catch (e) { setResult((x) => ({ ...x, [p]: { ok: false, message: e.message } })); } setTesting(null); };
 
   return (
     <>
-      <PageHead title={t("Settings")} sub={t("AI engine, people and the audit trail")} />
+      <PageHead title={t("Settings")} sub={t("AI engine, people, security, backups and the audit trail")} />
       <Card title={<><LuBot /> {t("AI engine")}</>} sub={t("Keys live in the server's .env file only — never in the browser. Switch engines without changing anything else.")}>
         {ai.loading ? <Spinner /> : (
           <>
@@ -52,12 +67,30 @@ export default function Settings() {
         )}
       </Card>
       <div className="grid2">
-        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn>}>
+        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn>}
+          sub={t("Deactivate people who leave: they are signed out at once. Permissions are checked on every click, so a role change applies immediately.")}>
           {users.loading ? <div className="card-b"><Spinner /></div> : (
-            <table className="tbl compact">
-              <thead><tr><th>{t("Name")}</th><th>{t("Role")}</th><th>{t("Department")}</th></tr></thead>
-              <tbody>{users.data.map((u) => <tr key={u.id}><td><b>{u.name}</b><div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td><td>{t(ROLE_LABEL[u.role])}<div className="muted small">{t(u.title)}</div></td><td>{t(u.department)}</td></tr>)}</tbody>
+            <div className="tbl-scroll people-scroll">
+            <table className="tbl compact people-tbl">
+              <thead><tr><th>{t("Name")}</th><th>{t("Role")}</th><th>{t("Last sign-in")}</th>{admin && <th />}</tr></thead>
+              <tbody>{users.data.map((u) => (
+                <tr key={u.id} className={u.active ? "" : "inactive"}>
+                  <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>}<div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
+                  <td>{admin && u.id !== me.user.id ? (
+                    <select value={u.role} onChange={(e) => setRole(u, e.target.value)} aria-label={t("Role")}>
+                      {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
+                    </select>) : t(ROLE_LABEL[u.role])}<div className="muted small">{t(u.department)}</div></td>
+                  <td className="muted small">{u.last_login ? ago(u.last_login) : t("never")}</td>
+                  {admin && <td className="r nowrap">{u.id !== me.user.id && (
+                    <span className="row gap">
+                      <button className="icon-btn" title={t("Reset password")} aria-label={t("Reset password")} onClick={() => resetPw(u)}><LuKeyRound /></button>
+                      {u.active
+                        ? <button className="icon-btn" title={t("Deactivate")} aria-label={t("Deactivate")} onClick={() => setActive(u, false)}><LuUserX /></button>
+                        : <button className="icon-btn" title={t("Reactivate")} aria-label={t("Reactivate")} onClick={() => setActive(u, true)}><LuUserCheck /></button>}
+                    </span>)}</td>}
+                </tr>))}</tbody>
             </table>
+            </div>
           )}
         </Card>
         <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
@@ -83,12 +116,21 @@ export default function Settings() {
           </table>
         )}
       </Card>
+      <div className="grid2">
+        <SecurityCard />
+        <div className="stack"><BackupsCard admin={admin} /><HttpsCard /></div>
+      </div>
       {admin && ai.data && ai.data.demo_mode && (
         <Card title={t("Demo data")} sub={t("Restore the simulated 3-week pilot (deletes everything created since)")}>
           <Btn kind="ghost-bad" icon={LuRotateCcw} onClick={() => setReset(true)}>{t("Reset demo data")}</Btn>
         </Card>
       )}
       {reset && <ResetModal onClose={() => setReset(false)} />}
+      {temp && (
+        <Modal title={t("Temporary password for {name}", { name: temp.name })} onClose={() => setTemp(null)} footer={<Btn kind="primary" onClick={() => setTemp(null)}>{t("Done")}</Btn>}>
+          <p>{t("Shown only once. Give it to the person privately; they should change it under My account after signing in. Their other sessions were signed out.")}</p>
+          <p className="temp-pw">{temp.pw}</p>
+        </Modal>)}
       {adding && depts.data && <AddPerson depts={depts.data} onClose={() => setAdding(false)} onDone={() => { setAdding(false); users.reload(); }} />}
     </>
   );
@@ -118,7 +160,7 @@ function AddPerson({ depts, onClose, onDone }) {
         <Field label={t("Role")}><select value={p.role} onChange={set("role")}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select></Field>
         <Field label={t("Department")}><select value={p.department_id} onChange={set("department_id")}>{depts.map((d) => <option key={d.id} value={d.id}>{t(d.name)}</option>)}</select></Field>
         <Field label={t("Job title")}><input value={p.title} onChange={set("title")} /></Field>
-        <Field label={t("First password")} hint={t("at least 8 characters — share it privately")}><input type="password" value={p.password} onChange={set("password")} autoComplete="new-password" /></Field>
+        <Field label={t("First password")} hint={t("at least 10 characters — share it privately")}><input type="password" value={p.password} onChange={set("password")} autoComplete="new-password" /></Field>
       </div>
       <label className="check-inline"><input type="checkbox" checked={p.pilot} onChange={set("pilot")} /> {t("Pilot user (counts in the weekly-active KPI)")}</label>
       <ErrorBox error={err} />

@@ -1,4 +1,6 @@
 """Shared request plumbing: the @api decorator (sign-in, roles, language, errors), body parsing and small helpers."""
+import json
+
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
@@ -21,15 +23,25 @@ def ai_message(e: ai.AIError) -> str:
             "unreachable": "The AI server could not be reached."}.get(e.code, "The AI is not available right now. Please try again.")
 
 
+def bearer(request) -> str:
+    h = request.headers.get("authorization", "")
+    return h[7:] if h.startswith("Bearer ") else ""
+
+
+def client_ip(request) -> str:
+    """The caller's address. Behind Caddy, uvicorn takes it from X-Forwarded-For — but only when the request comes
+    from a trusted proxy address (FORWARDED_ALLOW_IPS), so a client cannot fake it."""
+    return request.client.host if request.client else "?"
+
+
 def api(*roles):
-    """roles=() → public; ('any',) → any signed-in user; otherwise the allowed roles."""
+    """roles=() → public; ('any',) → any signed-in user; otherwise the allowed roles.
+    The user (role, department, active flag) is loaded from the database on every request."""
     def deco(fn):
         async def handler(request):
             i18n.set_lang((request.headers.get("x-lang") or "en").lower()[:2])
-            user = None
-            h = request.headers.get("authorization", "")
-            if h.startswith("Bearer "):
-                user = auth.user_from_token(h[7:])
+            token = bearer(request)
+            user = auth.user_from_token(token) if token else None
             if roles and not user:
                 return JSONResponse({"error": "Please sign in again."}, 401)
             if roles and "any" not in roles and user["role"] not in roles:
@@ -48,8 +60,11 @@ def api(*roles):
 
 
 async def body(request) -> dict:
+    raw = await request.body()               # also catches chunked uploads that send no Content-Length
+    if len(raw) > MAX_BODY:
+        raise HTTPError(413, "File too large (max 12 MB).")
     try:
-        b = await request.json()
+        b = json.loads(raw or b"{}")
         return b if isinstance(b, dict) else {}
     except (ValueError, UnicodeDecodeError):
         raise HTTPError(400, "Invalid request body.")

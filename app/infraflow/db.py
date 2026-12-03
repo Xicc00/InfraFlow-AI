@@ -1,10 +1,18 @@
-"""SQLite storage. One small file database in DATA_DIR — easy to back up, no extra server."""
+"""SQLite storage. One small file database in DATA_DIR — easy to back up, no extra server.
+
+Schema changes: SCHEMA below is the original (version 0) layout and never changes. Every later change is a numbered
+step in MIGRATIONS; the database remembers how far it is (PRAGMA user_version) and init() applies the missing steps
+in order, each in its own transaction, after taking a backup (see backup.py). Steps must be safe to re-run.
+"""
 import contextlib
 import datetime as dt
 import json
+import logging
 import sqlite3
 
 from .config import DB_PATH, TZ_OFFSET_HOURS
+
+log = logging.getLogger("infraflow.db")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS departments(
@@ -75,10 +83,89 @@ def connect() -> sqlite3.Connection:
     return c
 
 
+def columns(c, table) -> set:
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def add_column(c, table, col, decl):
+    if col not in columns(c, table):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+
+
+def _m1_accounts(c):
+    """Accounts: deactivate people who leave, revoke sessions, throttle password guessing."""
+    add_column(c, "users", "active", "INTEGER DEFAULT 1")
+    add_column(c, "users", "tv", "INTEGER DEFAULT 0")              # token version: +1 signs the user out everywhere
+    add_column(c, "users", "pw_changed_at", "TEXT")
+    c.execute("CREATE TABLE IF NOT EXISTS revoked_tokens(jti TEXT PRIMARY KEY, exp INTEGER NOT NULL)")
+    c.execute("CREATE TABLE IF NOT EXISTS login_failures(key TEXT NOT NULL, at INTEGER NOT NULL)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_login_failures ON login_failures(key, at)")
+
+
+def _m2_quality(c):
+    """Answer quality loop: why an answer was wrong, how it was fixed, regression runs, OCR reads."""
+    add_column(c, "questions", "review_reason", "TEXT")
+    add_column(c, "questions", "review_note", "TEXT")
+    add_column(c, "questions", "reviewed_at", "TEXT")
+    add_column(c, "questions", "fix_chunk_id", "INTEGER")
+    c.execute("""CREATE TABLE IF NOT EXISTS quality_runs(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, trigger TEXT, total INTEGER,
+                 passed INTEGER, detail TEXT, provider TEXT, created_by INTEGER, created_at TEXT)""")
+    c.execute("CREATE TABLE IF NOT EXISTS ocr_reads(receipt_hash TEXT PRIMARY KEY, fields TEXT, extra TEXT, model TEXT, created_at TEXT)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_q_review ON questions(review)")
+
+
+MIGRATIONS = [
+    (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
+    (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
+def version(c=None) -> int:
+    if c is None:
+        with contextlib.closing(connect()) as c2:
+            return c2.execute("PRAGMA user_version").fetchone()[0]
+    return c.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate() -> list:
+    """Apply the missing schema steps. Two processes may start at once (the HTTP and HTTPS containers share the
+    database): each step re-reads the version inside its write transaction, so it runs exactly once."""
+    done = []
+    with contextlib.closing(connect()) as c:
+        v = version(c)
+        if v >= SCHEMA_VERSION:
+            return done
+        if v > 0 or c.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            from . import backup
+            try:
+                backup.create(f"before-v{SCHEMA_VERSION}")
+            except Exception as e:     # a full disk must not keep the app down; the steps only add columns and tables
+                log.warning("pre-migration backup failed: %s", e)
+        for n, desc, step in MIGRATIONS:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                if version(c) >= n:
+                    c.execute("COMMIT")
+                    continue
+                step(c)
+                c.execute(f"PRAGMA user_version={n}")
+                c.execute("INSERT INTO audit(user_id,action,entity,detail,created_at) VALUES(NULL,'migrate','system',?,?)",
+                          (f"database schema v{n}: {desc}", now_s()))
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+            log.info("database schema v%s: %s", n, desc)
+            done.append(n)
+    return done
+
+
 def init():
     with contextlib.closing(connect()) as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+    migrate()
 
 
 def q(sql: str, *p) -> list:

@@ -12,7 +12,7 @@ knowledge. It runs on a laptop, on a company server (on-premise, with a local mo
 | --- | --- | --- |
 | **Employee** — Kim Minji | Home · Ask AI · Receipts · Reports · My requests | Asks policy questions and gets answers **with the policy section** and highlighted source text. Snaps a receipt → the AI reads it (OCR) → **rule checks** (hotel cap §5, taxi hours §7.2, client entertainment §8, receipts §9, duplicates) → adds it to a report. The report works out the **per diem** (§6), the **approval chain** (§3) and the **payment date** (§12). |
 | **Manager** — Choi Jiwoo | Approvals | Every report arrives pre-checked with an **AI recommendation (Approve / Review / Return)** and the reasons. One click to approve all clean reports; comment required to return or reject; 👍/👎 on the recommendation. Over 1M KRW → Department Head, over 5M → Finance Director, automatically. |
-| **Admin desk** — Lim Soyeon | Tickets · Knowledge base · Answer quality | Questions the AI could not answer arrive as tickets with the AI's attempt. **Draft with AI**, send, and tick **Publish to the FAQ** — the next employee gets the answer instantly. Upload policies (.md .txt .pdf .docx), test retrieval, spot-check answers (accuracy KPI). |
+| **Admin desk** — Lim Soyeon | Tickets · Knowledge base · Answer quality | Questions the AI could not answer arrive as tickets with the AI's attempt. **Draft with AI**, send, and tick **Publish to the FAQ** — the next employee gets the answer instantly. Upload policies (.md .txt .pdf .docx), test retrieval. **Answer quality**: spot-check answers, say *why* a wrong one was wrong, fix it with an FAQ, and see the **regression check** confirm that every reviewed question still finds its section; benchmark receipt reading (OCR) field by field. Manages people (deactivate, reset password), backups and the HTTPS certificate in Settings. |
 | **Executive** — Yoon Hana | Insights · Approvals · Settings | Go/No-go against the pilot targets, CSAT and accuracy, admin time freed, **department × policy-section heatmap** (where to sell first), knowledge gaps, receipt issues, approval speed and AI agreement, and a **staffing calculator** (FTE freed). |
 
 ![Receipt check](../assets/screenshots/app-receipts.png)
@@ -99,13 +99,43 @@ cd /opt/infraflow/app && docker compose up -d
 
 Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, backups): **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
+## Answer quality — a closed loop, not just a score
+
+1. **Spot-check.** The Admin desk marks AI answers correct or wrong; for a wrong one it picks the reason (wrong section found,
+   policy misread, condition missed, policy itself unclear, should have said "not in the documents").
+2. **Fix.** The correct answer is published as an FAQ; the next employee who asks gets it, with the FAQ cited.
+3. **Regression check.** Every reviewed question with a known right section is a test case. After every knowledge-base change
+   (upload, switch off, delete, new FAQ) the cases are searched again; a case passes when its section is still in the top 3 the AI
+   is given. Switching the travel policy off in the demo drops the check from 18/18 to 0/18 — that is the point: a change that
+   breaks answers is caught the same minute, not by the next unhappy employee.
+4. **Receipt reading.** A benchmark reads the sample receipts with the current model and compares every field with the printed
+   value; in daily use the app counts which fields employees had to correct after the AI read them.
+
+## Security and operations
+
+| Area | What the app does |
+| --- | --- |
+| Passwords | PBKDF2-HMAC-SHA256 with 600,000 iterations (OWASP); older hashes upgraded at the next sign-in; at least 10 characters |
+| Sessions | Signed tokens that expire after 12 h. **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
+| Permissions | Four roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately |
+| Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
+| Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
+| Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
+| Database | SQLite in WAL mode. **Versioned migrations** (`PRAGMA user_version`, each step in its own transaction, backup first); daily online backup, 14 kept, downloadable by the Admin |
+| HTTPS | Your own IP certificate (e.g. ZeroSSL, 90 days) or **automatic Let's Encrypt IP certificate via Caddy** (6-day, renewed by itself); Settings shows issuer, expiry, browser trust and whether it renews itself |
+| Audit | Sign-ins, lockouts, approvals, uploads, fixes, role changes, backups and migrations are logged |
+
 ## Tests
 
 ```bash
 cd app
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
-python tests/ai_mock_test.py   # every AI code path against a fake OpenAI-compatible model server
+python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
+python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
+python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
 python tests/kb_test.py        # retrieval quality in en/ko/zh, offline "not found", semantic search against a fake embedding server
+python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
+python tests/ui_flow_test.py   # browser: scan → report → submit → approve → Admin fixes a wrong answer (needs Playwright)
 ```
 
 The smoke test also checks that the seeded pilot reproduces the numbers in the deck: repeat questions −55%, CSAT 84%
@@ -114,24 +144,32 @@ The smoke test also checks that the seeded pilot reproduces the numbers in the d
 ## Architecture
 
 ```
-Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  Starlette API (infraflow/main.py)
-                                                              ├─ kb.py        documents → sections → retrieval (+ glossary)
+Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow/main.py (assembles the app, security headers, start-up)
+                                                              ├─ api/         one module per area: account, ask, receipts, reports,
+                                                              │               tickets, knowledge, quality, insights, admin (+ common.py)
+                                                              ├─ kb.py        documents → sections → retrieval (+ glossary, embeddings)
                                                               ├─ ai.py        Claude | Gemini | OpenAI-compatible (Ollama) | offline
                                                               ├─ rules.py     policy rules, per diem, approval chain, payment date
                                                               ├─ services.py  expenses, reports, approval routing
+                                                              ├─ quality.py   review reasons, regression check, OCR accuracy
                                                               ├─ analytics.py KPIs, heatmap, go/no-go
+                                                              ├─ auth.py      passwords, sessions, throttling, signed links
+                                                              ├─ db.py        SQLite + versioned migrations; backup.py daily copies
                                                               └─ SQLite (DATA_DIR/infraflow.db) + receipt images (DATA_DIR/uploads)
 ```
 
 ```
 app/
-├─ infraflow/            Python package (API, rules, AI layer, seed data, built web app in static/)
-├─ web/                  React source (src/), build script → ../infraflow/static
-├─ tests/                smoke_test.py, ai_mock_test.py, ui_flow_test.py, kb_test.py
-├─ deploy/               setup-ubuntu.sh, Caddyfile (HTTPS)
+├─ infraflow/            Python package (api/ routes, rules, AI layer, seed data, built web app in static/)
+├─ web/                  React source (src/: pages/, pages/reports/, pages/receipts/, pages/settings/, styles/ partials), build script
+├─ tests/                smoke, security, quality, ai_mock, kb, css, ui_flow
+├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (IP certificate)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
 └─ docs/DEPLOY.md
 ```
+
+The stylesheet is split into ordered partials (`web/src/styles/01-…08-`); the order is the cascade, and `tests/css_test.py`
+fails if a declaration is dead (always overridden by a later identical selector).
 
 Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install && npm run build`.
 
@@ -139,6 +177,12 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
 * Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
-* Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra) and HR-synced org charts.
+* Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra), MFA and HR-synced org charts.
+* SQLite suits one server and a pilot of a few departments (WAL mode, short write transactions). Several app servers or
+  thousands of daily users would move to PostgreSQL; the migration steps in `db.py` are plain SQL to port.
+* The regression check covers retrieval (does the right section reach the AI?), not the wording of the AI's answer; that part
+  stays with the Admin spot-check.
+* The automatic IP certificate (Caddy + Let's Encrypt `shortlived`) is configured and documented but was not issued from the
+  development environment; try it on the server, and keep the ZeroSSL setup as the fallback.
 * No ERP/payroll integration yet: "paid on the 25th" is computed from §12, not posted to a payroll system.
 * Overdue approvals are flagged (§3.1) but not yet auto-escalated by e-mail/messenger.

@@ -1,8 +1,9 @@
 import { t } from "../i18n.js";
-import { useRef, useState } from "react";
-import { LuUpload, LuSearch, LuFileText, LuBookMarked, LuTrash2, LuEye, LuLanguages, LuBrainCircuit, LuKeyRound, LuLayers, LuScale } from "react-icons/lu";
+import { useEffect, useRef, useState } from "react";
+import { LuUpload, LuSearch, LuFileText, LuBookMarked, LuTrash2, LuEye, LuLanguages, LuBrainCircuit, LuKeyRound, LuLayers, LuScale, LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
 import { api, ago, fileToBase64, num, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, Highlight, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
+import { trig } from "./Quality.jsx";
 
 const KIND = { policy: ["Policy", "info"], faq: ["FAQ", "ok"], upload: ["Uploaded", ""] };
 const SAMPLES = ["When do I need a pre-approval number?", "KTX 특실을 타도 되나요?", "我们部门叫“预算代码”，表格上应该填什么？", "Who pays the no-show fee if I miss my hotel?"];
@@ -89,6 +90,22 @@ function DocModal({ id, onClose, onChanged, admin }) {
   );
 }
 
+/* After every change the reviewed questions are searched again (Answer quality → Regression check). */
+function RegressionStrip({ tick }) {
+  const { data, reload } = useApi("/api/quality/regression");
+  useEffect(() => { if (tick) { const x = setTimeout(reload, 1500); return () => clearTimeout(x); } }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = data && data.last;
+  if (!r) return null;
+  const ok = r.passed === r.total;
+  return (
+    <a className={`reg-strip ${ok ? "ok" : "bad"}`} href="#/quality">
+      {ok ? <LuCircleCheck /> : <LuTriangleAlert />}
+      <span>{t(ok ? "Regression check: all {n} reviewed questions still find their section" : "Regression check: {f} of {n} reviewed questions no longer find their section",
+        { n: r.total, f: r.total - r.passed })} <small className="muted">· {trig(r.trigger)} · {ago(r.created_at)}</small></span>
+    </a>
+  );
+}
+
 export default function Knowledge() {
   const { me } = useApp();
   const admin = me.user.role === "admin";
@@ -98,18 +115,20 @@ export default function Knowledge() {
   const [up, setUp] = useState(false);
   const [q, setQ] = useState(() => t("When do I need a pre-approval number?"));
   const [res, setRes] = useState(null);
+  const [tick, setTick] = useState(0);
+  const changed = () => { reload(); setTick((x) => x + 1); };
   const file = useRef(null);
   const upload = async (f) => {
     if (!f) return;
     setUp(true);
     try {
       const d = await api("/api/kb/docs", { method: "POST", body: { filename: f.name, data: await fileToBase64(f) } });
-      toast(t("{title}: {n} sections indexed — the AI can answer from it now", { title: d.title, n: d.chunks })); reload();
+      toast(t("{title}: {n} sections indexed — the AI can answer from it now", { title: d.title, n: d.chunks })); changed();
     } catch (e) { toast(e.message, "bad"); }
     setUp(false);
   };
-  const toggle = async (d) => { await api(`/api/kb/docs/${d.id}`, { method: "PATCH", body: { status: d.status === "active" ? "inactive" : "active" } }); reload(); };
-  const del = async (d) => { if (!confirm(t("Delete \"{title}\"? The AI will stop using it.", { title: d.title }))) return; await api(`/api/kb/docs/${d.id}`, { method: "DELETE" }); reload(); };
+  const toggle = async (d) => { await api(`/api/kb/docs/${d.id}`, { method: "PATCH", body: { status: d.status === "active" ? "inactive" : "active" } }); changed(); };
+  const del = async (d) => { if (!confirm(t("Delete \"{title}\"? The AI will stop using it.", { title: d.title }))) return; await api(`/api/kb/docs/${d.id}`, { method: "DELETE" }); changed(); };
   const test = async (e) => { e.preventDefault(); try { setRes(await api("/api/kb/search", { method: "POST", body: { q } })); } catch (x) { toast(x.message, "bad"); } };
 
   return (
@@ -139,6 +158,7 @@ export default function Knowledge() {
         <div className="card-b row gap wrap kb-foot"><p className="muted small grow">{t("Supported: .md, .txt, .pdf, .docx — up to 8 MB. Every heading becomes a citable section; tags such as §5 or GA-3 at the start of a heading are kept.")}</p>
           <Btn size="sm" icon={LuScale} onClick={() => setBasisOpen(true)}>{t("Where every rule comes from")}</Btn></div>
       </Card>
+      {admin && <RegressionStrip tick={tick} />}
       <Card title={<><LuLayers /> {t("How the AI finds the right section")}</>} sub={t("Only the best sections go to the model — the knowledge base can grow without slowing answers down")}>
         <Engine admin={admin} />
       </Card>

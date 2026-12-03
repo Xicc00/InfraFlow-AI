@@ -81,9 +81,22 @@ def main():
         assert st.call("POST", f"/api/tickets/{t['id']}/draft", adm)["draft"]
         assert "Next department" in st.call("POST", "/api/insights/ai", adm)["text"]
         assert st.call("POST", "/api/admin/ai/test", adm, {"provider": "openai"})["ok"]
+        # OCR quality: the employee corrects a misread receipt → the live correction rate counts it; benchmark on the samples
+        s2 = st.call("POST", "/api/receipts/scan", emp, {"sample": "taxi_seoul"})           # the mock always reads the Tokyo hotel
+        fixed = {**s2["fields"], "merchant": "Seoul private taxi", "total": 38500, "currency": "KRW", "category": "Taxi", "city": "Seoul",
+                 "nights": 0, "time": "23:12"}
+        st.call("POST", "/api/expenses", emp, {"fields": fixed, "receipt": s2["receipt"], "receipt_hash": s2["receipt_hash"], "source": s2["source"]})
+        live = st.call("GET", "/api/quality", adm)["ocr"]["live"]
+        assert live["receipts"] == 2 and live["receipts_unchanged"] == 1 and live["corrected"]["merchant"] == {"changed": 1, "of": 2}, live
+        bench = st.call("POST", "/api/quality/ocr-benchmark", adm, {})
+        hotel = next(r for r in bench["receipts"] if r["key"] == "hotel_tokyo")
+        assert all(hotel["fields"].values()) and bench["provider"] == "mock-vl", hotel
+        assert 28 <= bench["total"] <= 40 and bench["passed"] < bench["total"] and bench["fields"]["currency"]["of"] == 4, bench
+        print(f"✓ OCR quality: live corrections {live['field_accuracy']}% fields unchanged, benchmark {bench['passed']}/{bench['total']} fields")
         st.call("PUT", "/api/admin/ai", adm, {"provider": "offline"})
         off = st.call("POST", "/api/ask", emp, {"question": "What is the hotel limit in Tokyo?"})
         assert off["mode"] == "extractive", off
+        st.call("POST", "/api/quality/ocr-benchmark", adm, {}, expect=400)
         print(f"✓ AI paths OK ({len(SEEN)} model calls): answer with citations, vision OCR → JSON, approver summary, ticket draft, insights, test, offline switch")
     finally:
         srv.terminate()

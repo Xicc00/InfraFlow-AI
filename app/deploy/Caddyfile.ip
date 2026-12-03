@@ -1,0 +1,17 @@
+# Automatic HTTPS for a bare public IP address (no domain needed).
+# Let's Encrypt issues IP-address certificates only with its 6-day "shortlived" profile (generally available since
+# 15 Jan 2026); Caddy renews them by itself every few days over port 80 (HTTP-01) or 443 (TLS-ALPN-01).
+# Browsers send no SNI for an IP address, so default_sni tells Caddy which certificate to present.
+{
+	default_sni {$PUBLIC_IP}
+}
+
+{$PUBLIC_IP} {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	encode gzip
+	reverse_proxy app:8000
+}

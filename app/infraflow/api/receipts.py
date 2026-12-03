@@ -4,11 +4,12 @@ import binascii
 import hashlib
 import json
 import re
+import time
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 
-from .. import ai, auth, config, db, rules, seed, services
+from .. import ai, auth, config, db, quality, rules, seed, services
 from ..config import UPLOAD_DIR
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import editable_report
@@ -46,6 +47,14 @@ Rules:
 - 24-hour times. If a value is not on the receipt, use null. Do not guess."""
 
 
+def ai_read(image, user_id=None):
+    """AI OCR of one receipt image → (fields, extra, source label, model). Raises ai.AIError."""
+    text, prov, ms, model = ai.complete(OCR_PROMPT, [image], True, 500, user_id)
+    raw = ai.parse_json(text)
+    fields = rules.normalize(raw, db.today())
+    return fields, rules.used_on(raw, fields), f"AI OCR · {model} ({ms / 1000:.1f}s)", model
+
+
 @api()
 async def samples(request, user):
     return [{"key": k, "label": v["label"], "url": f"/api/samples/{k}.jpg"} for k, v in seed.SAMPLES.items()]
@@ -60,10 +69,13 @@ async def sample_image(request):
 
 async def receipt_file(request):
     name = request.path_params["name"]
-    if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", name) or request.query_params.get("s") != auth.sign(name):
-        return JSONResponse({"error": "Not found."}, 404)
+    qp = request.query_params
+    if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", name) or not auth.file_link_ok(name, qp.get("e"), qp.get("s")):
+        return JSONResponse({"error": "This link has expired. Reopen the page to get a fresh one."}, 404)
     p = UPLOAD_DIR / name
-    return FileResponse(p, headers={"Cache-Control": "private, max-age=86400"}) if p.exists() else JSONResponse({"error": "Not found."}, 404)
+    left = max(0, int(qp["e"]) - int(time.time()))
+    return (FileResponse(p, headers={"Cache-Control": f"private, max-age={min(left, 86400)}"}) if p.exists()
+            else JSONResponse({"error": "Not found."}, 404))
 
 
 @api("any")
@@ -77,11 +89,8 @@ async def scan(request, user):
     fields, source, warn, extra = None, "", None, {}
     if ai.active() != "offline":
         try:
-            text, prov, ms, model = await run_in_threadpool(ai.complete, OCR_PROMPT, [image], True, 500, user["id"])
-            raw = ai.parse_json(text)
-            fields = rules.normalize(raw, db.today())
-            extra = rules.used_on(raw, fields)
-            source = f"AI OCR · {model} ({ms / 1000:.1f}s)"
+            fields, extra, source, model = await run_in_threadpool(ai_read, image, user["id"])
+            quality.save_read(h, fields, extra, model)          # to measure how often people must correct the AI
         except ai.AIError as e:
             warn = ai_message(e)
     if not fields and sample:

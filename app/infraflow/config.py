@@ -33,9 +33,14 @@ WELL_KNOWN_DIR = pathlib.Path(env("WELL_KNOWN_DIR", str(DATA_DIR / "well-known")
 SEED_DIR = BASE / "seed"
 
 
+PLACEHOLDER_SECRETS = {"change-me-to-a-long-random-string", "change-me", "secret", "changeme"}
+
+
 def _secret() -> str:
+    """SECRET_KEY signs sign-in tokens and file links. A missing, example or short key is replaced by a random one
+    kept in DATA_DIR/.secret_key (setup-ubuntu.sh writes a random key into .env)."""
     s = env("SECRET_KEY")
-    if s:
+    if s and s not in PLACEHOLDER_SECRETS and len(s) >= 24:
         return s
     f = DATA_DIR / ".secret_key"
     if f.exists():
@@ -54,6 +59,21 @@ ADMIN_EMAIL = env("ADMIN_EMAIL").lower()        # first admin for a real (non-de
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
 TZ_OFFSET_HOURS = env_int("TZ_OFFSET_HOURS", 9)  # Korea Standard Time
 TOKEN_HOURS = env_int("TOKEN_HOURS", 12)
+FILE_URL_HOURS = env_int("FILE_URL_HOURS", 12)          # signed receipt-image links stop working after this
+# Sign-in throttling: failed attempts in a sliding window, per account and per client address
+LOGIN_WINDOW_MIN = env_int("LOGIN_WINDOW_MIN", 15)
+LOGIN_MAX_FAILS_ACCOUNT = env_int("LOGIN_MAX_FAILS_ACCOUNT", 8)              # one account from one address
+LOGIN_MAX_FAILS_ACCOUNT_TOTAL = env_int("LOGIN_MAX_FAILS_ACCOUNT_TOTAL", 40)  # one account from anywhere
+LOGIN_MAX_FAILS_IP = env_int("LOGIN_MAX_FAILS_IP", 30)
+# Backups of the database (Settings → Backups)
+BACKUPS = env_bool("BACKUPS", True)
+BACKUP_DIR = DATA_DIR / "backups"
+BACKUP_HOUR = env_int("BACKUP_HOUR", 3)                  # business time (KST)
+BACKUP_KEEP = env_int("BACKUP_KEEP", 14)
+# HTTPS certificate check (Settings → HTTPS): a mounted certificate file and/or the HTTPS endpoints next to this app
+CERT_FILE = pathlib.Path(env("CERT_FILE", "/certs/fullchain.crt"))
+TLS_CHECK = env("TLS_CHECK", "caddy:443,app-https:8443")
+PUBLIC_HOST = env("PUBLIC_IP") or env("DOMAIN")
 
 # --- AI providers (keys live only on the server, never in the browser) ---
 AI_PROVIDER = env("AI_PROVIDER", "auto").lower()   # auto | claude | gemini | openai | offline
@@ -83,4 +103,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
 RATES = {"KRW": 1, "USD": 1400, "JPY": 9.5}  # demo exchange rates (Finance converts at the transaction date, §9.2)
-VERSION = "1.0.0"
+VERSION = "1.1.0"

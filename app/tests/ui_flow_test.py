@@ -42,9 +42,22 @@ async def flow():
         await pg.wait_for_selector(".decide")
         await pg.click(".decide button:has-text('Approve')")
         await pg.wait_for_selector("text=Approved")
+        # Admin desk: fix a wrong answer with an FAQ → the regression check re-runs and passes
+        await pg.click("button[aria-label='Sign out']")
+        await pg.click("text=Admin desk")
+        await pg.wait_for_selector(".side a[href='#/quality']")
+        await pg.click(".side a[href='#/quality']")
+        await pg.wait_for_selector(".tabs")
+        await pg.click(".tabs button:has-text('Wrong answers')")
+        await pg.click(".wrong-list button:has-text('Fix with an FAQ') >> nth=0")
+        await pg.fill(".modal textarea", "Reimbursements are paid with the next payroll on the 25th of the month after approval (§12.1).")
+        await pg.click(".modal button:has-text('Publish FAQ')")
+        await pg.wait_for_selector(".reg-result.ok")
+        await pg.click(".tabs button:has-text('Wrong answers')")
+        await pg.wait_for_selector("text=Fixed by FAQ-")
         await b.close()
         assert not errors, errors
-        print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves")
+        print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves → admin fixes a wrong answer (regression passes)")
 
 
 def main():

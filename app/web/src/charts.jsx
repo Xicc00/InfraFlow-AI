@@ -22,10 +22,10 @@ function useTip() {
 const bar = (x, y0, w, h) => (h <= 4 ? `M${x},${y0} v${-h} h${w} v${h} z` : `M${x},${y0} v${-(h - 4)} q0,-4 4,-4 h${w - 8} q4,0 4,4 v${h - 4} z`);
 
 /* vertical bars with optional dashed target lines (labelled in the right margin) */
-export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 230 }) {
+export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 230, max: fixedMax }) {
   const tip = useTip();
   const W = 560, H = height, L = 34, B = 28, T = 18, PR = targets.length ? W - 112 : W - 8;
-  const max = Math.max(1, ...data.map((d) => d.value), ...targets.map((x) => x.value)) * 1.15;
+  const max = fixedMax || Math.max(1, ...data.map((d) => d.value), ...targets.map((x) => x.value)) * 1.15;
   const y = (v) => H - B - (v / max) * (H - B - T);
   const bw = Math.min(56, ((PR - L) / data.length) * 0.55), gap = (PR - L - bw * data.length) / data.length;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((p) => p * max);

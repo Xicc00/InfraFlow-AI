@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
-  LuSettings, LuLogOut, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
+  LuSettings, LuLogOut, LuKeyRound, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
 } from "react-icons/lu";
 import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
@@ -19,6 +19,7 @@ import Knowledge from "./pages/Knowledge.jsx";
 import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
 import Settings from "./pages/Settings.jsx";
+import { AccountModal } from "./pages/settings/Account.jsx";
 
 const NAV = [
   { group: "Workspace", items: [
@@ -129,6 +130,7 @@ function Sidebar({ open, onClose }) {
   const u = me.user;
   const nav = useRef(null);
   const [ind, setInd] = useState(null);
+  const [account, setAccount] = useState(false);
   useLayoutEffect(() => {
     const a = nav.current && nav.current.querySelector("a.on");
     setInd(a ? { y: a.offsetTop, h: a.offsetHeight } : null);
@@ -157,10 +159,12 @@ function Sidebar({ open, onClose }) {
           <div className="me">
             <span className={`avatar r-${u.role}`}>{u.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
             <span className="me-t"><b>{u.name}</b><small>{t(ROLE_LABEL[u.role])} · {t(u.department)}</small></span>
+            <button className="icon-btn" onClick={() => setAccount(true)} title={t("My account")} aria-label={t("My account")}><LuKeyRound /></button>
             <button className="icon-btn" onClick={logout} title={t("Sign out")} aria-label={t("Sign out")}><LuLogOut /></button>
           </div>
         </div>
       </aside>
+      {account && <AccountModal onClose={() => setAccount(false)} />}
     </>
   );
 }
@@ -191,7 +195,7 @@ function App() {
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
   if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Toaster /></>;
 
-  const logout = () => { setToken(null); setMe(false); go("/home"); };
+  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
   const Page = PAGES[route.page] || Home;
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   return (

@@ -1,5 +1,6 @@
 """InfraFlow AI — the web app: API routes from infraflow/api/*, the built React app, security headers, start-up.
 Run:  uvicorn infraflow.main:app --host 0.0.0.0 --port 8000"""
+import asyncio
 import contextlib
 import logging
 import re
@@ -11,7 +12,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import auth, config, db, seed
+from . import auth, backup, config, db, seed
 from .api import account, admin, ask, insights, knowledge, quality, receipts, reports, tickets
 from .config import COMPANY, STATIC_DIR
 
@@ -70,7 +71,10 @@ async def lifespan(app):
         d = db.q1("SELECT id FROM departments ORDER BY id LIMIT 1") or {"id": db.insert("departments", name="Administration", cost_center="CC-9001", pilot=0)}
         db.insert("users", email=config.ADMIN_EMAIL, name="Administrator", role="admin", department_id=d["id"], title="Administrator",
                   pw_hash=auth.hash_pw(config.ADMIN_PASSWORD), pilot=0, created_at=db.now_s())
+    log.info("InfraFlow AI %s · database schema v%s · demo mode %s", config.VERSION, db.version(), config.DEMO_MODE)
+    task = asyncio.create_task(backup.scheduler())
     yield
+    task.cancel()
 
 
 app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, minimum_size=800), Middleware(SecurityHeaders)])

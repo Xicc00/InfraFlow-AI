@@ -47,27 +47,80 @@ cd /opt/infraflow/app && docker compose up -d
 cd /opt/infraflow/app
 docker compose logs -f app                       # see what the server is doing
 docker compose restart app                       # restart
-sudo bash /opt/infraflow/app/deploy/update.sh   # update to the newest version (also restarts the HTTPS service)
-docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backup.tgz /data   # backup database + receipts
+sudo bash /opt/infraflow/app/deploy/update.sh   # update to the newest version (database migrations run by themselves, after a backup)
+docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backup.tgz /data   # full copy: database + receipt images
 ```
 
 Reset the demo data before a presentation: sign in as Admin desk → Settings → **Reset demo data**.
 
-## 6. Optional: HTTPS with a domain
+### Backups and restore
 
-Point a domain (A record) to the server IP, then in `.env` set `DOMAIN=infraflow.example.com` and `PORT=127.0.0.1:8080`, and run
-`docker compose --profile https up -d`. Caddy gets a free certificate automatically. (Phone cameras work over plain HTTP too,
-because receipts are picked with the normal file picker.)
+* The app writes a consistent copy of the database every day at 03:00 (Korean time) into the data volume
+  (`/data/backups`, newest 14 kept) and before every schema update. **Settings → Backups** shows them; the Admin can
+  **Back up now** and download a copy to keep off the server. Receipt images are not inside the database copy — use the
+  `tar` line above for a full off-site copy (e.g. to Alibaba Cloud OSS) once a week.
+* Restore one database copy:
 
-### HTTPS without a domain (certificate for the IP address, e.g. ZeroSSL)
+```bash
+cd /opt/infraflow/app
+docker compose --profile https-ip --profile https --profile https-auto-ip stop    # stop the app (and HTTPS) while restoring
+docker run --rm -v app_infraflow-data:/data alpine sh -c 'ls /data/backups'                   # pick a file
+docker run --rm -v app_infraflow-data:/data alpine sh -c 'cp /data/backups/<file>.db /data/infraflow.db && rm -f /data/infraflow.db-wal /data/infraflow.db-shm'
+sudo bash deploy/update.sh
+```
+
+### Security settings worth knowing
+
+`SECRET_KEY` signs sign-in tokens and receipt links (setup-ubuntu.sh writes a random one; a missing or example key is replaced
+by a random key kept in the data volume). Sessions last `TOKEN_HOURS` (12); receipt links `FILE_URL_HOURS` (12). Sign-in
+throttling: `LOGIN_MAX_FAILS_ACCOUNT` (8 per account and address), `LOGIN_MAX_FAILS_ACCOUNT_TOTAL` (40), `LOGIN_MAX_FAILS_IP`
+(30 per public address) within `LOGIN_WINDOW_MIN` (15). Settings → **Security** shows what is in force and the failed sign-ins.
+
+## 6. HTTPS
+
+Set `HTTPS_MODE` in `.env` and run `sudo bash deploy/update.sh` — it starts the right services and stops the ones that would
+block ports 80/443. **Settings → HTTPS certificate** shows the issuer, the address it covers, the expiry date, whether browsers
+trust it and whether it renews by itself.
+
+| `HTTPS_MODE` | Certificate | Renewal | Needs |
+| --- | --- | --- | --- |
+| `ip-cert` (default when `certs/fullchain.crt` exists) | your own certificate for the IP, e.g. ZeroSSL | **by hand** every 90 days | files in `./certs` |
+| `auto-ip` | Let's Encrypt certificate for the IP address (generally available since Jan 2026) | **automatic** — 6-day certificates, Caddy renews them | `PUBLIC_IP`, `PORT=127.0.0.1:8080`, ports 80 + 443 open |
+| `domain` | Let's Encrypt / ZeroSSL for a domain | automatic (Caddy) | `DOMAIN`, `PORT=127.0.0.1:8080`, an A record |
+
+Phone cameras work over plain HTTP too, because receipts are picked with the normal file picker.
+
+### A. Your own IP certificate (`ip-cert`, e.g. ZeroSSL)
 
 1. Choose **file upload / HTTP** validation. Put the downloaded file on the server:
    `sudo mkdir -p /opt/infraflow/app/well-known/pki-validation` and save it there under its exact name
    (it is then served at `http://<ip>/.well-known/pki-validation/<name>.txt`), then let the CA verify.
 2. When the certificate is issued, put the files in `/opt/infraflow/app/certs/`:
    `cat certificate.crt ca_bundle.crt > fullchain.crt` and `private.key`, then `sudo chmod 644 certs/*`.
-3. Open port **443** in the security group and run `docker compose --profile https-ip up -d`.
+3. Open port **443** in the security group and run `sudo bash deploy/update.sh`.
    `https://<ip>` now works; `http://<ip>` keeps working (and keeps serving renewal files).
+4. Renew before the date shown in Settings: repeat steps 1–2 and run `update.sh`.
+
+### B. Automatic IP certificate (`auto-ip`, Let's Encrypt + Caddy)
+
+Let's Encrypt issues certificates for IP addresses only with its 6-day `shortlived` profile; Caddy requests and renews them
+by itself over ports 80/443. In `.env`:
+
+```
+HTTPS_MODE=auto-ip
+PUBLIC_IP=43.108.56.203
+PORT=127.0.0.1:8080
+```
+
+then `sudo bash deploy/update.sh` and `docker compose logs caddy | grep -i certificate` (about 30 seconds). Notes:
+needs a recent Caddy 2 (the `caddy:2` image); Let's Encrypt allows 5 certificates for the same IP per week, so do not delete
+the `app_caddy` volume; if renewal ever fails there are ~4 days left — Settings shows the days left. To go back, set
+`HTTPS_MODE=ip-cert`, `PORT=80` and run `update.sh` again. **Switch after a presentation, not right before it.**
+
+### C. A domain (`domain`)
+
+Point a domain (A record) to the server IP, then in `.env` set `HTTPS_MODE=domain`, `DOMAIN=infraflow.example.com` and
+`PORT=127.0.0.1:8080`, and run `sudo bash deploy/update.sh`. Caddy gets and renews the certificate automatically.
 
 ## 7. Optional: on-premise model (data never leaves the company)
 
@@ -89,4 +142,7 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 * Semantic search turns on by itself when `GEMINI_API_KEY` is set (`gemini-embedding-001`). For a fully on-premise setup,
   pull a multilingual embedding model (`docker compose exec ollama ollama pull bge-m3`) and set `OPENAI_EMBED_MODEL=bge-m3`.
   The **Knowledge base** page shows how many sections are indexed and has a **Build index** button.
-* Keep the AI limits in `.env`; back up the `app_infraflow-data` volume daily.
+* Keep the AI limits in `.env`. Daily database backups are on by default (Settings → Backups); copy the whole
+  `app_infraflow-data` volume off the server weekly.
+* People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
+  shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).

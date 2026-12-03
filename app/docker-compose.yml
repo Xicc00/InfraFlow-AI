@@ -1,7 +1,9 @@
-# Start:        docker compose up -d --build
+# Start:        docker compose up -d --build            (or: sudo bash deploy/update.sh — picks the HTTPS mode from .env)
 # Local model:  docker compose --profile local-ai up -d   (then set OPENAI_BASE_URL=http://ollama:11434/v1 in .env)
-# HTTPS (domain): set DOMAIN and PORT=127.0.0.1:8080 in .env, then docker compose --profile https up -d
-# HTTPS (IP certificate, e.g. ZeroSSL): put fullchain.crt + private.key in ./certs, then docker compose --profile https-ip up -d
+# HTTPS — set HTTPS_MODE in .env (docs/DEPLOY.md §6):
+#   ip-cert  your own certificate for the IP (e.g. ZeroSSL, 90 days, renewed by hand): ./certs/fullchain.crt + private.key
+#   auto-ip  Caddy + Let's Encrypt IP certificate, renewed automatically (PUBLIC_IP=… and PORT=127.0.0.1:8080)
+#   domain   Caddy + a domain (DOMAIN=… and PORT=127.0.0.1:8080)
 services:
   app:
     build: .
@@ -26,6 +28,7 @@ services:
       DATA_DIR: /data
       WELL_KNOWN_DIR: /well-known
       SEED_DEMO: "false"
+      BACKUPS: "false"                 # the main app container runs the daily backup
     command: ["uvicorn", "infraflow.main:app", "--host", "0.0.0.0", "--port", "8443", "--proxy-headers",
               "--ssl-certfile", "/certs/fullchain.crt", "--ssl-keyfile", "/certs/private.key"]
     ports:
@@ -44,20 +47,25 @@ services:
     volumes:
       - ollama:/root/.ollama
 
-  caddy:             # optional automatic HTTPS (needs a domain pointing at this server)
+  caddy:             # optional automatic HTTPS: HTTPS_MODE=domain (Caddyfile) or HTTPS_MODE=auto-ip (Caddyfile.ip)
     image: caddy:2
-    profiles: ["https"]
+    profiles: ["https", "https-auto-ip"]
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-}
+      PUBLIC_IP: ${PUBLIC_IP:-}
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy:/data
+      - ./deploy/${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy:/data                    # certificates and the ACME account — keep it, or Caddy re-issues on every restart
+      - caddy-config:/config
+    depends_on:
+      - app
 
 volumes:
   infraflow-data:
   ollama:
   caddy:
+  caddy-config:

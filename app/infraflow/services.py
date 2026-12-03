@@ -16,7 +16,7 @@ def has_receipt(e) -> bool:
 
 
 def receipt_url(name):
-    return f"/api/files/{name}?s={auth.sign(name)}" if name else None
+    return auth.file_url(name) if name else None
 
 
 def expense_out(e):

@@ -5,7 +5,7 @@ import re
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import db, embed, kb, lexicon
+from .. import db, embed, kb, lexicon, quality
 from .common import HTTPError, api, body, pid, must, R
 
 
@@ -49,6 +49,7 @@ async def kb_upload(request, user):
     except Exception as e:  # noqa: BLE001 — any parser error becomes a readable message
         raise HTTPError(400, f"Could not read this file: {str(e)[:120]}")
     db.audit(user["id"], "upload", "document", did, filename)
+    quality.run_regression_async(f"Document uploaded: {filename}", user["id"])
     return db.q1("SELECT * FROM documents WHERE id=?", did)
 
 
@@ -63,6 +64,8 @@ async def kb_update(request, user):
         cols["title"] = str(b["title"]).strip()[:160]
     db.update("documents", d["id"], updated_at=db.now_s(), **cols)
     db.audit(user["id"], "update", "document", d["id"], cols)
+    if "status" in cols:
+        quality.run_regression_async(f"Document {'switched on' if cols['status'] == 'active' else 'switched off'}: {d['title']}", user["id"])
     return db.q1("SELECT * FROM documents WHERE id=?", d["id"])
 
 
@@ -71,6 +74,7 @@ async def kb_delete(request, user):
     d = must(db.q1("SELECT * FROM documents WHERE id=?", pid(request)))
     db.ex("DELETE FROM documents WHERE id=?", d["id"])
     db.audit(user["id"], "delete", "document", d["id"], d["title"])
+    quality.run_regression_async(f"Document deleted: {d['title']}", user["id"])
     return {"ok": True}
 
 
@@ -80,6 +84,9 @@ async def kb_delete_chunk(request, user):
     db.ex("DELETE FROM chunks WHERE id=?", c["id"])
     db.ex("UPDATE tickets SET faq_chunk_id=NULL WHERE faq_chunk_id=?", c["id"])
     db.ex("UPDATE documents SET chunks=(SELECT COUNT(*) FROM chunks WHERE doc_id=?) WHERE id=?", c["doc_id"], c["doc_id"])
+    db.ex("UPDATE questions SET fix_chunk_id=NULL WHERE fix_chunk_id=?", c["id"])
+    db.audit(user["id"], "delete", "section", c["id"], f"{c['ref']} {c['title']}")
+    quality.run_regression_async(f"Section deleted: {c['ref']}", user["id"])
     return {"ok": True}
 
 

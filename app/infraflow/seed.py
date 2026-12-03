@@ -3,7 +3,7 @@
 import datetime as dt
 import json
 
-from . import auth, db, kb, rules, services
+from . import auth, db, kb, quality, rules, services
 from .config import DEMO_PASSWORD, SEED_DIR
 
 SAMPLES = {
@@ -111,7 +111,8 @@ def sim_receipts():
 
 def reset():
     with db.tx() as c:
-        for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments", "settings"):
+        for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+                  "settings", "revoked_tokens", "login_failures", "quality_runs", "ocr_reads"):
             c.execute(f"DELETE FROM {t}")
     seed()
 
@@ -173,10 +174,13 @@ def seed():
                                sources=json.dumps(srcs, ensure_ascii=False), topic=f"§{e['topic']}" if e["found"] else "gap",
                                found=1 if e["found"] else 0, csat=e["csat"], provider="pilot", latency_ms=1800 + (i * 137) % 2400,
                                created_at=at(e["week"], i).isoformat()))
-    # Admin spot-check: 50 answers reviewed, 46 correct
+    # Admin spot-check: 50 answers reviewed, 46 correct; the 4 wrong ones were classified but not fixed yet (the live demo fixes one)
     found_ids = [r["id"] for r in db.q("SELECT id FROM questions WHERE found=1 ORDER BY id")][:50]
+    wrong = {7: "wrong_section", 19: "incomplete", 33: "misread", 44: "wrong_section"}
     for j, qid in enumerate(found_ids):
-        db.update("questions", qid, review="wrong" if j in (7, 19, 33, 44) else "correct", reviewed_by=uid["soyeon"])
+        asked = dt.datetime.fromisoformat(db.val("SELECT created_at FROM questions WHERE id=?", qid))
+        db.update("questions", qid, review="wrong" if j in wrong else "correct", review_reason=wrong.get(j), reviewed_by=uid["soyeon"],
+                  reviewed_at=(asked + dt.timedelta(hours=20)).isoformat())
 
     # receipt pre-checks (pilot)
     for w in (1, 2, 3):
@@ -199,6 +203,7 @@ def seed():
             db.update("tickets", tid, status="answered", answer=answer, answered_by=uid["soyeon"], faq_chunk_id=cid, answered_at=ans_at.isoformat())
 
     seed_reports(users, T)
+    quality.run_regression("Baseline: every reviewed answer of the pilot")
     db.audit(None, "seed", "system", None, "Demo data created")
 
 

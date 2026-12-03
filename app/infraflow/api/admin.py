@@ -1,11 +1,17 @@
-"""⑥ Settings: AI engine, people, departments, audit log, demo reset."""
+"""⑥ Settings: AI engine, people (add, deactivate, reset password), departments, security, backups, HTTPS, audit log."""
+import datetime as dt
 import re
+import secrets
+import time
 
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import FileResponse
 
-from .. import ai, auth, config, db, seed
+from .. import ai, auth, backup, config, db, seed, tlsinfo
 from ..config import DEMO_MODE
 from .common import HTTPError, api, body, pid, must, R
+
+PROTECTED_DEMO = {seed.EMAIL.format(k) for k, _ in seed.DEMO_LOGINS}    # the one-click demo accounts stay usable
 
 
 @api("admin", "executive")
@@ -33,8 +39,66 @@ async def admin_ai_test(request, user):
 
 @api("admin", "executive")
 async def admin_users(request, user):
-    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,d.name AS department FROM users u
-                   LEFT JOIN departments d ON d.id=u.department_id ORDER BY d.id, u.role, u.name""")
+    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,
+                          (SELECT MAX(created_at) FROM audit a WHERE a.user_id=u.id AND a.action='login') AS last_login
+                   FROM users u LEFT JOIN departments d ON d.id=u.department_id ORDER BY u.active DESC, d.id, u.role, u.name""")
+
+
+def _other_active_admins(uid):
+    return db.val("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1 AND id!=?", uid) or 0
+
+
+@api("admin")
+async def admin_update_user(request, user):
+    """Deactivate / reactivate an account or change its role. Takes effect on the person's next click."""
+    target = must(db.q1("SELECT * FROM users WHERE id=?", pid(request)))
+    b = await body(request)
+    cols = {}
+    if "active" in b:
+        active = 1 if b["active"] else 0
+        if not active:
+            if target["id"] == user["id"]:
+                raise HTTPError(400, "You cannot deactivate your own account.")
+            if DEMO_MODE and target["email"] in PROTECTED_DEMO:
+                raise HTTPError(403, "The one-click demo accounts cannot be deactivated.")
+            if target["role"] == "admin" and not _other_active_admins(target["id"]):
+                raise HTTPError(400, "Keep at least one active Admin.")
+        cols["active"] = active
+    if "role" in b and b["role"] != target["role"]:
+        if b["role"] not in auth.ROLES:
+            raise HTTPError(400, "Unknown role.")
+        if DEMO_MODE and target["email"] in PROTECTED_DEMO:
+            raise HTTPError(403, "The one-click demo accounts keep their roles.")
+        if target["role"] == "admin" and not _other_active_admins(target["id"]):
+            raise HTTPError(400, "Keep at least one active Admin.")
+        cols["role"] = b["role"]
+    if not cols:
+        return {"ok": True}
+    db.update("users", target["id"], **cols)
+    if cols.get("active") == 0:
+        auth.end_all_sessions(target["id"])
+    db.audit(user["id"], "deactivate" if cols.get("active") == 0 else "reactivate" if cols.get("active") == 1 else "role",
+             "user", target["id"], {**cols, "email": target["email"]})
+    return {"ok": True}
+
+
+def temp_password():
+    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    return "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
+
+
+@api("admin")
+async def admin_reset_password(request, user):
+    """Set a one-time temporary password (shown once to the Admin) and sign the person out everywhere."""
+    target = must(db.q1("SELECT * FROM users WHERE id=?", pid(request)))
+    if DEMO_MODE and target["email"].endswith("@infraflow.demo"):
+        raise HTTPError(403, "Demo accounts keep the shared demo password.")
+    pw = temp_password()
+    db.update("users", target["id"], pw_hash=await run_in_threadpool(auth.hash_pw, pw), pw_changed_at=None)
+    auth.end_all_sessions(target["id"])
+    auth.clear_failures(target["email"])
+    db.audit(user["id"], "reset_password", "user", target["id"], target["email"])
+    return {"temporary_password": pw}
 
 
 @api("admin")
@@ -45,15 +109,17 @@ async def admin_add_user(request, user):
         raise HTTPError(400, "Name and a valid email are required.")
     if b.get("role") not in auth.ROLES:
         raise HTTPError(400, "Unknown role.")
-    if len(b.get("password") or "") < 8:
-        raise HTTPError(400, "Password must be at least 8 characters.")
+    problem = auth.password_problem(b.get("password") or "")
+    if problem:
+        raise HTTPError(400, problem)
     if db.q1("SELECT id FROM users WHERE email=?", email):
         raise HTTPError(409, "A user with this email already exists.")
     d = must(db.q1("SELECT id FROM departments WHERE id=?", int(b.get("department_id") or 0)), "Choose a department.")
     uid = db.insert("users", email=email, name=name, role=b["role"], department_id=d["id"], title=(b.get("title") or "").strip()[:120],
-                    pw_hash=auth.hash_pw(b["password"]), pilot=1 if b.get("pilot") else 0, created_at=db.now_s())
+                    pw_hash=await run_in_threadpool(auth.hash_pw, b["password"]), pilot=1 if b.get("pilot") else 0,
+                    created_at=db.now_s(), active=1, tv=0)
     db.audit(user["id"], "create", "user", uid, email)
-    return auth.load_user(uid)
+    return auth.public_user(auth.load_user(uid))
 
 
 @api("admin", "executive")
@@ -98,6 +164,53 @@ async def admin_audit(request, user):
     return db.q("""SELECT a.*, u.name AS user FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 80""")
 
 
+@api("admin", "executive")
+async def admin_security(request, user):
+    """What protects the accounts, with live numbers (Settings → Security)."""
+    now = time.time()
+    week_ago = (db.now() - dt.timedelta(days=7)).isoformat()
+    return {
+        "hash": {"algorithm": "PBKDF2-HMAC-SHA256", "iterations": auth.ITER,
+                 "older_hashes": sum(1 for r in db.q("SELECT pw_hash FROM users WHERE active=1") if auth.needs_rehash(r["pw_hash"]))},
+        "sessions": {"token_hours": config.TOKEN_HOURS, "revoked_now": db.val("SELECT COUNT(*) FROM revoked_tokens WHERE exp>?", int(now)) or 0},
+        "throttle": {"window_min": config.LOGIN_WINDOW_MIN, "per_account_ip": config.LOGIN_MAX_FAILS_ACCOUNT,
+                     "per_account": config.LOGIN_MAX_FAILS_ACCOUNT_TOTAL, "per_ip": config.LOGIN_MAX_FAILS_IP,
+                     "failed_24h": db.val("SELECT COUNT(*) FROM login_failures WHERE key LIKE 'acct:%' AND at>?", int(now - 86400)) or 0,
+                     "lockouts_7d": db.val("SELECT COUNT(*) FROM audit WHERE action='lockout' AND created_at>?", week_ago) or 0},
+        "files": {"link_hours": config.FILE_URL_HOURS},
+        "accounts": {"active": db.val("SELECT COUNT(*) FROM users WHERE active=1") or 0,
+                     "deactivated": db.val("SELECT COUNT(*) FROM users WHERE active=0") or 0},
+        "ai_limits": {"user_hourly": config.AI_USER_HOURLY_LIMIT, "daily": config.AI_DAILY_LIMIT},
+    }
+
+
+@api("admin", "executive")
+async def admin_backups(request, user):
+    return backup.status()
+
+
+@api("admin")
+async def admin_backup_now(request, user):
+    b = await run_in_threadpool(backup.create, "manual")
+    db.audit(user["id"], "backup", "system", None, b["name"])
+    return backup.status()
+
+
+@api("admin")
+async def admin_backup_download(request, user):
+    p = backup.path_of(request.path_params["name"])
+    if not p:
+        raise HTTPError(404, "Not found.")
+    db.audit(user["id"], "download_backup", "system", None, p.name)
+    return FileResponse(p, media_type="application/vnd.sqlite3", filename=p.name, headers={"Cache-Control": "no-store"})
+
+
+@api("admin", "executive")
+async def admin_https(request, user):
+    force = request.query_params.get("refresh") == "1"
+    return {**await run_in_threadpool(tlsinfo.status, force), "scheme": request.url.scheme}
+
+
 @api("admin")
 async def admin_reset(request, user):
     if not DEMO_MODE:
@@ -112,6 +225,13 @@ routes = [
     R("/api/admin/ai/test", admin_ai_test, ["POST"]),
     R("/api/admin/users", admin_users),
     R("/api/admin/users", admin_add_user, ["POST"]),
+    R("/api/admin/users/{id}", admin_update_user, ["PATCH"]),
+    R("/api/admin/users/{id}/password", admin_reset_password, ["POST"]),
+    R("/api/admin/security", admin_security),
+    R("/api/admin/backups", admin_backups),
+    R("/api/admin/backups", admin_backup_now, ["POST"]),
+    R("/api/admin/backups/{name}", admin_backup_download),
+    R("/api/admin/https", admin_https),
     R("/api/admin/departments", admin_departments),
     R("/api/admin/departments", admin_add_department, ["POST"]),
     R("/api/admin/departments/{id}", admin_update_department, ["PATCH"]),

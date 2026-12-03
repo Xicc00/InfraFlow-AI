@@ -1,22 +1,38 @@
-"""Password hashing (PBKDF2) and signed session tokens (JWT, HS256)."""
+"""Accounts and sessions.
+
+- Passwords: PBKDF2-HMAC-SHA256, 600,000 iterations (OWASP Password Storage Cheat Sheet); older hashes are upgraded
+  the next time the person signs in.
+- Sessions: signed tokens (JWT, HS256) that expire after TOKEN_HOURS. Each token carries an id (jti) and the user's
+  token version (tv). Signing out revokes the jti on the server; "sign out everywhere", a password change, a password
+  reset or deactivating the account bumps tv, which ends every older token at once.
+- Permissions are read from the database on every request (role, department, active), never trusted from the token,
+  so a role change or a deactivation takes effect immediately.
+- Sign-in throttling: failed attempts are counted per account and per client address in a sliding window.
+- Receipt images: links carry an expiry time and an HMAC signature (like a pre-signed S3 URL).
+"""
 import datetime as dt
 import hashlib
 import hmac
+import ipaddress
+import math
 import secrets
+import time
 
 import jwt
 
-from . import db
+from . import config, db
 from .config import SECRET_KEY, TOKEN_HOURS
 
 ROLES = ("employee", "manager", "admin", "executive")
-ITER = 120_000
+ITER = 600_000
+_DUMMY = None
 
 
-def hash_pw(pw: str) -> str:
+# ---------------- passwords ----------------
+def hash_pw(pw: str, iterations: int = ITER) -> str:
     salt = secrets.token_hex(16)
-    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), ITER).hex()
-    return f"pbkdf2${ITER}${salt}${h}"
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), iterations).hex()
+    return f"pbkdf2${iterations}${salt}${h}"
 
 
 def check_pw(pw: str, stored: str) -> bool:
@@ -24,29 +40,138 @@ def check_pw(pw: str, stored: str) -> bool:
         _, it, salt, h = stored.split("$")
         got = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), int(it)).hex()
         return hmac.compare_digest(got, h)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
-def make_token(user_id: int) -> str:
+def needs_rehash(stored: str) -> bool:
+    try:
+        return int(stored.split("$")[1]) < ITER
+    except (IndexError, ValueError, AttributeError):
+        return True
+
+
+def burn_time(pw: str):
+    """Spend the same time as a real check when the email is unknown (no account enumeration by timing)."""
+    global _DUMMY
+    _DUMMY = _DUMMY or hash_pw("x")
+    check_pw(pw, _DUMMY)
+
+
+def password_problem(pw: str):
+    """None if acceptable, else a short reason (shown to the user)."""
+    if len(pw or "") < 10:
+        return "Use at least 10 characters."
+    if (pw or "").lower() in {"password123", "1234567890", "qwerty1234", "infraflow1", "demo123456"} or len(set(pw)) < 4:
+        return "This password is too easy to guess."
+    return None
+
+
+# ---------------- sessions ----------------
+def make_token(user_id: int, tv: int = 0) -> str:
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=TOKEN_HOURS)
-    return jwt.encode({"sub": str(user_id), "exp": exp}, SECRET_KEY, algorithm="HS256")
+    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv}, SECRET_KEY, algorithm="HS256")
+
+
+def decode(token: str):
+    try:
+        return jwt.decode(token, SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+    except jwt.PyJWTError:
+        return None
 
 
 def user_from_token(token: str):
-    try:
-        data = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
-    except jwt.PyJWTError:
+    data = decode(token)
+    if not data:
         return None
-    return load_user(int(data["sub"]))
+    if data.get("jti") and db.q1("SELECT 1 AS x FROM revoked_tokens WHERE jti=?", data["jti"]):
+        return None
+    u = load_user(int(data["sub"]))
+    if not u or not u.get("active", 1) or int(data.get("tv", 0)) != int(u.get("tv") or 0):
+        return None
+    return u
+
+
+def revoke(token: str):
+    """Server-side sign-out: this token stops working now, not when it expires."""
+    data = decode(token)
+    if data and data.get("jti"):
+        db.ex("INSERT OR IGNORE INTO revoked_tokens(jti, exp) VALUES(?,?)", data["jti"], int(data["exp"]))
+    db.ex("DELETE FROM revoked_tokens WHERE exp < ?", int(time.time()))
+
+
+def end_all_sessions(user_id: int):
+    db.ex("UPDATE users SET tv=COALESCE(tv,0)+1 WHERE id=?", user_id)
 
 
 def load_user(user_id: int):
-    return db.q1("""SELECT u.id,u.email,u.name,u.role,u.title,u.department_id,u.pilot,
+    return db.q1("""SELECT u.id,u.email,u.name,u.role,u.title,u.department_id,u.pilot,u.active,u.tv,u.pw_changed_at,
                            d.name AS department, d.cost_center
                     FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?""", user_id)
 
 
-def sign(name: str) -> str:
-    """Signature for receipt image URLs (so <img src> works without an auth header)."""
-    return hmac.new(SECRET_KEY.encode(), name.encode(), hashlib.sha256).hexdigest()[:20]
+def public_user(u):
+    return {k: v for k, v in (u or {}).items() if k not in ("tv",)}
+
+
+# ---------------- sign-in throttling ----------------
+def _keys(email: str, ip: str):
+    """(key, limit) pairs. One guesser from one address is stopped quickly (account + address); the account as a whole
+    only locks after many failures from many places, so nobody can lock a colleague out from a single machine.
+    The per-address key is used for public addresses only: inside a company network many people may share one."""
+    e = (email or "").strip().lower()[:200]
+    keys = [(f"pair:{e}|{ip}", config.LOGIN_MAX_FAILS_ACCOUNT), (f"acct:{e}", config.LOGIN_MAX_FAILS_ACCOUNT_TOTAL)]
+    try:
+        if ipaddress.ip_address(ip).is_global:
+            keys.append((f"ip:{ip}", config.LOGIN_MAX_FAILS_IP))
+    except ValueError:
+        pass
+    return keys
+
+
+def throttled(email: str, ip: str):
+    """Seconds to wait before another attempt is allowed (0 = go ahead)."""
+    now = int(time.time())
+    window = config.LOGIN_WINDOW_MIN * 60
+    wait = 0
+    for key, limit in _keys(email, ip):
+        rows = db.q("SELECT at FROM login_failures WHERE key=? AND at>? ORDER BY at", key, now - window)
+        if len(rows) >= limit:
+            wait = max(wait, rows[len(rows) - limit]["at"] + window - now)
+    return max(wait, 0)
+
+
+def record_failure(email: str, ip: str):
+    now = int(time.time())
+    for key, _ in _keys(email, ip):
+        db.ex("INSERT INTO login_failures(key, at) VALUES(?,?)", key, now)
+    db.ex("DELETE FROM login_failures WHERE at < ?", now - 24 * 3600)
+
+
+def clear_failures(email: str, ip: str = ""):
+    """After a successful sign-in (or a password reset by the Admin desk)."""
+    e = (email or "").strip().lower()[:200]
+    db.ex("DELETE FROM login_failures WHERE key=? OR key LIKE ?", f"acct:{e}", f"pair:{e}|%")
+
+
+def minutes(seconds: int) -> int:
+    return max(1, math.ceil(seconds / 60))
+
+
+# ---------------- signed file links ----------------
+def sign(name: str, exp: int) -> str:
+    return hmac.new(SECRET_KEY.encode(), f"{name}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def file_url(name: str) -> str:
+    """Receipt image link valid for FILE_URL_HOURS (rounded to the hour, so the browser can cache it meanwhile)."""
+    exp = (int(time.time()) // 3600 + 1) * 3600 + config.FILE_URL_HOURS * 3600
+    return f"/api/files/{name}?e={exp}&s={sign(name, exp)}"
+
+
+def file_link_ok(name: str, e: str, s: str) -> bool:
+    try:
+        exp = int(e)
+    except (TypeError, ValueError):
+        return False
+    return exp > time.time() and hmac.compare_digest(sign(name, exp), s or "")

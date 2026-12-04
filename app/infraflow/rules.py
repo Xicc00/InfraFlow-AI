@@ -5,18 +5,19 @@ The AI reads receipts and explains; these rules decide what is within policy.
 import datetime as dt
 import re
 
-from . import fx, holidays, i18n
+from . import fx, holidays, i18n, limits
 
 CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Other"]
 # Tier A = the "Grade 가" cities of the Korean public overseas-travel table (Moscow left out: special travel advisory, §17.1)
 TIER_A = ["tokyo", "new york", "los angeles", "san francisco", "washington", "london", "paris", "geneva", "hong kong", "singapore",
           "도쿄", "뉴욕", "로스앤젤레스", "샌프란시스코", "워싱턴", "런던", "파리", "제네바", "홍콩", "싱가포르",
           "东京", "纽约", "洛杉矶", "旧金山", "华盛顿", "伦敦", "巴黎", "日内瓦", "香港", "新加坡"]
-PER_DIEM_USD = {"A": 100, "other": 70}   # §6.1 — overseas per diem by city tier
+# §6.1 overseas per diem by city tier, §5 hotel caps … — the amounts come from limits.py (Settings → Policy limits)
+PER_DIEM_KEY = {"A": "per_diem_tier_a", "other": "per_diem_overseas"}
 KOREA = ["seoul", "busan", "incheon", "daejeon", "daegu", "gwangju", "ulsan", "suwon", "sejong", "jeju", "seongnam",
          "goyang", "changwon", "pohang", "jeonju", "cheongju", "gangneung", "yeosu", "gyeongju", "korea", "서울", "부산", "대전"]
-CAPS = {"Seoul": (180000, "180,000", "KRW"), "Other Korea": (120000, "120,000", "KRW"),
-        "Overseas Tier A": (250, "250", "USD"), "Overseas Other": (180, "180", "USD")}
+CAP_KEY = {"Seoul": ("hotel_seoul", "KRW"), "Other Korea": ("hotel_korea", "KRW"), "Overseas Tier A": ("hotel_tier_a", "USD"),
+           "Overseas Other": ("hotel_overseas", "USD")}
 USD_FALLBACK = 1400
 # §13.3: merchant types the corporate card must not be used for (most are blocked by the card company anyway)
 # Latin words match whole words only ("Barcelona", "Republic", "Clubhouse Hotel" are not bars or pubs); Korean words match anywhere.
@@ -30,19 +31,32 @@ def usd_rate(on=None):
     return fx.rate("USD", on) or USD_FALLBACK
 
 
+def cap_of(loc):
+    """(amount, shown as, unit) of the §5 nightly cap for a location."""
+    key, unit = CAP_KEY[loc]
+    amount = limits.get(key)
+    return amount, fmt(amount), unit
+
+
+def per_diem_usd(tier):
+    return limits.get(PER_DIEM_KEY.get(tier or "other", "per_diem_overseas"))
+
+
 def cap_krw(loc, on=None):
-    amount, _, unit = CAPS[loc]
+    amount, _, unit = cap_of(loc)
     return amount if unit == "KRW" else amount * usd_rate(on)
 TAXI_REASONS = ["Carrying equipment or samples", "No public transport available"]
 ISSUE_LABEL = {
     "COST_CENTER": "Cost Center Code missing or wrong format (§11)", "LATE": "Submitted more than 30 days after the trip (§10)",
-    "PREAPPROVAL": "Pre-Approval Number missing (§2)", "HOTEL_CAP": "Hotel above the nightly cap (§5)",
+    "PREAPPROVAL": "Pre-Approval Number missing (§2)", "PA_UNKNOWN": "Pre-Approval Number not issued, not approved or another employee's (§2)",
+    "PA_OVER": "Claim more than 20% above the pre-approved estimate (§2.5)", "PA_DATES": "Dates or destination differ from the pre-approval (§2.5)",
+    "HOTEL_CAP": "Hotel above the nightly cap (§5)", "NON_REIMB": "Minibar, movies or other non-reimbursable charges on the bill (§5.3, §20)",
     "TAXI_REASON": "Taxi without a valid reason (§7.2)", "ENT_ATTENDEES": "Client entertainment without attendees / purpose (§8.1)",
-    "ENT_PER_PERSON": "Client entertainment above 50,000 KRW per person (§8.2)",
+    "ENT_PER_PERSON": "Client entertainment above the per-person limit (§8.2)",
     "MEAL_PER_DIEM": "Personal meal claimed separately (per diem, §6.2)", "CURRENCY": "No exchange rate for the currency (§9.2)",
-    "ENT_CARD": "Client entertainment over 30,000 KRW not on the corporate card (§8.8)", "CARD_HOURS": "Corporate card at night, on a weekend or holiday without a reason (§13.7)",
+    "ENT_CARD": "Client entertainment above the card threshold not on the corporate card (§8.8)", "CARD_HOURS": "Corporate card at night, on a weekend or holiday without a reason (§13.7)",
     "CARD_BLOCKED": "Corporate card at a blocked merchant type (§13.3)",
-    "RECEIPT_MISSING": "Receipt missing for 30,000 KRW or more (§9.1)", "DUPLICATE": "Possible duplicate receipt",
+    "RECEIPT_MISSING": "Receipt missing above the receipt threshold (§9.1)", "DUPLICATE": "Possible duplicate receipt",
     "AIR_CLASS": "Business class without approval (§4.2)", "OUTSIDE_TRIP": "Expense date outside the trip dates (§1.2)",
     "FIELDS": "Required report fields missing (§11)",
 }
@@ -108,13 +122,13 @@ MSG = {
     "currency": {"en": "There is no exchange rate for {cur} — ask Finance to add it (Settings → Exchange rates) or correct the currency. Until then the line counts as 0 KRW and the report cannot be submitted.",
                  "ko": "{cur} 환율이 없습니다 — 재무팀에 추가를 요청하거나(설정 → 환율) 통화를 고치세요. 그전까지 이 항목은 0원으로 계산되며 보고서를 제출할 수 없습니다.",
                  "zh": "没有 {cur} 的汇率——请财务添加（设置 → 汇率），或更正币种。在此之前该明细按 0 韩元计算，报销单无法提交。"},
-    "receipt_ok_req": {"en": "Itemized receipt attached (required at 30,000 KRW or more).", "ko": "상세 영수증 첨부됨 (30,000원 이상은 필수).", "zh": "已附明细收据（30,000韩元以上必须提供）。"},
+    "receipt_ok_req": {"en": "Itemized receipt attached (required at {rmin} KRW or more).", "ko": "상세 영수증 첨부됨 ({rmin}원 이상은 필수).", "zh": "已附明细收据（{rmin}韩元以上必须提供）。"},
     "receipt_ok": {"en": "Itemized receipt attached.", "ko": "상세 영수증 첨부됨.", "zh": "已附明细收据。"},
     "receipt_decl": {"en": "No receipt — a Missing Receipt Declaration signed by your Direct Manager is attached (max. 2 per year).",
                      "ko": "영수증 없음 — 직속 상사가 서명한 영수증 분실 확인서를 첨부했습니다 (연 2회까지).", "zh": "无收据——已附直属上级签字的收据遗失声明（每年最多2次）。"},
-    "receipt_missing": {"en": "A receipt is required for {amt} KRW (30,000 KRW or more). Attach it, or use a Missing Receipt Declaration.",
-                        "ko": "{amt}원은 영수증이 필요합니다 (30,000원 이상). 영수증을 첨부하거나 영수증 분실 확인서를 사용하세요.",
-                        "zh": "{amt}韩元需要收据（30,000韩元以上）。请附上收据，或使用收据遗失声明。"},
+    "receipt_missing": {"en": "A receipt is required for {amt} KRW ({rmin} KRW or more). Attach it, or use a Missing Receipt Declaration.",
+                        "ko": "{amt}원은 영수증이 필요합니다 ({rmin}원 이상). 영수증을 첨부하거나 영수증 분실 확인서를 사용하세요.",
+                        "zh": "{amt}韩元需要收据（{rmin}韩元以上）。请附上收据，或使用收据遗失声明。"},
     "outside_trip": {"en": "Used on {date}, outside the trip ({start} – {end}). Only the business portion is paid.",
                      "ko": "{date} 사용 — 출장 기간({start} – {end}) 밖입니다. 업무 관련 부분만 지급됩니다.", "zh": "使用日期 {date} 不在出差期间（{start} – {end}）内，只报销公务部分。"},
     "overseas": {"en": "Overseas expense — the report needs a Pre-Approval Number (PA-YYYY-NNN).",
@@ -131,18 +145,18 @@ MSG = {
                    "ko": "{n}명 식사입니다 — 고객 식사였다면 카테고리를 '고객 접대'로 바꾸세요. 본인 식사는 일비로 처리됩니다.",
                    "zh": "{n}人用餐——如果是招待客户，请把类别改为“客户招待”。本人餐费已包含在每日补贴中。"},
     "meal_self": {"en": "Your own meals are covered by the per diem — don't claim them separately.", "ko": "본인 식사는 일비에 포함됩니다 — 따로 청구하지 마세요.", "zh": "本人餐费已包含在每日补贴中，请勿单独报销。"},
-    "ent_pp_ok": {"en": "{per} KRW per person — within 50,000 KRW.", "ko": "1인당 {per}원 — 50,000원 이내입니다.", "zh": "人均 {per} 韩元——在 50,000 韩元以内。"},
-    "ent_per_person": {"en": "{per} KRW per person for {n} people is above the 50,000 KRW limit ({over} KRW over).",
-                       "ko": "{n}명 기준 1인당 {per}원으로 한도 50,000원을 넘습니다 ({over}원 초과).", "zh": "{n} 人人均 {per} 韩元，超过 50,000 韩元上限（超出 {over} 韩元）。"},
+    "ent_pp_ok": {"en": "{per} KRW per person — within {epp} KRW.", "ko": "1인당 {per}원 — {epp}원 이내입니다.", "zh": "人均 {per} 韩元——在 {epp} 韩元以内。"},
+    "ent_per_person": {"en": "{per} KRW per person for {n} people is above the {epp} KRW limit ({over} KRW over).",
+                       "ko": "{n}명 기준 1인당 {per}원으로 한도 {epp}원을 넘습니다 ({over}원 초과).", "zh": "{n} 人人均 {per} 韩元，超过 {epp} 韩元上限（超出 {over} 韩元）。"},
     "ent_ok": {"en": "Business purpose and {n} attendees listed.", "ko": "업무 목적과 참석자 {n}명이 기재되어 있습니다.", "zh": "已填写业务目的和 {n} 位参加者。"},
     "ent_attendees": {"en": "Add the business purpose and the attendees (name and company).", "ko": "업무 목적과 참석자(이름, 회사)를 입력하세요.", "zh": "请填写业务目的和参加者（姓名和公司）。"},
     "air_class": {"en": "Business class needs a flight over 8 hours and Director level, or written Department Head approval.",
                   "ko": "비즈니스석은 8시간 넘는 비행과 이사급 이상이거나, 부서장의 서면 승인이 필요합니다.", "zh": "商务舱需要飞行超过 8 小时且为总监级以上，或有部门负责人的书面批准。"},
     "air_ok": {"en": "Economy class (default).", "ko": "이코노미석 (기본).", "zh": "经济舱（默认）。"},
-    "ent_card_ok": {"en": "Paid with the corporate card (required above 30,000 KRW).", "ko": "법인카드로 결제했습니다 (30,000원 초과 시 필수).", "zh": "已用公司卡支付（超过 30,000 韩元时必须）。"},
-    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above 30,000 KRW. If it was paid with a corporate card (your own or the department's shared card, §13.1), choose it under Paid with.",
-                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — 30,000원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드(본인 카드 또는 부서 공용카드, §13.1)로 결제했다면 '결제 수단'에서 선택하세요.",
-                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 30,000 韩元时，税法不认可个人卡凭证。如果是用公司卡（本人的或部门共用卡，§13.1）支付的，请在“支付方式”中选择。"},
+    "ent_card_ok": {"en": "Paid with the corporate card (required above {ecard} KRW).", "ko": "법인카드로 결제했습니다 ({ecard}원 초과 시 필수).", "zh": "已用公司卡支付（超过 {ecard} 韩元时必须）。"},
+    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above {ecard} KRW. If it was paid with a corporate card (your own or the department's shared card, §13.1), choose it under Paid with.",
+                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — {ecard}원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드(본인 카드 또는 부서 공용카드, §13.1)로 결제했다면 '결제 수단'에서 선택하세요.",
+                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 {ecard} 韩元时，税法不认可个人卡凭证。如果是用公司卡（本人的或部门共用卡，§13.1）支付的，请在“支付方式”中选择。"},
     "card_blocked": {"en": "\"{merchant}\" looks like a merchant type the corporate card must not be used for (bars, karaoke, golf, saunas, gift certificates…). Explain or repay it to Finance.",
                      "ko": "\"{merchant}\"은(는) 법인카드 사용 제한 업종(주점, 노래방, 골프장, 사우나, 상품권 등)으로 보입니다. 사유를 적거나 재무팀에 반납하세요.",
                      "zh": "“{merchant}”看起来属于公司卡禁止使用的商户类型（酒吧、KTV、高尔夫、桑拿、礼品券等）。请说明理由，或退还给财务。"},
@@ -157,11 +171,31 @@ MSG = {
     "cost_center": {"en": "Cost Center Code must be CC- plus 4 digits (Marketing may call it a budget code, IT a project code).",
                     "ko": "코스트 센터 코드는 CC- 뒤에 숫자 4자리입니다 (마케팅팀은 '예산 코드', IT팀은 '프로젝트 코드'라고도 부릅니다).",
                     "zh": "成本中心代码是 CC- 加 4 位数字（市场部可能叫“预算代码”，IT 部叫“项目代码”）。"},
+    "non_reimb": {"en": "The bill includes {items} ({amt} {cur}) that the policy does not reimburse (§5.3, §20.1) — claim the total without it.",
+                  "ko": "청구서에 규정상 지급되지 않는 항목 {items}({amt} {cur})이(가) 포함되어 있습니다 (§5.3, §20.1) — 이 금액을 빼고 청구하세요.",
+                  "zh": "账单中含有政策不予报销的项目 {items}（{amt} {cur}）（§5.3、§20.1）——请扣除后再报销。"},
+    "non_reimb_ok": {"en": "{items} ({amt} {cur}) taken out of the claim (§5.3, §20.1).", "ko": "{items}({amt} {cur})을(를) 청구액에서 뺐습니다 (§5.3, §20.1).",
+                     "zh": "已从报销金额中扣除 {items}（{amt} {cur}）（§5.3、§20.1）。"},
     "pa_ok": {"en": "Pre-Approval {pa}.", "ko": "사전 승인 {pa}.", "zh": "事前审批 {pa}。"},
+    "pa_unknown": {"en": "{pa} is not a Pre-Approval Number issued by the system. Request the trip under Reports → Trip pre-approval, or correct the number.",
+                   "ko": "{pa}은(는) 시스템이 발급한 사전 승인 번호가 아닙니다. 보고서 → 출장 사전 승인에서 신청하거나 번호를 고치세요.",
+                   "zh": "{pa} 不是系统签发的事前审批编号。请在“报销单 → 出差事前审批”中申请，或更正编号。"},
+    "pa_pending": {"en": "Pre-approval {pa} is still waiting for your manager's approval.", "ko": "사전 승인 {pa}이(가) 아직 상사의 승인을 기다리고 있습니다.",
+                   "zh": "事前审批 {pa} 仍在等待上级批准。"},
+    "pa_closed": {"en": "Pre-approval {pa} was not approved or was cancelled.", "ko": "사전 승인 {pa}은(는) 승인되지 않았거나 취소되었습니다.",
+                  "zh": "事前审批 {pa} 未获批准或已取消。"},
+    "pa_other": {"en": "Pre-approval {pa} was issued to another employee.", "ko": "사전 승인 {pa}은(는) 다른 직원에게 발급된 번호입니다.",
+                 "zh": "事前审批 {pa} 是签发给其他员工的。"},
+    "pa_over": {"en": "The claim is {pct}% above the pre-approved estimate of {est} KRW — update the pre-approval (§2.5).",
+                "ko": "청구액이 사전 승인 예상액 {est}원보다 {pct}% 많습니다 — 사전 승인을 변경하세요 (§2.5).",
+                "zh": "报销金额比事前审批的预计 {est} 韩元高 {pct}%——请更新事前审批（§2.5）。"},
+    "pa_dates": {"en": "Dates or destination differ from pre-approval {pa} — update the request (§2.5).",
+                 "ko": "날짜 또는 목적지가 사전 승인 {pa}과(와) 다릅니다 — 신청 내용을 변경하세요 (§2.5).",
+                 "zh": "日期或目的地与事前审批 {pa} 不一致——请更新申请（§2.5）。"},
     "pa_overseas": {"en": "Overseas trips need a Pre-Approval Number (PA-YYYY-NNN), requested 10 business days before departure.",
                     "ko": "해외 출장은 출발 10영업일 전에 신청한 사전 승인 번호(PA-YYYY-NNN)가 필요합니다.", "zh": "海外出差需要事前审批编号（PA-YYYY-NNN），须在出发前 10 个工作日申请。"},
-    "pa_domestic": {"en": "Domestic trip over 1,000,000 KRW ({total} KRW) needs a Pre-Approval Number.",
-                    "ko": "1,000,000원을 넘는 국내 출장({total}원)은 사전 승인 번호가 필요합니다.", "zh": "超过 1,000,000 韩元的国内出差（{total} 韩元）需要事前审批编号。"},
+    "pa_domestic": {"en": "Domestic trip over {pad} KRW ({total} KRW) needs a Pre-Approval Number.",
+                    "ko": "{pad}원을 넘는 국내 출장({total}원)은 사전 승인 번호가 필요합니다.", "zh": "超过 {pad} 韩元的国内出差（{total} 韩元）需要事前审批编号。"},
     "late_90": {"en": "{age} days after the trip — reports after 90 days are not reimbursed.", "ko": "출장 후 {age}일 — 90일이 지난 보고서는 지급되지 않습니다.", "zh": "出差结束已 {age} 天——超过 90 天的报销单不予报销。"},
     "late_30": {"en": "{age} days after the trip — needs Department Head approval (added to the approval chain).",
                 "ko": "출장 후 {age}일 — 부서장 승인이 필요합니다 (결재선에 추가됨).", "zh": "出差结束已 {age} 天——需要部门负责人批准（已加入审批流程）。"},
@@ -170,13 +204,19 @@ MSG = {
     "no_lines": {"en": "No expense lines yet — add receipts from your inbox (the per diem is added automatically).",
                  "ko": "아직 경비 항목이 없습니다 — 영수증함에서 추가하세요 (일비는 자동으로 추가됩니다).", "zh": "还没有费用明细——请从收据箱添加（每日补贴会自动加上）。"},
     "per_diem": {"en": "{days} day(s) × {rate}", "ko": "{days}일 × {rate}", "zh": "{days} 天 × {rate}"},
-    "per_diem_meals": {"en": " − 30% on {m} day(s) with meals provided", "ko": " − 식사 제공 {m}일 30% 차감", "zh": "，提供餐食的 {m} 天减 30%"},
+    "per_diem_meals": {"en": " − {mred}% on {m} day(s) with meals provided", "ko": " − 식사 제공 {m}일 {mred}% 차감", "zh": "，提供餐食的 {m} 天减 {mred}%"},
 }
 TRANSLATED_VALS = ("loc", "reason", "when")
 
 
+def limit_vals():
+    """Current limits for message placeholders ({rmin} KRW receipt threshold …)."""
+    return {"rmin": fmt(limits.get("receipt_min")), "epp": fmt(limits.get("ent_per_person")), "ecard": fmt(limits.get("ent_card_min")),
+            "pad": fmt(limits.get("pa_domestic")), "mred": fmt(limits.get("meal_reduction"))}
+
+
 def render(key: str, vals: dict) -> str:
-    v = dict(vals or {})
+    v = {**limit_vals(), **(vals or {})}
     for k in TRANSLATED_VALS:
         if k in v:
             v[k] = i18n.w(v[k])
@@ -184,6 +224,8 @@ def render(key: str, vals: dict) -> str:
         v["cap"] = i18n.money(v.pop("cap_num"), v.pop("cap_unit", "KRW"))
     if "fields" in v:
         v["fields"] = i18n.join(i18n.w(f) for f in v["fields"])
+    if isinstance(v.get("items"), list):
+        v["items"] = i18n.join(i18n.w(x) for x in v["items"])
     return i18n.pick(MSG[key]).format(**v)
 
 
@@ -220,8 +262,8 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
         krw = 0
     korea, loc = loc_info(f)
     if has_receipt:
-        add("RECEIPT_OK", "ok", "receipt_ok_req" if krw >= 30000 else "receipt_ok", "§9.1")
-    elif krw >= 30000:
+        add("RECEIPT_OK", "ok", "receipt_ok_req" if krw >= limits.get("receipt_min") else "receipt_ok", "§9.1")
+    elif krw >= limits.get("receipt_min"):
         if extra.get("missingDeclaration"):
             add("RECEIPT_MISSING", "warn", "receipt_decl", "§9.3")
         else:
@@ -232,11 +274,20 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("OUTSIDE_TRIP", "warn", "outside_trip", "§1.2", date=d.isoformat(), start=str(trip["start"]), end=str(trip["end"]))
     if not korea:
         add("OVERSEAS", "info", "overseas", "§2.1")
+    excl = [x for x in (extra.get("excluded") or []) if isinstance(x, dict) and x.get("amount")]
+    if excl:
+        items = [str(x.get("item") or "") for x in excl]          # stored in English, translated when shown (render)
+        amt = sum(float(x["amount"]) for x in excl)
+        shown = fmt(amt) if f["currency"] in ("KRW", "JPY") else f"{amt:,.2f}"
+        if extra.get("excludedApplied"):
+            add("NON_REIMB_OK", "ok", "non_reimb_ok", "§5.3, §20.1", items=items, amt=shown, cur=f["currency"])
+        else:
+            add("NON_REIMB", "warn", "non_reimb", "§5.3, §20.1", "excluded", items=items, amt=shown, cur=f["currency"])
     cat = f["category"]
     if cat == "Hotel":
         n = max(1, f.get("nights") or 1)
         per = krw / n
-        cap = (cap_krw(loc, f["date"]),) + CAPS[loc][1:]
+        cap = (cap_krw(loc, f["date"]),) + cap_of(loc)[1:]
         if per <= cap[0]:
             add("HOTEL_OK", "ok", "hotel_ok", "§5", per=fmt(per), cap_num=cap[1], cap_unit=cap[2], loc=loc)
         else:
@@ -261,16 +312,17 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
     elif cat == "Client Entertainment":
         n = max(1, f.get("persons") or 1)
         per = krw / n
-        if per <= 50000:
+        epp = limits.get("ent_per_person")
+        if per <= epp:
             add("ENT_PP_OK", "ok", "ent_pp_ok", "§8.2", per=fmt(per))
         else:
-            add("ENT_PER_PERSON", "warn", "ent_per_person", "§8.2", per=fmt(per), n=n, over=fmt(krw - 50000 * n))
+            add("ENT_PER_PERSON", "warn", "ent_per_person", "§8.2", per=fmt(per), n=n, over=fmt(krw - epp * n))
         names = [x for x in (extra.get("attendees") or "").split(",") if x.strip()]
         if len(names) >= 2 and len((extra.get("purpose") or "").strip()) >= 5:
             add("ENT_OK", "ok", "ent_ok", "§8.1", n=len(names))
         else:
             add("ENT_ATTENDEES", "error", "ent_attendees", "§8.1", "ent")
-        if krw > 30000:
+        if krw > limits.get("ent_card_min"):
             if payment == "corporate":
                 add("ENT_CARD_OK", "ok", "ent_card_ok", "§8.8")
             else:
@@ -319,9 +371,9 @@ def per_diem(report) -> dict:
     days = (e - s).days + 1
     overseas = bool(report.get("overseas"))
     tier = ("A" if is_tier_a(report.get("destination")) else "other") if overseas else ""
-    rate = PER_DIEM_USD[tier] * usd_rate(report.get("start_date")) if overseas else 50000
+    rate = per_diem_usd(tier) * usd_rate(report.get("start_date")) if overseas else limits.get("per_diem_domestic")
     meals = min(days, max(0, int(report.get("meals_provided") or 0)))
-    total = round(rate * days - rate * 0.3 * meals)
+    total = round(rate * days - rate * limits.get("meal_reduction") / 100 * meals)
     return {"days": days, "rate_krw": rate, "total_krw": total, "meals": meals, "overseas": overseas, "tier": tier,
             "label": per_diem_label(days, meals, overseas, tier)}
 
@@ -332,20 +384,20 @@ def is_tier_a(place) -> bool:
 
 
 def per_diem_label(days, meals, overseas, tier="other"):
-    rate = i18n.money(str(PER_DIEM_USD.get(tier or "other", 70)), "USD") if overseas else i18n.money("50,000")
+    rate = i18n.money(fmt(per_diem_usd(tier)), "USD") if overseas else i18n.money(fmt(limits.get("per_diem_domestic")))
     return render("per_diem", {"days": days, "rate": rate}) + (render("per_diem_meals", {"m": meals}) if meals else "")
 
 
 def chain_for(total_krw: int, late=False):
     steps = [("Direct Manager", "manager")]
-    if total_krw > 1_000_000 or late:
+    if total_krw > limits.get("chain_head") or late:
         steps.append(("Department Head", "head"))
-    if total_krw > 5_000_000:
+    if total_krw > limits.get("chain_fd"):
         steps.append(("Finance Director", "finance"))
     return steps
 
 
-def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None):
+def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None, trip=None):
     """Report-level pre-check (what the approver will see). Returns items, totals and the approval chain."""
     items = []
     def add(i, sev, key, ref, **vals):
@@ -364,11 +416,32 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
     corporate = sum(e.get("amount_krw") or 0 for e in expenses if (e.get("payment") or "personal") == "corporate")
     advance = int(report.get("advance_krw") or 0) if report.get("advance_status") in ("paid", "settled") else 0
     payout = total - corporate - advance          # §12.3 corporate card lines are not reimbursed; §12.4 / §14.3 advance first
-    pa_ok = bool(re.match(r"^PA-\d{4}-\d{3}$", (report.get("preapproval") or "").strip()))
-    if report.get("overseas"):
-        add("PA_OK", "ok", "pa_ok", "§2.1", pa=report["preapproval"]) if pa_ok else add("PREAPPROVAL", "error", "pa_overseas", "§2.1")
-    elif total > 1_000_000:
-        add("PA_OK", "ok", "pa_ok", "§2.2", pa=report["preapproval"]) if pa_ok else add("PREAPPROVAL", "error", "pa_domestic", "§2.2", total=fmt(total))
+    pa = (report.get("preapproval") or "").strip().upper()
+    pa_ref = "§2.1" if report.get("overseas") else "§2.2"
+    if re.match(r"^PA-\d{4}-\d{3}$", pa):
+        # the number must be one the system issued (trip pre-approval), approved, for this employee
+        if not trip:
+            add("PA_UNKNOWN", "error", "pa_unknown", pa_ref, pa=pa)
+        elif trip["status"] == "submitted":
+            add("PA_UNKNOWN", "error", "pa_pending", pa_ref, pa=pa)
+        elif trip["status"] != "approved":
+            add("PA_UNKNOWN", "error", "pa_closed", pa_ref, pa=pa)
+        elif trip["user_id"] != report.get("user_id") and trip.get("est_total"):
+            add("PA_UNKNOWN", "error", "pa_other", pa_ref, pa=pa)
+        else:
+            add("PA_OK", "ok", "pa_ok", pa_ref, pa=pa)
+            est = int(trip.get("est_total") or 0)
+            if est and total > est * 1.2:
+                add("PA_OVER", "warn", "pa_over", "§2.5", pct=round((total - est) * 100 / est), est=fmt(est))
+            s_, e_ = parse_date(report.get("start_date")), parse_date(report.get("end_date"))
+            ts_, te_ = parse_date(trip.get("start_date")), parse_date(trip.get("end_date"))
+            other_place = (trip.get("destination") or "").strip().lower() not in (report.get("destination") or "").strip().lower()
+            if est and ((s_ and ts_ and s_ < ts_) or (e_ and te_ and e_ > te_) or other_place):
+                add("PA_DATES", "warn", "pa_dates", "§2.5", pa=pa)
+    elif report.get("overseas"):
+        add("PREAPPROVAL", "error", "pa_overseas", "§2.1")
+    elif total > limits.get("pa_domestic"):
+        add("PREAPPROVAL", "error", "pa_domestic", "§2.2", total=fmt(total))
     end = parse_date(report.get("end_date"))
     late = False
     ref_day = submitted_on or today
@@ -407,8 +480,8 @@ def localize_pre(pre: dict) -> dict:
     pre["items"] = localize(pre.get("items"))
     pd = pre.get("per_diem") or {}
     if pd.get("days"):
-        overseas = pd.get("overseas", pd.get("rate_krw", 0) > 50000)
-        tier = pd.get("tier") or ("A" if pd.get("rate_krw", 0) >= PER_DIEM_USD["A"] * USD_FALLBACK else "other")
+        overseas = pd.get("overseas", pd.get("rate_krw", 0) > limits.get("per_diem_domestic"))
+        tier = pd.get("tier") or ("A" if pd.get("rate_krw", 0) >= per_diem_usd("A") * USD_FALLBACK else "other")
         pre["per_diem"] = {**pd, "label": per_diem_label(pd["days"], pd.get("meals", 0), overseas, tier)}
     pre["chain_labels"] = [i18n.w(c) for c in pre.get("chain", [])]
     return pre

@@ -1,36 +1,35 @@
 import { t } from "../../i18n.js";
-import { useRef, useState } from "react";
-import { LuCamera, LuUpload, LuReceipt, LuTrash2, LuInbox } from "react-icons/lu";
-import { api, fdate, fileToDataURL, krw, num, toast, useApi } from "../../lib.jsx";
+import { useEffect, useRef, useState } from "react";
+import { LuCamera, LuUpload, LuReceipt, LuTrash2, LuInbox, LuFileText } from "react-icons/lu";
+import { api, fdate, fileToDataURL, krw, num, pdfToDataURL, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, Empty, PageHead, Spinner, Typing, Verdict } from "../../ui.jsx";
 import { CAT_ICON } from "./ExpenseFields.jsx";
 import { ScanPanel } from "./ScanPanel.jsx";
+import { clearScan, markSaved, startScan, useScan } from "./scanStore.js";
 
 export default function Receipts() {
   const samples = useApi("/api/samples");
   const inbox = useApi("/api/expenses");
   const reps = useApi("/api/reports");
-  const [scan, setScan] = useState(null);
-  const [reading, setReading] = useState(null);
+  const { scan, reading } = useScan();
+  useEffect(() => { if (scan && scan.saved) clearScan(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [over, setOver] = useState(false);
   const fileRef = useRef(null), camRef = useRef(null);
   const editable = (reps.data || []).filter((r) => ["draft", "returned"].includes(r.status));
 
-  const start = async (body, preview) => {
-    setScan(null); setReading(preview);
-    try { setScan(await api("/api/receipts/scan", { method: "POST", body })); }
-    catch (e) { toast(e.message, "bad"); }
-    setReading(null);
-  };
+  const start = (body, preview) => startScan(body, preview);
   const onFile = async (file) => {
     if (!file) return;
-    try { const d = await fileToDataURL(file); start({ image: d }, d); } catch (e) { toast(e.message, "bad"); }
+    try {
+      if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) { const d = await pdfToDataURL(file); start({ pdf: d }, "pdf"); }
+      else { const d = await fileToDataURL(file); start({ image: d }, d); }
+    } catch (e) { toast(e.message, "bad"); }
   };
   const move = async (e, rid) => {
     try { await api(`/api/expenses/${e.id}`, { method: "PATCH", body: { report_id: Number(rid) } }); toast(t("Moved to the report")); inbox.reload(); }
     catch (x) { toast(x.message, "bad"); }
   };
-  const del = async (e) => { if (!confirm(t("Delete this receipt?"))) return; await api(`/api/expenses/${e.id}`, { method: "DELETE" }); inbox.reload(); };
+  const del = async (e) => { if (!confirm(t("Delete this receipt?"))) return; try { await api(`/api/expenses/${e.id}`, { method: "DELETE" }); inbox.reload(); } catch (x) { toast(x.message, "bad"); } };
 
   return (
     <>
@@ -41,17 +40,18 @@ export default function Receipts() {
             onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && fileRef.current.click()}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}>
-            <LuUpload /><b>{t("Drop a receipt photo here")}</b><span className="muted small">{t("or click to choose · JPG / PNG · resized in your browser before upload")}</span>
+            <LuUpload /><b>{t("Drop a receipt photo or PDF here")}</b><span className="muted small">{t("or click to choose · JPG / PNG (resized in your browser) · PDF e-receipts: hotel folios, e-tickets, invoices")}</span>
             <div className="row gap center" onClick={(e) => e.stopPropagation()}>
               <Btn icon={LuCamera} onClick={() => camRef.current.click()}>{t("Take a photo")}</Btn>
             </div>
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
+            <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
           </div>
           <Card title={t("Try a sample receipt")} sub={t("Fictional receipts for the demo")}>
             <div className="samples">
               {(samples.data || []).map((s) => (
-                <button key={s.key} onClick={() => start({ sample: s.key }, s.url)}><img src={s.url} alt="" />{t(s.label)}</button>
+                <button key={s.key} onClick={() => start({ sample: s.key }, s.kind === "pdf" ? "pdf" : s.url)}>
+                  {s.kind === "pdf" ? <span className="pdf-tile"><LuFileText /><b>PDF</b></span> : <img src={s.url} alt="" />}{t(s.label)}</button>
               ))}
             </div>
           </Card>
@@ -60,10 +60,10 @@ export default function Receipts() {
       {reading && (
         <Card className="scan">
           <div className="steps"><span className="done">{t("1 Upload")}</span><span className="on">{t("2 AI reads it")}</span><span>{t("3 Rules check")}</span></div>
-          <div className="scan-grid reading"><div className="scan-img"><img src={reading} alt={t("Receipt being read")} /><div className="scanline" /></div><div><Typing /> <span className="muted">{t("Reading merchant, date, total, currency…")}</span></div></div>
+          <div className="scan-grid reading"><div className="scan-img">{reading === "pdf" ? <span className="pdf-tile big"><LuFileText /><b>PDF</b></span> : <img src={reading} alt={t("Receipt being read")} />}<div className="scanline" /></div><div><Typing /> <span className="muted">{t("Reading merchant, date, total, currency…")}</span></div></div>
         </Card>
       )}
-      {scan && <ScanPanel scan={scan} reports={editable} onClose={() => setScan(null)} onSaved={() => { inbox.reload(); reps.reload(); }} />}
+      {scan && <ScanPanel key={scan.receipt || scan.receipt_hash} scan={scan} reports={editable} onClose={clearScan} onSaved={() => { markSaved(); inbox.reload(); reps.reload(); }} />}
 
       <Card title={<><LuInbox /> {t("Receipt inbox")}</>} sub={t("Checked receipts not yet in a report")} pad={false}>
         {inbox.loading ? <div className="card-b"><Spinner /></div> : (inbox.data || []).length === 0 ? (

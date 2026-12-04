@@ -4,11 +4,10 @@ import csv
 import datetime as dt
 import io
 
-from . import db, holidays, notify, rules, services
+from . import db, holidays, limits, notify, rules, services
 
-ADVANCE_SHARE = 0.7           # §14.1: up to 70 % of the estimated cost
 ADVANCE_MIN_DAYS = 5          # §14.1: overseas trips of 5 days or more …
-ADVANCE_MIN_ESTIMATE = 2_000_000   # … or an estimated total over 2,000,000 KRW
+# §14.1 share (70 %) and minimum estimate (2,000,000 KRW) come from limits.py
 ADVANCE_LEAD_DAYS = 5         # §14.2: requested at least 5 business days before departure
 
 
@@ -78,8 +77,8 @@ def advance_rule(r, user, estimate):
     if too_late(r):
         return "An advance must be requested at least 5 business days before departure (§14.2)."
     days = (e - s).days + 1 if s and e and e >= s else 0
-    if not ((r.get("overseas") and days >= ADVANCE_MIN_DAYS) or estimate > ADVANCE_MIN_ESTIMATE):
-        return "An advance is for overseas trips of 5 days or more, or trips estimated over 2,000,000 KRW (§14.1)."
+    if not ((r.get("overseas") and days >= ADVANCE_MIN_DAYS) or estimate > limits.get("advance_min_estimate")):
+        return "An advance is for overseas trips of 5 days or more, or trips with an estimated total above the §14.1 amount."
     return None
 
 
@@ -95,9 +94,9 @@ def request_advance(r, user, estimate, amount):
     why = advance_rule(r, user, estimate)
     if why:
         raise ValueError(why)
-    cap = int(estimate * ADVANCE_SHARE)
+    cap = int(estimate * limits.get("advance_pct") / 100)
     if amount <= 0 or amount > cap:
-        raise ValueError("The advance can be at most 70% of the estimated cost (§14.1).")
+        raise ValueError("The advance is above the share of the estimated cost that §14.1 allows.")
     db.update("reports", r["id"], advance_estimate_krw=int(estimate), advance_krw=int(amount), advance_status="requested",
               advance_requested_at=db.now_s())
     db.audit(user["id"], "advance_request", "report", r["id"], f"{rules.fmt(amount)} KRW")
@@ -140,12 +139,27 @@ def flag_overdue_advances():
 
 
 # ---------------- files for payroll and accounting ----------------
+_FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")   # incl. full-width ＝＋－＠
+
+
+def safe_cell(v):
+    """OWASP CSV injection: text that Excel would run as a formula (=HYPERLINK(...), +cmd, @SUM ...) gets a leading
+    apostrophe, so it is shown as text. Numbers — negative amounts too — stay numbers."""
+    if isinstance(v, str) and v and v.startswith(_FORMULA):
+        try:
+            float(v.replace(",", ""))
+            return v
+        except ValueError:
+            return "'" + v
+    return v
+
+
 def _csv(header, rows):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(header)
-    w.writerows(rows)
-    return "﻿" + buf.getvalue()          # BOM: Excel opens Korean text correctly
+    w.writerows([safe_cell(v) for v in row] for row in rows)
+    return "\ufeff" + buf.getvalue()          # BOM: Excel opens Korean text correctly
 
 
 def select(ids=None, pay_date_=None, status=("approved",)):

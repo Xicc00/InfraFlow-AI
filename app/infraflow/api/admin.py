@@ -7,20 +7,22 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse
 
-from .. import ai, auth, backup, config, db, fx, holidays, jobs, notify, rules, seed, tlsinfo
+from .. import ai, auth, backup, config, db, fx, holidays, jobs, limits, notify, rules, seed, tlsinfo
 from ..config import DEMO_MODE
-from .common import HTTPError, api, body, pid, must, R
+from .common import HTTPError, api, body, pid, must, no_demo, R
 
 PROTECTED_DEMO = {seed.EMAIL.format(k) for k, _ in seed.DEMO_LOGINS}    # the one-click demo accounts stay usable
 
 
 @api("admin", "executive")
 async def admin_ai(request, user):
-    return {**ai.status(), "limits": {"user_hourly": config.AI_USER_HOURLY_LIMIT, "daily": config.AI_DAILY_LIMIT}, "demo_mode": DEMO_MODE}
+    return {**ai.status(), "limits": {"user_hourly": config.AI_USER_HOURLY_LIMIT, "daily": config.AI_DAILY_LIMIT}, "demo_mode": DEMO_MODE,
+            "demo_locks": config.DEMO_LOCKS}
 
 
 @api("admin")
 async def admin_ai_set(request, user):
+    no_demo()                                   # one visitor must not switch the AI off for everyone
     p = (await body(request)).get("provider")
     if p not in ("auto", "offline", *ai.PROVIDERS):
         raise HTTPError(400, "Unknown provider.")
@@ -165,7 +167,8 @@ async def admin_update_department(request, user):
 
 @api("admin", "executive")
 async def admin_audit(request, user):
-    return db.q("""SELECT a.*, u.name AS user FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 80""")
+    rows = db.q("""SELECT a.*, u.name AS user FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 80""")
+    return [{**r, "detail": auth.mask_ips(r["detail"])} for r in rows]
 
 
 @api("admin", "executive")
@@ -202,6 +205,7 @@ async def admin_backup_now(request, user):
 
 @api("admin")
 async def admin_backup_download(request, user):
+    no_demo()                                   # a backup is the whole database: every visitor's questions and sign-ins
     p = backup.path_of(request.path_params["name"])
     if not p:
         raise HTTPError(404, "Not found.")
@@ -294,10 +298,36 @@ async def admin_job_run(request, user):
     return {**out, "jobs": jobs.status()}
 
 
+@api("admin", "executive")
+async def admin_limits(request, user):
+    """Settings → Policy limits: every amount the rules check, next to the number the active policy text states."""
+    return {"items": limits.consistency()}
+
+
+@api("admin")
+async def admin_limits_set(request, user):
+    b = await body(request)
+    try:
+        if b.get("from_policy"):
+            changed = limits.sync_from_policy(b["from_policy"], user["id"])
+        else:
+            limits.set_values(b.get("values") or {}, user["id"])
+            changed = b.get("values") or {}
+    except (ValueError, TypeError) as e:
+        raise HTTPError(400, str(e) if isinstance(e, ValueError) else "Enter a number.")
+    return {"items": limits.consistency(), "changed": changed}
+
+
+_last_reset = {"at": 0.0}
+
+
 @api("admin")
 async def admin_reset(request, user):
     if not DEMO_MODE:
         raise HTTPError(403, "Reset is only available in demo mode.")
+    if config.DEMO_LOCKS and time.time() - _last_reset["at"] < 300:   # one visitor cannot keep resetting the demo under everyone else
+        raise HTTPError(429, "The demo was reset a moment ago. Please wait a few minutes.")
+    _last_reset["at"] = time.time()
     await run_in_threadpool(seed.reset)
     return {"ok": True}
 
@@ -322,6 +352,8 @@ routes = [
     R("/api/admin/notifications/test", admin_notifications_test, ["POST"]),
     R("/api/admin/jobs", admin_jobs),
     R("/api/admin/holidays", admin_holidays),
+    R("/api/admin/limits", admin_limits),
+    R("/api/admin/limits", admin_limits_set, ["PUT"]),
     R("/api/admin/jobs/{name}", admin_job_run, ["POST"]),
     R("/api/admin/departments", admin_departments),
     R("/api/admin/departments", admin_add_department, ["POST"]),

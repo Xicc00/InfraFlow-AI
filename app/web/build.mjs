@@ -46,3 +46,14 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
 </html>
 `);
 for (const f of fs.readdirSync(out)) console.log(`  ${f.padEnd(28)} ${(fs.statSync(path.join(out, f)).size / 1024).toFixed(1)} kB`);
+
+// Fingerprint of the source the bundle was built from: tests/bundle_test.py fails when JSX or CSS changed after the
+// last build, so a pushed change never reaches the server as an old bundle (the server does not build the web app).
+import crypto from "node:crypto";
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+const sources = [...walk(path.join(here, "src")), path.join(here, "build.mjs"), path.join(here, "package.json")]
+  .map((f) => path.relative(here, f).split(path.sep).join("/")).sort();
+const h = crypto.createHash("sha256");
+// line endings normalised: a checkout on Windows (CRLF) gives the same fingerprint as Linux
+for (const f of sources) { h.update(f + "\0"); h.update(fs.readFileSync(path.join(here, f)).toString("latin1").replace(/\r\n/g, "\n"), "latin1"); h.update("\0"); }
+fs.writeFileSync(path.join(out, "build-info.json"), JSON.stringify({ source_sha256: h.digest("hex"), files: sources.length, app: js, style: css }, null, 1) + "\n");

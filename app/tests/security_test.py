@@ -127,24 +127,28 @@ def demo_server_checks(tmp):
         assert err.code == 413, err.code
     print("✓ 12 MB request limit (also for chunked uploads)")
 
-    # backups
+    # public demo: nothing a visitor does as "Admin" can take data away or change things for every other visitor
     st = call("POST", "/api/admin/backups", soyeon, {})
     assert st["count"] >= 1 and st["last"]["kind"] == "manual" and st["schema_version"] >= 2, st
-    data = call("GET", f"/api/admin/backups/{st['last']['name']}", soyeon, raw=True)
-    assert data[:16] == b"SQLite format 3\x00"
-    call("GET", "/api/admin/backups/..%2Finfraflow.db", soyeon, expect=404)
-    call("GET", f"/api/admin/backups/{st['last']['name']}", emp, expect=403)
-    (pathlib.Path(tmp) / "bk.db").write_bytes(data)
-    with sqlite3.connect(pathlib.Path(tmp) / "bk.db") as c:
-        assert c.execute("SELECT COUNT(*) FROM users").fetchone()[0] >= 10
-        assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    print("✓ backups: create, list, download (admin only), restorable SQLite file, no path tricks")
+    assert call("GET", f"/api/admin/backups/{st['last']['name']}", soyeon, expect=403)["demo_locked"] is True
+    assert call("PUT", "/api/admin/ai", soyeon, {"provider": "offline"}, expect=403)["demo_locked"] is True
+    policy = next(d for d in call("GET", "/api/kb/docs", soyeon) if d["kind"] == "policy")
+    call("DELETE", f"/api/kb/docs/{policy['id']}", soyeon, expect=403)
+    audit = call("GET", "/api/admin/audit", soyeon)
+    logins = [a["detail"] for a in audit if a["action"] == "login"]
+    assert logins and all(d.endswith(".*.*") or d.endswith(":*") for d in logins), logins
+    mine = call("GET", "/api/me/data", soyeon, raw=True).decode()
+    assert "127.0.0.1" not in mine and "127.0.*.*" in mine
 
     sec = call("GET", "/api/admin/security", soyeon)
     assert sec["hash"]["iterations"] == 600_000 and sec["throttle"]["failed_24h"] >= 8, sec
     https = call("GET", "/api/admin/https", soyeon)
     assert https["level"] == "unknown" and https["found"] is False, https
     print("✓ security overview and HTTPS status endpoints")
+
+    call("POST", "/api/admin/reset", soyeon, {})
+    call("POST", "/api/admin/reset", login("soyeon@infraflow.demo", "demo1234")["token"], {}, expect=429)
+    print("✓ public demo: backup download, AI switch and core-policy delete refused; addresses shortened in the log and my-data; reset at most every 5 min")
 
 
 def pilot_server_checks(tmp):
@@ -169,6 +173,18 @@ def pilot_server_checks(tmp):
     call("GET", "/api/me", y, expect=401)
     call("GET", "/api/me", x, expect=401)
     print("✓ sign out everywhere")
+
+    st = call("POST", "/api/admin/backups", adm, {})
+    data = call("GET", f"/api/admin/backups/{st['last']['name']}", adm, raw=True)
+    assert data[:16] == b"SQLite format 3\x00"
+    call("GET", "/api/admin/backups/..%2Finfraflow.db", adm, expect=404)
+    call("GET", f"/api/admin/backups/{st['last']['name']}", login("lee@example.com", "Ara-Better-Pass-77")["token"], expect=403)
+    (pathlib.Path(tmp) / "bk.db").write_bytes(data)
+    with sqlite3.connect(pathlib.Path(tmp) / "bk.db") as c:
+        assert c.execute("SELECT COUNT(*) FROM users").fetchone()[0] >= 2
+        assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert any(a["detail"] == "127.0.0.1" for a in call("GET", "/api/admin/audit", adm) if a["action"] == "login")
+    print("✓ real installation: Admin downloads a backup (path traversal refused, employees refused); full addresses in the log")
 
     tmp_pw = call("POST", f"/api/admin/users/{u['id']}/password", adm, {})["temporary_password"]
     call("GET", "/api/me", r["token"], expect=401)

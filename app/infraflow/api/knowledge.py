@@ -6,7 +6,7 @@ import re
 from starlette.concurrency import run_in_threadpool
 
 from .. import db, embed, kb, lexicon, quality
-from .common import HTTPError, api, body, pid, must, R
+from .common import HTTPError, api, body, pid, must, no_demo, R
 
 
 @api("admin", "executive")
@@ -72,6 +72,8 @@ async def kb_update(request, user):
 @api("admin")
 async def kb_delete(request, user):
     d = must(db.q1("SELECT * FROM documents WHERE id=?", pid(request)))
+    if d["kind"] != "upload":
+        no_demo()                               # the demo keeps its policy; visitors' own uploads can be removed
     db.ex("DELETE FROM documents WHERE id=?", d["id"])
     db.audit(user["id"], "delete", "document", d["id"], d["title"])
     quality.run_regression_async(f"Document deleted: {d['title']}", user["id"])
@@ -81,6 +83,8 @@ async def kb_delete(request, user):
 @api("admin")
 async def kb_delete_chunk(request, user):
     c = must(db.q1("SELECT c.*, d.kind FROM chunks c JOIN documents d ON d.id=c.doc_id WHERE c.id=?", pid(request)))
+    if c["kind"] == "policy":
+        no_demo()
     db.ex("DELETE FROM chunks WHERE id=?", c["id"])
     db.ex("UPDATE tickets SET faq_chunk_id=NULL WHERE faq_chunk_id=?", c["id"])
     db.ex("UPDATE documents SET chunks=(SELECT COUNT(*) FROM chunks WHERE doc_id=?) WHERE id=?", c["doc_id"], c["doc_id"])

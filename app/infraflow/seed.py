@@ -3,7 +3,7 @@
 import datetime as dt
 import json
 
-from . import auth, db, finance, fx, kb, notify, quality, rules, services
+from . import auth, config, db, finance, fx, i18n, kb, limits, notify, quality, rules, services, trips
 from .config import DEMO_PASSWORD, SEED_DIR
 
 SAMPLES = {
@@ -110,11 +110,27 @@ def sim_receipts():
 
 
 def reset():
+    """Back to the demo data. Server settings (AI engine, company, scheduled-job history) are kept; exchange rates that
+    visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
     with db.tx() as c:
         for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
-                  "settings", "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications"):
+                  "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
+        c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
+        c.execute("DELETE FROM settings WHERE key='policy_limits'")         # limits visitors changed go back to the policy's
+    fx.invalidate()
+    limits.invalidate()
     seed()
+    ensure_admin()
+
+
+def ensure_admin():
+    """The first administrator from .env (ADMIN_EMAIL / ADMIN_PASSWORD) — a real installation, or an IT account on a demo server."""
+    if not (config.ADMIN_EMAIL and config.ADMIN_PASSWORD) or db.q1("SELECT id FROM users WHERE email=?", config.ADMIN_EMAIL):
+        return
+    d = db.q1("SELECT id FROM departments ORDER BY id LIMIT 1") or {"id": db.insert("departments", name="Administration", cost_center="CC-9001", pilot=0)}
+    db.insert("users", email=config.ADMIN_EMAIL, name="Administrator", role="admin", department_id=d["id"], title="Administrator",
+              pw_hash=auth.hash_pw(config.ADMIN_PASSWORD), pilot=0, created_at=db.now_s())
 
 
 def seed_if_empty():
@@ -123,12 +139,17 @@ def seed_if_empty():
 
 
 def seed():
+    """The simulated pilot is stored in English whatever language the person who clicked "Reset demo data" uses
+    (answers, check messages); each screen translates what it shows."""
+    before = i18n.lang()
+    i18n.set_lang("en")
     fx.ensure_defaults()
     notify.SILENT["on"] = True          # history is written without notifications; current to-dos get theirs at the end
     try:
         _seed()
     finally:
         notify.SILENT["on"] = False
+        i18n.set_lang(before)
     _current_notifications()
 
 
@@ -138,6 +159,9 @@ def _current_notifications():
                      WHERE a.decision IS NULL AND r.status='submitted'"""):
         notify.send(a["approver_id"], "approval_needed", link=f"/reports/{a['id']}", at=dt.datetime.fromisoformat(a["created_at"]),
                     step=a["label"], **services.report_vals(a))
+    for t in db.q("SELECT t.*, u.name FROM trip_requests t JOIN users u ON u.id=t.user_id WHERE t.status='submitted'"):
+        notify.send(t["approver_id"], "trip_request", "/approvals?tab=trips", at=dt.datetime.fromisoformat(t["created_at"]), name=t["name"],
+                    destination=t["destination"], start=t["start_date"], end=t["end_date"], total=rules.fmt(t["est_total"]))
     for r in db.q("SELECT * FROM reports WHERE status='approved'"):
         pay = rules.expected_payment(rules.parse_date(r["decided_at"])).isoformat()
         for fid in notify.finance_team():
@@ -230,7 +254,7 @@ def _seed():
     db.audit(None, "seed", "system", None, "Demo data created")
 
 
-def _report(u, title, purpose, dest, overseas, s, e, pa="", lines=(), meals=0, created=None):
+def _report(u, title, purpose, dest, overseas, s, e, pa="", lines=(), meals=0, created=None, plan=None):
     rid = db.insert("reports", code=services.next_code(), user_id=u["id"], department_id=u["department_id"], title=title, purpose=purpose,
                     destination=dest, overseas=1 if overseas else 0, start_date=s.isoformat(), end_date=e.isoformat(),
                     cost_center=u["cost_center"], preapproval=pa, meals_provided=meals, status="draft",
@@ -244,6 +268,11 @@ def _report(u, title, purpose, dest, overseas, s, e, pa="", lines=(), meals=0, c
             extra.setdefault("receiptOnFile", True)
         services.save_expense(u, f, extra, receipt=receipt, receipt_hash=None, source="Receipt (pilot)", report=rep,
                               created_at=dt.datetime.combine(rules.parse_date(f["date"]), dt.time(20)).isoformat(), log=False, payment=payment)
+    if pa:      # §2: the trip was pre-approved by the manager about two weeks before departure; the system issued the number
+        asked = dt.datetime.combine(s - dt.timedelta(days=16), dt.time(10, 20))
+        appr, _ = trips.approver(u, s - dt.timedelta(days=16))
+        planned = [{"category": "Airfare", "amount_krw": plan[0]}, {"category": "Other", "amount_krw": plan[1]}] if plan else services.report_expenses(rid)
+        trips.seed_for_report(rep, u, appr, asked.isoformat(), (asked + dt.timedelta(hours=5)).isoformat(), planned)
     return db.q1("SELECT * FROM reports WHERE id=?", rid)
 
 
@@ -367,4 +396,8 @@ def seed_reports(U, T):
 
     # Kim Minji's draft for the live demo: scan the Tokyo receipts into this report
     _report(U["minji"], "Tokyo client campaign trip", "Campaign shoot with the Tokyo agency", "Tokyo", 1, dt.date(2026, 11, 26), dt.date(2026, 11, 29),
-            pa="PA-2026-118", created=W(T, 8))
+            pa="PA-2026-118", created=W(T, 8), plan=(620_000, 150_000))
+    # §2: a trip request waiting for Choi Jiwoo — approving it issues the next PA number
+    trips.create(U["minji"], {"purpose": "Supplier visit and factory audit", "destination": "Osaka", "overseas": True,
+                              "start_date": str(T + dt.timedelta(days=22)), "end_date": str(T + dt.timedelta(days=25)),
+                              "cost_center": U["minji"]["cost_center"], "est_transport": 540_000, "est_other": 80_000}, at=W(T, 9))

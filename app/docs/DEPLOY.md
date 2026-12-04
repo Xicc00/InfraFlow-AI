@@ -92,6 +92,21 @@ The built-in rates are demo reference values. Either Finance enters its rates in
 the date it is valid from), or set `FX_AUTO=true` to store the ECB reference rates every working day at 01:00 (Frankfurter API,
 no key; the server needs outgoing internet). Lines not yet submitted are repriced when a rate changes.
 
+### Public demo
+
+With `DEMO_MODE=true` (the default) anyone with the address can sign in with the one-click demo accounts, including
+Admin and Finance Director. So that one visitor cannot spoil the demo for the others, the app refuses: downloading a backup,
+switching the AI engine, deleting the core policy documents, a second reset within 5 minutes and the OCR benchmark more than
+once in 10 minutes. Sign-in addresses in the log are shortened (`180.71.*.*`); documents visitors upload are removed after
+2 hours; the demo data is restored every night at `DEMO_RESET_HOUR` (05:00 Korean time; `-1` = never). With a cloud AI key on a
+public server, also lower `AI_DAILY_LIMIT` (e.g. 300 calls a day). For a closed classroom server you can set `DEMO_LOCKS=false`.
+
+### Policy limits
+
+Settings → **Policy limits** lists every amount the rule engine checks next to the number written in the active policy
+document. After uploading a new policy version, amounts that changed show as *differs from the policy*; **Use the policy's
+amounts** makes the rules follow the new text. "Reset demo data" restores the demo values.
+
 ### Public holidays
 
 Business days (the 3-day approval limit, reminders, the 5-day notice for travel advances, card checks and the payroll
@@ -122,14 +137,16 @@ throttling: `LOGIN_MAX_FAILS_ACCOUNT` (8 per account and address), `LOGIN_MAX_FA
 ## 6. HTTPS
 
 Set `HTTPS_MODE` in `.env` and run `sudo bash deploy/update.sh` — it starts the right services and stops the ones that would
-block ports 80/443. **Settings → HTTPS certificate** shows the issuer, the address it covers, the expiry date, whether browsers
+block ports 80/443. With HTTPS, **Caddy** listens on 80 and 443 in every mode and forwards to **one** app container (published only
+on `127.0.0.1:8080`, set by `update.sh`): plain HTTP is redirected to HTTPS, HSTS is sent, and there is a single copy of the app
+(the older setup ran a second app container on port 443 whose caches could drift from the first; `update.sh` removes it). **Settings → HTTPS certificate** shows the issuer, the address it covers, the expiry date, whether browsers
 trust it and whether it renews by itself.
 
 | `HTTPS_MODE` | Certificate | Renewal | Needs |
 | --- | --- | --- | --- |
-| `ip-cert` (default when `certs/fullchain.crt` exists) | your own certificate for the IP, e.g. ZeroSSL | **by hand** every 90 days | files in `./certs` |
-| `auto-ip` | Let's Encrypt certificate for the IP address (generally available since Jan 2026) | **automatic** — 6-day certificates, Caddy renews them | `PUBLIC_IP`, `PORT=127.0.0.1:8080`, ports 80 + 443 open |
-| `domain` | Let's Encrypt / ZeroSSL for a domain | automatic (Caddy) | `DOMAIN`, `PORT=127.0.0.1:8080`, an A record |
+| `ip-cert` (default when `certs/fullchain.crt` exists) | your own certificate for the IP, e.g. ZeroSSL | **by hand** every 90 days | files in `./certs`; `PUBLIC_IP` is read from the certificate if not set |
+| `auto-ip` | Let's Encrypt certificate for the IP address (generally available since Jan 2026) | **automatic** — 6-day certificates, Caddy renews them | `PUBLIC_IP`, ports 80 + 443 open |
+| `domain` | Let's Encrypt / ZeroSSL for a domain | automatic (Caddy) | `DOMAIN`, an A record |
 
 Phone cameras work over plain HTTP too, because receipts are picked with the normal file picker.
 
@@ -141,7 +158,7 @@ Phone cameras work over plain HTTP too, because receipts are picked with the nor
 2. When the certificate is issued, put the files in `/opt/infraflow/app/certs/`:
    `cat certificate.crt ca_bundle.crt > fullchain.crt` and `private.key`, then `sudo chmod 644 certs/*`.
 3. Open port **443** in the security group and run `sudo bash deploy/update.sh`.
-   `https://<ip>` now works; `http://<ip>` keeps working (and keeps serving renewal files).
+   `https://<ip>` now works; `http://<ip>` redirects to it, except the renewal files under `/.well-known/`, which stay on HTTP.
 4. Renew before the date shown in Settings: repeat steps 1–2 and run `update.sh`.
 
 ### B. Automatic IP certificate (`auto-ip`, Let's Encrypt + Caddy)
@@ -152,7 +169,6 @@ by itself over ports 80/443. In `.env`:
 ```
 HTTPS_MODE=auto-ip
 PUBLIC_IP=43.108.56.203
-PORT=127.0.0.1:8080
 ```
 
 then `sudo bash deploy/update.sh` and `docker compose logs caddy | grep -i certificate` (about 30 seconds). Notes:

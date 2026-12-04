@@ -137,9 +137,11 @@ def main():
         call("POST", "/api/admin/reset", exe, expect=403)
         print(f"✓ executive insights: −{k['tally_reduction']}% repeat questions, CSAT {k['csat']}%, accuracy {k['accuracy']}%, "
               f"weekly CSAT {[w['csat'] for w in ins['weekly'][:3]]}")
-        call("POST", "/api/admin/reset", adm)
+        call("POST", "/api/admin/reset", adm, lang="zh")              # clicked in the Chinese interface
         assert len(call("GET", "/api/approvals", login("jiwoo"))) == 3
-        print("✓ demo reset\nALL SMOKE TESTS PASSED")
+        answers = " ".join(x["answer"] or "" for x in call("GET", "/api/review", login("soyeon"), lang="zh")["queue"])
+        assert "Here is what the policy says" in answers and "政策原文如下" not in answers, answers[:300]
+        print("✓ demo reset (from the Chinese interface: the demo data is still written in English)\nALL SMOKE TESTS PASSED")
     finally:
         srv.terminate()
         srv.wait(5)

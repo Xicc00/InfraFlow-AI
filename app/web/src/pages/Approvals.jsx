@@ -1,9 +1,9 @@
 import { t } from "../i18n.js";
 import { useEffect, useState } from "react";
 import { LuCheckCheck, LuClock, LuInbox } from "react-icons/lu";
-import { api, ago, fdate, krw, toast, useApi, useApp } from "../lib.jsx";
+import { api, ago, fdate, krw, num, toast, useApi, useApp, useNarrow } from "../lib.jsx";
 import { Btn, Card, Empty, Modal, PageHead, Pill, RecBadge, Spinner, Tabs } from "../ui.jsx";
-import { ReportBody } from "./reports/index.js";
+import { ReportBody, TripApprovals } from "./reports/index.js";
 
 function Detail({ id, onChanged }) {
   const { data: r, loading, reload } = useApi(`/api/reports/${id}`);
@@ -19,8 +19,15 @@ function Detail({ id, onChanged }) {
 
 export default function Approvals() {
   const { refresh } = useApp();
-  const [tab, setTab] = useState("pending");
-  const { data, loading, reload } = useApi(`/api/approvals?status=${tab}`);
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] || "").get("tab") || "pending");
+  const { data, loading, reload } = useApi(tab === "trips" ? null : `/api/approvals?status=${tab}`);
+  const trips = useApi("/api/trips");
+  const tripsWaiting = ((trips.data && trips.data.to_me) || []).filter((x) => x.can_decide).length;
+  useEffect(() => {          // a notification link (#/approvals?tab=trips) while this page is already open
+    const f = () => { const q = new URLSearchParams(window.location.hash.split("?")[1] || "").get("tab"); if (q) { setTab(q); setSel(null); } };
+    window.addEventListener("hashchange", f);
+    return () => window.removeEventListener("hashchange", f);
+  }, []);
   const [sel, setSel] = useState(null);
   const [bulk, setBulk] = useState(false);
   const list = data || [];
@@ -28,14 +35,14 @@ export default function Approvals() {
   useEffect(() => { if (list.length && sel === null) setSel(list[0].id); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const clean = list.filter((x) => tab === "pending" && x.ai_rec === "approve" && !x.warnings && !x.errors);
   const changed = () => { reload(); refresh(); };
-  const narrow = typeof window !== "undefined" && window.innerWidth < 980;
+  const narrow = useNarrow();
 
   return (
     <>
       <PageHead title={t("Approvals")} sub={t("Every report arrives pre-checked against the policy, with an AI recommendation and the reasons")}
         actions={clean.length > 0 && <Btn kind="primary" icon={LuCheckCheck} onClick={() => setBulk(true)}>{t(clean.length > 1 ? "Approve {n} clean reports" : "Approve {n} clean report", { n: clean.length })}</Btn>} />
-      <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["done", "Decided"]]} value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
-      {loading && !data ? <Spinner /> : !list.length && !sel ? (
+      <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["trips", "Trip requests", tripsWaiting], ["done", "Decided"]]} value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
+      {tab === "trips" ? <TripApprovals onChanged={() => { trips.reload(); refresh(); }} /> : loading && !data ? <Spinner /> : !list.length && !sel ? (
         <Card><Empty icon={LuInbox} title={t(tab === "pending" ? "Nothing waiting — inbox zero" : "No decisions yet")}>{tab === "pending" ? t("New reports appear here with an AI pre-check.") : ""}</Empty></Card>
       ) : (
         <div className="appr">
@@ -65,6 +72,7 @@ export default function Approvals() {
 }
 
 function BulkModal({ items, onClose, onDone }) {
+  const { config } = useApp();
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
@@ -75,7 +83,7 @@ function BulkModal({ items, onClose, onDone }) {
     <Modal title={t("Approve clean reports")} onClose={onClose} footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" loading={busy} onClick={go}>{t("Approve {n}", { n: items.length })}</Btn></>}>
       <p>{t("These reports passed every policy check (no errors, no warnings) and the AI recommends approving them:")}</p>
       <ul className="list">{items.map((x) => <li key={x.id}><span><b>{x.employee}</b> · {x.title}</span><span>{krw(x.total_krw)}</span></li>)}</ul>
-      <p className="muted small">{t("Reports above 1,000,000 KRW still go to the next approver in the chain (§3).")}</p>
+      <p className="muted small">{t("Reports above {head} KRW still go to the next approver in the chain (§3).", { head: num(config.limits.chain_head) })}</p>
     </Modal>
   );
 }

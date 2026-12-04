@@ -88,9 +88,16 @@ def main():
     assert refs[:22] == [f"§{i}" for i in range(1, 23)] and "GA-1" in refs and "GA-8" in refs and refs[-1] == "FAQ-1", refs
     print(f"✓ chunking: {len(chunks)} sections, § and GA- tags kept")
     bmap = kb.basis()["map"]
-    missing = [r for r in refs if not r.startswith("FAQ") and not bmap.get(r)]
+    missing = [r for r in refs if not r.startswith("FAQ") and not r.endswith(".0") and not bmap.get(r)]
     assert not missing, f"sections without a documented basis: {missing}"
-    print(f"✓ traceability: all {len(refs) - 1} policy and GA sections have a basis entry in policy_basis.md")
+    print(f"✓ traceability: all {len([r for r in refs if r[0] in '§G'])} policy and GA sections have a basis entry in policy_basis.md")
+    assert [c for c in chunks if c["ref"].endswith(".0")][0]["title"] == "About this document"
+    r = kb.retrieve("What is the Finance help desk extension?")
+    intro = next((c for c in r["chunks"][:3] if c["ref"] == "D1.0"), None)
+    assert intro and "2345" in intro["text"], [(c["ref"], c["score"]) for c in r["chunks"]]
+    r = kb.retrieve("What is the hotel limit in Seoul?")
+    assert r["chunks"][0]["ref"] == "§5", [(c["ref"], c["score"]) for c in r["chunks"]]
+    print("✓ the text before the first section is searchable (help desk ext. 2345 in the top 3) but does not outrank §5 for hotel questions")
     from infraflow import rules
     pd_a = rules.per_diem({"start_date": "2026-11-28", "end_date": "2026-11-30", "overseas": 1, "destination": "Tokyo"})
     pd_b = rules.per_diem({"start_date": "2026-11-28", "end_date": "2026-11-30", "overseas": 1, "destination": "Hanoi"})
@@ -146,6 +153,22 @@ def main():
     st = embed.status(chunks)
     assert st["cooling_down"] and "503" in st["error"], st
     print("✓ embedding server down → keyword search answers, semantic search pauses for", embed.COOLDOWN_S, "s")
+
+    # 4) a company's own policy written in Korean or Chinese is found by keywords alone (no embedding model needed)
+    ko = kb.add_document("국내 출장 규정", "ko.md", "upload", "# 테스트 상사 국내 출장 규정\n\n## 제1조 숙박비\n서울 지역 숙박비 한도는 1박 150,000원이다. "
+                         "그 밖의 지역은 1박 100,000원이다.\n\n## 제2조 식비\n출장 중 식비는 1일 40,000원까지 지급한다.\n\n"
+                         "## 제3조 교통비\n기차는 KTX 일반실을 이용한다. 택시는 밤 11시 이후에만 허용된다.\n")
+    zh = kb.add_document("差旅费管理办法", "zh.md", "upload", "# 测试公司差旅费管理办法\n\n## 第一条 住宿费\n北京住宿费标准为每晚八百元，其他城市每晚五百元。\n\n"
+                         "## 第二条 伙食补助\n出差期间伙食补助每天一百元，凭发票报销。\n\n## 第三条 交通费\n出差乘坐高铁二等座，晚上十一点以后可以乘坐出租车。\n")
+    for q, doc, title in (("서울 숙박비 한도가 얼마인가요?", ko, "제1조 숙박비"), ("출장 식비는 하루에 얼마까지 나오나요?", ko, "제2조 식비"),
+                          ("택시는 언제 탈 수 있어요?", ko, "제3조 교통비"), ("北京住宿费标准是多少？", zh, "第一条 住宿费"),
+                          ("伙食补助每天多少钱？", zh, "第二条 伙食补助"), ("高铁可以坐一等座吗？", zh, "第三条 交通费")):
+        r = kb.retrieve(q, semantic=False)
+        assert any(c["doc_id"] == doc and c["title"] == title for c in r["chunks"][:3]), (q, [(c["doc_title"], c["title"]) for c in r["chunks"][:3]])
+    r = kb.retrieve("北京住宿费标准是多少？", semantic=False)
+    assert "八百元" in (kb.extractive_answer("北京住宿费标准是多少？", r) or ""), r["chunks"][0]
+    assert kb.retrieve("What is the hotel limit in Seoul?", semantic=False)["chunks"][0]["ref"] == "§5"
+    print("✓ Korean and Chinese documents: 6/6 questions find the right article by keywords; offline answers quote it (八百元)")
     srv.shutdown()
     print("ALL KNOWLEDGE-BASE TESTS PASSED")
 

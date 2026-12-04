@@ -1,0 +1,26 @@
+# HTTPS with your own certificate (HTTPS_MODE=ip-cert), e.g. a ZeroSSL certificate for the server's IP address,
+# renewed by hand every 90 days: ./certs/fullchain.crt + ./certs/private.key (mounted read-only at /certs).
+# One app container behind Caddy: plain HTTP is redirected to HTTPS, HSTS is sent, and only one copy of the app runs.
+# Browsers send no SNI for an IP address, so default_sni tells Caddy which certificate to present.
+{
+	default_sni {$PUBLIC_IP}
+	auto_https disable_redirects
+}
+
+# Port 80: certificate validation files stay reachable over HTTP (ZeroSSL checks http://<ip>/.well-known/pki-validation/…);
+# everything else is sent to HTTPS.
+http:// {
+	handle /.well-known/* {
+		reverse_proxy {$UPSTREAM:app:8000}
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+https:// {
+	tls /certs/fullchain.crt /certs/private.key
+	header ?Strict-Transport-Security "max-age=31536000"
+	encode gzip
+	reverse_proxy {$UPSTREAM:app:8000}
+}

@@ -54,6 +54,11 @@ SECRET_KEY = _secret()
 COMPANY = env("COMPANY_NAME", "InfraFlow Demo Corp")
 DEMO_MODE = env_bool("DEMO_MODE", True)          # shows demo accounts on the login page, allows "reset demo data"
 SEED_DEMO = env_bool("SEED_DEMO", True)          # seed the simulated 3-week pilot on first start
+# Public demo: actions that would change things for every visitor are refused (backup download, AI engine switch,
+# deleting the core policy, repeated resets) and addresses in the logs are shortened. A closed classroom server may set false.
+DEMO_LOCKS = env_bool("DEMO_LOCKS", DEMO_MODE)
+# Public demo: the demo data is restored every night at this hour (Korean time); -1 = never
+DEMO_RESET_HOUR = env_int("DEMO_RESET_HOUR", 5)
 DEMO_PASSWORD = env("DEMO_PASSWORD", "demo1234")
 ADMIN_EMAIL = env("ADMIN_EMAIL").lower()        # first admin for a real (non-demo) installation
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
@@ -97,7 +102,7 @@ NOTIFICATION_RETENTION_DAYS = env_int("NOTIFICATION_RETENTION_DAYS", 365)
 AUDIT_RETENTION_DAYS = env_int("AUDIT_RETENTION_DAYS", 1825)
 # HTTPS certificate check (Settings → HTTPS): a mounted certificate file and/or the HTTPS endpoints next to this app
 CERT_FILE = pathlib.Path(env("CERT_FILE", "/certs/fullchain.crt"))
-TLS_CHECK = env("TLS_CHECK", "caddy:443,app-https:8443")
+TLS_CHECK = env("TLS_CHECK", "caddy:443")
 PUBLIC_HOST = env("PUBLIC_IP") or env("DOMAIN")
 
 # --- AI providers (keys live only on the server, never in the browser) ---
@@ -127,4 +132,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.2.0"
+VERSION = "1.3.0"

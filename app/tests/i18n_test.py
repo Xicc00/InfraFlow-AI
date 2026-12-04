@@ -13,7 +13,7 @@ import sys
 
 APP = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
-from infraflow import db, holidays, notify, privacy, rules  # noqa: E402
+from infraflow import db, holidays, limits, notify, privacy, rules  # noqa: E402
 
 SRC = APP / "web" / "src"
 KO = json.loads((SRC / "locales" / "ko.json").read_text(encoding="utf-8"))
@@ -49,10 +49,20 @@ for v in set(holidays.KR.values()) | {"Company holiday"}:
     need(v, "holidays")
 for _, name, _ in db.MIGRATIONS:
     need(name, "db.MIGRATIONS")
+for p in limits.PARAMS:
+    need(p[4], "limits.PARAMS")
+from infraflow.api import receipts  # noqa: E402
+for label in receipts.PDF_SAMPLES.values():
+    need(label, "receipts.PDF_SAMPLES")
+for label in ("PDF text read by the rules (AI not used)", "PDF text read by the rules (AI unavailable)",
+              "This PDF is a scanned image without text — upload a photo of it instead, or type the fields.",
+              "This PDF could not be read — type the fields.", "Waiting for approval", "Not approved", "Cancelled", "Transport", "Hotel",
+              "Per diem", "Other costs", "matches the policy", "differs from the policy", "not found in the policy text"):
+    need(label, "dynamic label")
 n_err = 0
 for f in (APP / "infraflow").rglob("*.py"):
     for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) in ("ValueError", "HTTPError"):
+        if isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) in ("ValueError", "HTTPError", "PermissionError"):
             for a in node.args:
                 if isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value[:1].isupper() and "{" not in a.value:
                     need(a.value, f"{f.relative_to(APP).as_posix()}:{node.lineno}")

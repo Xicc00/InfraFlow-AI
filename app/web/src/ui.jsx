@@ -1,5 +1,6 @@
 import { t } from "./i18n.js";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuX, LuLoaderCircle } from "react-icons/lu";
 import { CSAT, REC } from "./lib.jsx";
 
@@ -58,15 +59,16 @@ export function Modal({ title, onClose, children, wide, footer }) {
     document.body.classList.add("noscroll");
     return () => { window.removeEventListener("keydown", f); document.body.classList.remove("noscroll"); };
   }, [onClose]);
-  return (
+  // rendered at the end of <body>: a dialog opened from inside a card (whose entry animation makes it its own layer)
+  // would otherwise sit under the cards that follow it
+  return createPortal(
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header><h3>{tx(title)}</h3><button className="icon-btn" onClick={onClose} aria-label={t("Close")}><LuX /></button></header>
         <div className="modal-b">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>
-    </div>
-  );
+    </div>, document.body);
 }
 
 export function Field({ label, hint, children, className = "" }) {
@@ -144,14 +146,26 @@ export function CsatButtons({ value, onRate, label = "Was this helpful?" }) {
 }
 
 /* --- answer text: **bold**, bullet lines and clickable citations like (§5), (§9.1), (GA-3) or (FAQ-2) --- */
-const CITE_RE = /(§\d+(?:\.\d+)?|GA-\d+|FAQ-\d+|D\d+\.\d+)/g;
+/* "(§10)" becomes just the chip — its own brackets would show as "( §10 )"; brackets around more text are kept */
+const CITE = "§\\d+(?:\\.\\d+)?|GA-\\d+|FAQ-\\d+|D\\d+\\.\\d+";
+const CITE_RE = new RegExp(`\\(\\s*(${CITE})\\s*\\)|(${CITE})`, "g");
+function cites(text, onCite, key) {
+  const out = [];
+  let last = 0, j = 0;
+  for (const m of text.matchAll(CITE_RE)) {
+    if (m.index > last) out.push(<Fragment key={key + "t" + j++}>{text.slice(last, m.index)}</Fragment>);
+    const q = m[1] || m[2];
+    out.push(<button key={key + "c" + j++} className="cite" onClick={() => onCite && onCite(q.split(".")[0].startsWith("D") ? q : q.replace(/\.\d+$/, ""))}>{q}</button>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(<Fragment key={key + "t" + j}>{text.slice(last)}</Fragment>);
+  return out;
+}
 function inline(text, onCite, key) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((p, i) => {
     if (p.startsWith("**") && p.endsWith("**")) return <b key={key + "b" + i}>{p.slice(2, -2)}</b>;
-    return p.split(CITE_RE).map((q, j) => (j % 2 === 1
-      ? <button key={key + i + "c" + j} className="cite" onClick={() => onCite && onCite(q.split(".")[0].startsWith("D") ? q : q.replace(/\.\d+$/, ""))}>{q}</button>
-      : <Fragment key={key + i + "t" + j}>{q}</Fragment>));
+    return cites(p, onCite, key + i);
   });
 }
 export function Answer({ text, onCite }) {

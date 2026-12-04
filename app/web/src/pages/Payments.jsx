@@ -1,13 +1,13 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
 import { LuBanknote, LuDownload, LuUndo2, LuHandCoins, LuCheck } from "react-icons/lu";
-import { api, downloadFile, fdate, go, krw, toast, useApi, useApp } from "../lib.jsx";
+import { api, downloadFile, fdate, go, krw, num, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Stat, Tabs } from "../ui.jsx";
 
 /* Finance: after the last approval, Finance checks receipts and amounts and pays with payroll on the 25th (§3.5, §12).
    Nothing is "paid" until Finance confirms it here. */
 export default function Payments() {
-  const { refresh } = useApp();
+  const { refresh, config } = useApp();
   const { data, error, setData, reload } = useApi("/api/payments");
   const [tab, setTab] = useState("pay");
   const [sel, setSel] = useState([]);
@@ -68,7 +68,7 @@ export default function Payments() {
           </Card>);
       }))}
       {tab === "advances" && (!data.advances.length ? <Card><Empty icon={LuHandCoins} title={t("No open travel advances")} /></Card> : (
-        <Card pad={false} sub={t("§14: up to 70% of the estimated cost for overseas trips of 5+ days or estimates over 2,000,000 KRW; settled in the trip's report, deducted from payroll if not settled 30 days after the trip.")}>
+        <Card pad={false} sub={t("§14: up to {apct}% of the estimated cost for overseas trips of 5+ days or estimates over {amin} KRW; settled in the trip's report, deducted from payroll if not settled 30 days after the trip.", { apct: config.limits.advance_pct, amin: num(config.limits.advance_min_estimate) })}>
           <table className="tbl compact">
             <thead><tr><th>{t("Report")}</th><th>{t("Employee")}</th><th className="r">{t("Estimate")}</th><th className="r">{t("Advance")}</th><th>{t("Status")}</th><th /></tr></thead>
             <tbody>{data.advances.map((a) => (

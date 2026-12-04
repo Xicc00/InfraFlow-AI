@@ -21,6 +21,8 @@ jobs:
         run: python tests/css_test.py
       - name: Every visible text in English, Korean and Chinese
         run: python tests/i18n_test.py
+      - name: The committed web bundle was built from the current source
+        run: python tests/bundle_test.py
       - name: Knowledge base and retrieval (en/ko/zh)
         run: python tests/kb_test.py
       - name: Every role, end to end

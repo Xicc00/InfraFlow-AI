@@ -45,7 +45,7 @@ export default function Ask() {
   useEffect(() => {
     api("/api/questions").then((h) => {
       const old = h.slice(0, 3).reverse().flatMap((x) => [{ role: "user", text: x.text, old: true },
-        { role: "bot", id: x.id, answer: x.answer, found: !!x.found, old: true, rated: x.csat, ticket: x.escalated, sources: [] }]);
+        { role: "bot", id: x.id, answer: x.answer, found: !!x.found, old: true, rated: x.csat, ticket: x.escalated, sources: x.sources || [] }]);
       setMsgs(old);
     }).catch(() => {});
   }, []);

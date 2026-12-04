@@ -1,14 +1,16 @@
 import { t, tj } from "../../i18n.js";
 import { useEffect, useRef, useState } from "react";
-import { LuSend, LuCamera, LuInbox } from "react-icons/lu";
-import { api, fdate, go, krw, toast, useApi, useApp } from "../../lib.jsx";
+import { LuSend, LuCamera, LuInbox, LuFileText } from "react-icons/lu";
+import { api, fdate, go, isPdf, krw, num, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Checks, Empty, ErrorBox, Field, Modal, Pill, Spinner, Verdict } from "../../ui.jsx";
 import { ExpenseFields, fixInput } from "../receipts/index.js";
 
 export function ReportForm({ initial, onSave, onClose, title }) {
-  const { me } = useApp();
+  const { me, config } = useApp();
   const [r, setR] = useState(initial || { title: "", purpose: "", destination: "", overseas: false, start_date: "", end_date: "", cost_center: me.user.cost_center || "", preapproval: "", meals_provided: 0 });
   const [busy, setBusy] = useState(false);
+  const mineTrips = useApi("/api/trips");
+  const approved = ((mineTrips.data && mineTrips.data.mine) || []).filter((x) => x.status === "approved" && x.code);
   const set = (k, v) => setR((x) => ({ ...x, [k]: v }));
   const save = async (e) => { e.preventDefault(); setBusy(true); try { await onSave(r); } catch (x) { toast(x.message, "bad"); } setBusy(false); };
   return (
@@ -21,8 +23,10 @@ export function ReportForm({ initial, onSave, onClose, title }) {
         <Field label={t("Start date")}><input type="date" value={r.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
         <Field label={t("End date")}><input type="date" value={r.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
         <Field label={t("Cost Center Code")} hint={t("CC- + 4 digits · Marketing: budget code · IT: project code")}><input value={r.cost_center} onChange={(e) => set("cost_center", e.target.value)} placeholder={t("CC-3107")} /></Field>
-        <Field label={t("Pre-Approval Number")} hint={t(r.overseas ? "Required for overseas trips (§2.1)" : "Only if over 1,000,000 KRW (§2.2)")}><input value={r.preapproval} onChange={(e) => set("preapproval", e.target.value)} placeholder={t("PA-2026-118")} /></Field>
-        <Field label={t("Days with meals provided")} hint={t("Per diem −30% on those days (§6.3)")}><input type="number" min="0" value={r.meals_provided} onChange={(e) => set("meals_provided", Number(e.target.value))} /></Field>
+        <Field label={t("Pre-Approval Number")} hint={`${t(r.overseas ? "Required for overseas trips (§2.1)" : "Only if over {pad} KRW (§2.2)", { pad: num(config.limits.pa_domestic) })} · ${t("issued when your trip pre-approval is approved")}`}>
+          <input value={r.preapproval} onChange={(e) => set("preapproval", e.target.value.toUpperCase())} placeholder={t("PA-2026-118")} list="my-pa" />
+          <datalist id="my-pa">{approved.map((x) => <option key={x.code} value={x.code}>{x.destination} · {fdate(x.start_date)}</option>)}</datalist></Field>
+        <Field label={t("Days with meals provided")} hint={t("Per diem −{mred}% on those days (§6.3)", { mred: config.limits.meal_reduction })}><input type="number" min="0" value={r.meals_provided} onChange={(e) => set("meals_provided", Number(e.target.value))} /></Field>
       </form>
     </Modal>
   );
@@ -40,7 +44,7 @@ export function EditExpense({ e, reportId, onClose, onSaved }) {
     timer.current = setTimeout(() => api("/api/receipts/check", { method: "POST", body: { fields: f, extra, payment, receipt: e.receipt, receipt_hash: e.receipt_hash, report_id: reportId, expense_id: e.id } })
       .then((r) => setChecks(r.checks)).catch(() => {}), 300);
   }, [f, extra, payment]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setField = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const setField = (k, v) => setF((x) => ({ ...x, [k]: typeof v === "function" ? v(x[k]) : v }));
   const save = async () => {
     setBusy(true);
     try { await api(`/api/expenses/${e.id}`, { method: "PATCH", body: { fields: f, extra, payment } }); onSaved(); onClose(); } catch (x) { toast(x.message, "bad"); }
@@ -49,7 +53,7 @@ export function EditExpense({ e, reportId, onClose, onSaved }) {
   return (
     <Modal wide title={`${t("Edit")} · ${e.merchant || t(e.category)}`} onClose={onClose} footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" loading={busy} onClick={save}>{t("Save line")}</Btn></>}>
       <div className="edit-grid">
-        <div>{e.receipt_url ? <img className="thumb-lg" src={e.receipt_url} alt={t("Receipt")} /> : <Pill>{t("Paper receipt on file")}</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} payment={payment} setPayment={setPayment} /></div>
+        <div>{e.receipt_url ? (isPdf(e.receipt) ? <object className="pdf-view pdf-obj thumb-lg" data={e.receipt_url} type="application/pdf" aria-label={t("PDF receipt")}><a href={e.receipt_url} target="_blank" rel="noreferrer"><LuFileText />{t("Open the PDF")}</a></object> : <img className="thumb-lg" src={e.receipt_url} alt={t("Receipt")} />) : <Pill>{t("Paper receipt on file")}</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} payment={payment} setPayment={setPayment} /></div>
         <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField, setPayment)} /></div>
       </div>
     </Modal>

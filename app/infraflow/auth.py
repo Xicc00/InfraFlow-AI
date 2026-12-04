@@ -10,6 +10,7 @@
 - Sign-in throttling: failed attempts are counted per account and per client address in a sliding window.
 - Receipt images: links carry an expiry time and an HMAC signature (like a pre-signed S3 URL).
 """
+import re
 import datetime as dt
 import hashlib
 import hmac
@@ -176,3 +177,16 @@ def file_link_ok(name: str, e: str, s: str) -> bool:
     except (TypeError, ValueError):
         return False
     return exp > time.time() and hmac.compare_digest(sign(name, exp), s or "")
+
+
+# ---- addresses in the public demo -------------------------------------------------------------------------------------
+_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b")
+_IPV6 = re.compile(r"\b([0-9a-f]{1,4}):([0-9a-f]{1,4}):[0-9a-f:]*[0-9a-f]{1,4}\b", re.I)
+
+
+def mask_ips(text):
+    """In the public demo every visitor shares the same accounts, so addresses are shown as 180.71.*.* — enough to
+    recognise a pattern, not enough to identify a person (PIPA data minimisation). A real installation keeps them whole."""
+    if not config.DEMO_MODE or not isinstance(text, str):
+        return text
+    return _IPV6.sub(lambda m: f"{m.group(1)}:{m.group(2)}:*", _IPV4.sub(lambda m: f"{m.group(1)}.{m.group(2)}.*.*", text))

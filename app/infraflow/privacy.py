@@ -7,10 +7,15 @@ import re
 import time
 import urllib.parse
 
-from . import ai, backup, config, db, notify
+from . import ai, auth, backup, config, db, notify
 from .config import UPLOAD_DIR
 
 REMOVED = "[removed after the retention period]"
+WHERE = {
+    "United States / Google data centres outside Korea": {"ko": "미국 / 한국 밖의 Google 데이터센터", "zh": "美国 / 韩国境外的 Google 数据中心"},
+    "United States": {"ko": "미국", "zh": "美国"},
+    "inside the company network": {"ko": "회사 내부 네트워크", "zh": "公司内部网络"},
+}
 
 
 def ai_recipient():
@@ -121,7 +126,8 @@ def notice(lang="en"):
     vals = {"company": config.COMPANY, "contact": config.PRIVACY_CONTACT or {"en": "the Admin desk", "ko": "관리팀", "zh": "行政服务台"}.get(lang, "the Admin desk"),
             "years": config.RECORD_RETENTION_YEARS, "qdays": config.QUESTION_RETENTION_DAYS, "odays": config.ORPHAN_IMAGE_DAYS,
             "ndays": config.NOTIFICATION_RETENTION_DAYS, "adays": config.AUDIT_RETENTION_DAYS, "bkeep": config.BACKUP_KEEP}
-    ai_text = (L["ai_on"].format(name=r["name"], where=r["where"], overseas=L["ai_overseas"] if r["overseas"] else "") if r["name"] else L["ai_off"])
+    where = WHERE.get(r["where"], {}).get(lang, r["where"])          # a host name stays as it is
+    ai_text = (L["ai_on"].format(name=r["name"], where=where, overseas=L["ai_overseas"] if r["overseas"] else "") if r["name"] else L["ai_off"])
     if notify.smtp_ready():
         ai_text += " " + L["mail"].format(host=config.SMTP_HOST)
     sections = [
@@ -155,7 +161,8 @@ def my_data(user_id):
             "approvals_by_me": db.q("SELECT id, report_id, label, decision, comment, decided_at FROM approvals WHERE approver_id=? ORDER BY id", user_id),
             "tickets": db.q("SELECT id, subject, detail, status, answer, created_at, answered_at FROM tickets WHERE user_id=? ORDER BY id", user_id),
             "notifications": db.q("SELECT kind, subject, created_at, status FROM notifications WHERE user_id=? ORDER BY id", user_id),
-            "sign_ins": db.q("SELECT action, detail, created_at FROM audit WHERE user_id=? AND action IN ('login','lockout','password') ORDER BY id DESC LIMIT 200", user_id)}
+            "sign_ins": [{**r, "detail": auth.mask_ips(r["detail"])} for r in
+                         db.q("SELECT action, detail, created_at FROM audit WHERE user_id=? AND action IN ('login','lockout','password') ORDER BY id DESC LIMIT 200", user_id)]}
 
 
 def retention(now=None):

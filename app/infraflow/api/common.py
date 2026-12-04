@@ -4,7 +4,7 @@ import json
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import ai, auth, i18n
+from .. import ai, auth, config, i18n
 
 
 MAX_BODY = 12 * 1024 * 1024
@@ -21,6 +21,15 @@ def ai_message(e: ai.AIError) -> str:
             "http_503": "The AI model is overloaded right now (Google side).",
             "offline": "No AI model is configured on the server.", "region": "The AI provider does not serve this server's region.",
             "unreachable": "The AI server could not be reached."}.get(e.code, "The AI is not available right now. Please try again.")
+
+
+DEMO_LOCKED = "Not available in the public demo: it would change things for every visitor. It works in a real installation."
+
+
+def no_demo():
+    """Refuse an action that would affect all visitors of the public demo (backups, AI engine, the core policy)."""
+    if config.DEMO_LOCKS:
+        raise HTTPError(403, DEMO_LOCKED, demo_locked=True)
 
 
 def bearer(request) -> str:

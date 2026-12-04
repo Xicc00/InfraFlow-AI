@@ -115,9 +115,13 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 
 | Step | What the system does | Policy |
 | --- | --- | --- |
+| Trip pre-approval | The employee requests the trip; the **rules work out the estimate** (hotel cap × nights, per diem × days, transport, other). The manager approves in Approvals → Trip requests and the system **issues PA-YYYY-NNN**. A report must use an issued, approved number of the same employee; it can start from it and shows **budget vs actual** — more than 20 % over, or other dates, is flagged and a changed trip goes back for approval with the same number | §2 |
+| Receipts as PDF | Hotel folios, e-tickets and invoices can be uploaded as **PDF**: the text layer is read (by the AI, or by the rules when there is no model); a scanned PDF goes to Gemini / Claude as a document. Minibar, in-room movies, spa, laundry and upgrades on a bill are listed and taken out with one click | §5.3, §20 |
 | Foreign currency | Converted at the rate **valid on the receipt date** (17 currencies built in; Finance enters its rates or switches on the daily ECB reference rates). A currency without a rate is an error and blocks submission — never counted as 0 KRW | §9.2 |
 | Corporate card | Each line says how it was paid — the employee's own card or the **department's shared card**. Client entertainment over 30,000 KRW on a personal card is an error; card use at night, on weekends or **public holidays** needs a reason; blocked merchant types are flagged (whole words, so "Barcelona" is not a bar); card lines are **not reimbursed** | §8.8, §12.3, §13 |
 | Travel advance | Requested on the draft by staff without their own card, **at least 5 business days before departure** (overseas 5+ days or estimate over 2M KRW, up to 70 %), paid by Finance, **deducted** when the report is paid; a larger advance becomes an amount to repay; unsettled after 30 days → flagged for payroll deduction | §12.4, §14 |
+| Policy limits | Every amount the rules check (hotel caps, per diem, entertainment, receipt and card thresholds, approval and pre-approval limits, advance) is in **Settings → Policy limits**, next to the number the active policy text states. A new policy version that changes an amount shows as a difference until the Admin applies it — the AI's answer and the receipt check cannot drift apart | all |
+| Archive copy | Each submitted report has an **archive sheet** (A4) with the 결재 boxes and seals, every line, the check at submission, the approval history and the receipts — printed or saved as PDF from the browser | §21 |
 | Approvals | Chain by total; **delegates** while away (same level or higher); reminder before and **escalation** after 3 business days — one decision then covers both steps; returned reports restart the chain | §3 |
 | Business days | Monday–Friday except **Korean public holidays** and substitute holidays (2026–2027 built in; `HOLIDAYS_EXTRA` adds one-off days). Used by the approval clock, card checks and payday: when the 25th is a weekend or holiday, Finance pays on the business day before | §1.3, §12.1 |
 | Finance check | Nothing is "paid" by the calendar: Finance checks the approved report, returns it with a comment or **marks it paid** with the payroll run; payroll file (one line per report: pay / repay) and accounting file (every line with currency, rate, KRW, card or personal, open flags) | §3.5, §12 |
@@ -133,8 +137,10 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
-| Database | SQLite in WAL mode. **Versioned migrations** (`PRAGMA user_version`, each step in its own transaction, backup first); daily online backup, 14 kept, downloadable by the Admin |
-| HTTPS | Your own IP certificate (e.g. ZeroSSL, 90 days) or **automatic Let's Encrypt IP certificate via Caddy** (6-day, renewed by itself); Settings shows issuer, expiry, browser trust and whether it renews itself |
+| Database | SQLite in WAL mode (`synchronous=NORMAL`, one connection per thread). **Versioned migrations** (`PRAGMA user_version`, each step in its own transaction, backup first); daily online backup, 14 kept, downloadable by the Admin |
+| Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting the core policy, resetting more than once in 5 minutes, the OCR benchmark more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false` |
+| Exports | Payroll and accounting CSV cells that Excel would run as a formula (`=`, `+`, `-`, `@` …) are written as text (OWASP CSV injection) |
+| HTTPS | **One app container behind Caddy** in every mode: your own IP certificate (e.g. ZeroSSL, 90 days), an automatic Let's Encrypt IP certificate (6-day, renewed by itself) or a domain. HTTP is redirected to HTTPS (validation files under `/.well-known` stay reachable), HSTS is sent; Settings shows issuer, expiry, browser trust and whether it renews itself |
 | Audit | Sign-ins, lockouts, approvals, escalations, payments, exports, uploads, fixes, role changes, backups and migrations are logged |
 | Personal information | A notice generated from the settings in force (incl. which AI service receives questions and receipt images, and whether that is outside Korea); acknowledged once in a real installation; **download my data**; daily retention clean-up (unused receipt images after 7 days, question text after 2 years, expense records after 6 years) |
 | Scheduled jobs | Backups, approval reminders/escalation, ECB rates, unsettled advances, retention, e-mail retries — run inside the app by one process; Settings shows the last run and has **Run now** |
@@ -143,15 +149,16 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 
 ```bash
 cd app
-python tests/i18n_test.py      # every visible text (UI, check labels, holidays, server errors, notifications) exists in English, Korean and Chinese
+python tests/i18n_test.py      # every visible text (UI, check labels, limits, holidays, server errors, notifications) exists in English, Korean and Chinese
+python tests/bundle_test.py    # the committed web bundle (infraflow/static) was built from the current web/src
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
 python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
-python tests/finance_test.py   # exchange rates by date, corporate card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy
+python tests/finance_test.py   # pre-approval + PA checks, policy limits, PDF receipts, exchange rates, card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy, demo housekeeping
 python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
-python tests/kb_test.py        # retrieval quality in en/ko/zh, offline "not found", semantic search against a fake embedding server
+python tests/kb_test.py        # retrieval quality in en/ko/zh, documents written in Korean / Chinese, offline "not found", semantic search against a fake embedding server
 python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
-python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays (needs Playwright)
+python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays → trip pre-approval → archive sheet (needs Playwright)
 ```
 
 GitHub Actions runs all of them on every push (`.github/workflows/tests.yml`); `requirements.txt` pins the exact versions tested.
@@ -164,10 +171,14 @@ The smoke test also checks that the seeded pilot reproduces the numbers in the d
 ```
 Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow/main.py (assembles the app, security headers, start-up)
                                                               ├─ api/         one module per area: account, ask, receipts, reports, payments,
-                                                              │               tickets, knowledge, quality, insights, admin (+ common.py)
+                                                              │               trips, tickets, knowledge, quality, insights, admin (+ common.py)
                                                               ├─ kb.py        documents → sections → retrieval (+ glossary, embeddings)
                                                               ├─ ai.py        Claude | Gemini | OpenAI-compatible (Ollama) | offline
                                                               ├─ rules.py     policy rules, per diem, approval chain, payment date
+                                                              ├─ limits.py    the amounts the rules check, read against the policy text
+                                                              ├─ trips.py     trip pre-approval, estimates, PA numbers
+                                                              ├─ pdfreceipt.py PDF e-receipts: text layer, fields, non-reimbursable charges
+                                                              ├─ holidays.py  Korean public holidays (business days, payday)
                                                               ├─ services.py  expenses, reports, approval routing
                                                               ├─ quality.py   review reasons, regression check, OCR accuracy
                                                               ├─ finance.py   payment step, travel advances, payroll/accounting CSV
@@ -184,8 +195,8 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
 app/
 ├─ infraflow/            Python package (api/ routes, rules, AI layer, seed data, built web app in static/)
 ├─ web/                  React source (src/: pages/, pages/reports/, pages/receipts/, pages/settings/, styles/ partials), build script
-├─ tests/                smoke, security, quality, finance, ai_mock, kb, css, ui_flow
-├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (IP certificate)
+├─ tests/                i18n, bundle, smoke, security, quality, finance, ai_mock, kb, css, ui_flow
+├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (Let's Encrypt IP), Caddyfile.cert (own certificate)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
 └─ docs/DEPLOY.md
 ```
@@ -206,10 +217,15 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
   stays with the Admin spot-check.
 * The automatic IP certificate (Caddy + Let's Encrypt `shortlived`) is configured and documented but was not issued from the
   development environment; try it on the server, and keep the ZeroSSL setup as the fallback.
+* The own-certificate setup (`ip-cert`, Caddy + one app container) was tested with Caddy 2.10 and a self-signed
+  certificate for 127.0.0.1 (HTTP → HTTPS redirect, no-SNI access by IP, HSTS, validation files over HTTP), not on the real server.
 * No live ERP/payroll connection: Finance exports the payroll and accounting files (CSV) and marks reports paid; a direct
   interface (e.g. Douzone, SAP) would replace the export.
 * Notifications go by e-mail and in the app; a messenger channel (Slack, Teams, KakaoWork) would be a small addition to `notify.py`.
 * The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
+* The public demo shares one database between visitors: dangerous actions are locked and the data is restored every night, but visitors still see each other's demo entries during the day (a separate copy per visitor is not built).
+* Answers arrive in one piece (no streaming) and each question is answered on its own (no follow-up questions that refer to the previous answer).
+* Receipts are scanned one at a time (no batch upload).
 * Korean public holidays are built in for 2026 and 2027 (from the government almanac). Later years, and one-off holidays such as an election day, go in `HOLIDAYS_EXTRA`; Settings warns from October of the last covered year.
 * The personal-information notice is generated from the settings in force, but the company's own notice and any consent
   for transfers abroad must be reviewed by its privacy officer or a lawyer.

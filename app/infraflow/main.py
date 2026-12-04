@@ -12,8 +12,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import auth, config, db, fx, jobs, seed
-from .api import account, admin, ask, insights, knowledge, payments, quality, receipts, reports, tickets
+from . import config, db, fx, jobs, seed
+from .api import account, admin, ask, insights, knowledge, payments, quality, receipts, reports, tickets, trips
 from .config import COMPANY, STATIC_DIR
 
 log = logging.getLogger("infraflow")
@@ -32,11 +32,14 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
-routes = [r for m in (account, ask, receipts, reports, payments, tickets, knowledge, quality, insights, admin) for r in m.routes]
+routes = [r for m in (account, ask, receipts, reports, trips, payments, tickets, knowledge, quality, insights, admin) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 if STATIC_DIR.exists():
     routes.append(Mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web"))
+
+
+HASHED = re.compile(r"^/(app|style|chunk)-[A-Z0-9]{8}\.(js|css)$")
 
 
 class SecurityHeaders:
@@ -54,8 +57,14 @@ class SecurityHeaders:
                 h += [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"same-origin"), (b"x-frame-options", b"SAMEORIGIN"),
                       (b"content-security-policy", b"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
                                                    b"script-src 'self'; connect-src 'self'; frame-ancestors 'self'")]
+                if scope.get("scheme") == "https":     # direct TLS, or Caddy in front (X-Forwarded-Proto from a trusted proxy)
+                    h.append((b"strict-transport-security", b"max-age=31536000"))
                 if path in ("/", "/index.html"):
                     h.append((b"cache-control", b"no-cache"))
+                elif HASHED.match(path):                # app-<hash>.js / style-<hash>.css never change under the same name
+                    h.append((b"cache-control", b"public, max-age=31536000, immutable"))
+                elif path.startswith("/fonts/"):
+                    h.append((b"cache-control", b"public, max-age=604800"))
             await send(msg)
         await self.app(scope, receive, send_wrap)
 
@@ -68,10 +77,7 @@ async def lifespan(app):
     db.set_setting("company", COMPANY)
     if config.SEED_DEMO:
         seed.seed_if_empty()
-    if config.ADMIN_EMAIL and config.ADMIN_PASSWORD and not db.q1("SELECT id FROM users WHERE email=?", config.ADMIN_EMAIL):
-        d = db.q1("SELECT id FROM departments ORDER BY id LIMIT 1") or {"id": db.insert("departments", name="Administration", cost_center="CC-9001", pilot=0)}
-        db.insert("users", email=config.ADMIN_EMAIL, name="Administrator", role="admin", department_id=d["id"], title="Administrator",
-                  pw_hash=auth.hash_pw(config.ADMIN_PASSWORD), pilot=0, created_at=db.now_s())
+    seed.ensure_admin()
     log.info("InfraFlow AI %s · database schema v%s · demo mode %s", config.VERSION, db.version(), config.DEMO_MODE)
     task = asyncio.create_task(jobs.scheduler())
     yield

@@ -38,3 +38,6 @@
   .calc-out .crow { grid-template-columns: 1fr; }
   .msg { max-width: 100%; }
 }
+
+/* the drawer's dimmed backdrop exists only on narrow screens (stuck otherwise when a phone-sized window is widened) */
+@media (min-width: 981px) { .scrim { display: none; } }

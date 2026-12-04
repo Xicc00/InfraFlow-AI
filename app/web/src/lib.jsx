@@ -39,12 +39,13 @@ export async function downloadFile(path, filename) {
 export function useApi(path) {
   const [s, set] = useState({ data: null, error: null, loading: true });
   const alive = useRef(true);
+  const lang = getLang();          // texts the server writes (checks, statuses, notifications) are fetched again in the new language
   const load = useCallback(async () => {
     if (!path) return;
-    set((x) => ({ ...x, loading: true }));
+    set((x) => ({ ...x, loading: x.data === null }));        // a reload keeps showing the current data (and any form around it)
     try { const data = await api(path); if (alive.current) set({ data, error: null, loading: false }); }
     catch (e) { if (alive.current) set({ data: null, error: e.message, loading: false }); }
-  }, [path]);
+  }, [path, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, [load]);
   return { ...s, reload: load, setData: (data) => set((x) => ({ ...x, data: typeof data === "function" ? data(x.data) : data })) };
 }
@@ -134,3 +135,30 @@ export function fileToDataURL(file, max = 1600) {
 export function fileToBase64(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onerror = () => rej(new Error(tr("Could not read the file."))); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(file); });
 }
+
+/* true while the window is at most `px` wide — follows resizing and rotation (the layouts switch at 980 px) */
+export function useNarrow(px = 980) {
+  const q = `(max-width: ${px}px)`;
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    on();
+    return () => m.removeEventListener("change", on);
+  }, [q]);
+  return narrow;
+}
+
+/* a PDF e-receipt goes up as it is (no resizing); 8 MB like the server */
+export function pdfToDataURL(file) {
+  return new Promise((res, rej) => {
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return rej(new Error(tr("Please upload a PDF file.")));
+    if (file.size > 8 * 1024 * 1024) return rej(new Error(tr("File too large (max 8 MB).")));
+    const r = new FileReader();
+    r.onerror = () => rej(new Error(tr("Could not read the file.")));
+    r.onload = () => res(String(r.result).replace(/^data:[^;]*;base64,/, "data:application/pdf;base64,"));
+    r.readAsDataURL(file);
+  });
+}
+export const isPdf = (url) => /\.pdf(\?|$)/i.test(url || "");

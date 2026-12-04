@@ -109,7 +109,8 @@ def _claude(prompt, images, json_mode, max_tokens):
     content = []
     for u in images:
         mime, data = _split_data_url(u)
-        content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}})
+        kind = "document" if mime == "application/pdf" else "image"          # a scanned PDF e-receipt
+        content.append({"type": kind, "source": {"type": "base64", "media_type": mime, "data": data}})
     content.append({"type": "text", "text": prompt + ("\nReturn only valid JSON." if json_mode else "")})
     d = _post("https://api.anthropic.com/v1/messages",
               {"model": config.CLAUDE_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]},
@@ -174,7 +175,15 @@ def _openai(prompt, images, json_mode, max_tokens):
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"} if config.OPENAI_API_KEY else {}
-    d = _post(config.OPENAI_BASE_URL + "/chat/completions", body, headers)
+    try:
+        d = _post(config.OPENAI_BASE_URL + "/chat/completions", body, headers)
+    except AIError as e:
+        # some local servers (vLLM / LM Studio with a vision model) reject the JSON-mode flag: ask again without it,
+        # the prompt still asks for JSON and parse_json reads it out of the reply
+        if not (json_mode and e.code == "http_400"):
+            raise
+        body.pop("response_format", None)
+        d = _post(config.OPENAI_BASE_URL + "/chat/completions", body, headers)
     text = (d.get("choices") or [{}])[0].get("message", {}).get("content") or ""
     return re.sub(r"<think>[\s\S]*?</think>", "", text).strip(), config.OPENAI_MODEL
 
@@ -200,13 +209,19 @@ def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=No
 
 
 def parse_json(text: str):
-    m = re.search(r"\{[\s\S]*\}", text or "")
-    if not m:
-        raise AIError("bad_json", text[:200])
-    try:
-        return json.loads(m.group(0))
-    except ValueError as e:
-        raise AIError("bad_json", str(e))
+    """The first complete JSON object in the reply — also when the model wraps it in ``` fences or adds a sentence
+    with braces after it (a greedy regex would take everything up to the last "}")."""
+    text = text or ""
+    dec, err = json.JSONDecoder(), None
+    for m in re.finditer(r"\{", text):
+        try:
+            obj, _ = dec.raw_decode(text, m.start())
+        except ValueError as e:
+            err = err or e
+            continue
+        if isinstance(obj, dict):
+            return obj
+    raise AIError("bad_json", str(err) if err else text[:200])
 
 
 def test(pid: str):

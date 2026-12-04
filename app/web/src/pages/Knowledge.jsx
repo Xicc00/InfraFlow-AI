@@ -68,7 +68,7 @@ function BasisModal({ onClose }) {
 
 function DocModal({ id, onClose, onChanged, admin }) {
   const { data: d, loading, reload } = useApi(`/api/kb/docs/${id}`);
-  const delChunk = async (c) => { if (!confirm(t("Remove {ref}?", { ref: c.ref }))) return; await api(`/api/kb/chunks/${c.id}`, { method: "DELETE" }); reload(); onChanged(); };
+  const delChunk = async (c) => { if (!confirm(t("Remove {ref}?", { ref: c.ref }))) return; try { await api(`/api/kb/chunks/${c.id}`, { method: "DELETE" }); reload(); onChanged(); } catch (e) { toast(e.message, "bad"); } };
   return (
     <Modal wide title={d ? t(d.title) : t("Document")} onClose={onClose}>
       {loading && !d ? <Spinner /> : (
@@ -107,7 +107,7 @@ function RegressionStrip({ tick }) {
 }
 
 export default function Knowledge() {
-  const { me } = useApp();
+  const { me, config } = useApp();
   const admin = me.user.role === "admin";
   const { data, loading, error, reload } = useApi("/api/kb/docs");
   const [view, setView] = useState(null);
@@ -128,12 +128,12 @@ export default function Knowledge() {
     setUp(false);
   };
   const toggle = async (d) => { await api(`/api/kb/docs/${d.id}`, { method: "PATCH", body: { status: d.status === "active" ? "inactive" : "active" } }); changed(); };
-  const del = async (d) => { if (!confirm(t("Delete \"{title}\"? The AI will stop using it.", { title: d.title }))) return; await api(`/api/kb/docs/${d.id}`, { method: "DELETE" }); changed(); };
+  const del = async (d) => { if (!confirm(t("Delete \"{title}\"? The AI will stop using it.", { title: d.title }))) return; try { await api(`/api/kb/docs/${d.id}`, { method: "DELETE" }); changed(); } catch (e) { toast(e.message, "bad"); } };
   const test = async (e) => { e.preventDefault(); try { setRes(await api("/api/kb/search", { method: "POST", body: { q } })); } catch (x) { toast(x.message, "bad"); } };
 
   return (
     <>
-      <PageHead title={t("Knowledge base")} sub={t("The documents the AI is allowed to answer from — nothing else")}
+      <PageHead title={t("Knowledge base")} sub={config.demo_mode ? `${t("The documents the AI is allowed to answer from — nothing else")} · ${t("Public demo: uploads are removed after 2 hours")}` : t("The documents the AI is allowed to answer from — nothing else")}
         actions={admin && <><Btn kind="primary" icon={LuUpload} loading={up} onClick={() => file.current.click()}>{t("Upload document")}</Btn>
           <input ref={file} type="file" hidden accept=".md,.txt,.pdf,.docx" onChange={(e) => { upload(e.target.files[0]); e.target.value = ""; }} /></>} />
       <Card pad={false}>
@@ -149,7 +149,7 @@ export default function Knowledge() {
                   <td>{ago(d.updated_at)}</td>
                   <td>{admin ? <button className={`switch ${d.status === "active" ? "on" : ""}`} onClick={() => toggle(d)} aria-label={t("Active")}><i /></button> : t(d.status)}</td>
                   <td className="r nowrap"><button className="icon-btn" onClick={() => setView(d.id)} aria-label={t("View")}><LuEye /></button>
-                    {admin && <button className="icon-btn" onClick={() => del(d)} aria-label={t("Delete")}><LuTrash2 /></button>}</td>
+                    {admin && !(config.demo_locks && d.kind !== "upload") && <button className="icon-btn" onClick={() => del(d)} aria-label={t("Delete")}><LuTrash2 /></button>}</td>
                 </tr>
               ))}
             </tbody>

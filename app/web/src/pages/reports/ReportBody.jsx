@@ -1,10 +1,11 @@
 import { t } from "../../i18n.js";
 import { useState } from "react";
-import { LuSend, LuTrash2, LuPencil, LuCamera, LuInbox, LuWallet, LuSparkles, LuReceipt, LuCreditCard, LuHandCoins } from "react-icons/lu";
+import { LuSend, LuTrash2, LuPencil, LuCamera, LuInbox, LuWallet, LuSparkles, LuReceipt, LuCreditCard, LuHandCoins, LuPrinter } from "react-icons/lu";
 import { api, fdate, go, krw, num, toast, useApp } from "../../lib.jsx";
 import { Btn, Card, Checks, Empty, Field, Pill, RecBadge, Verdict } from "../../ui.jsx";
 import { CAT_ICON } from "../receipts/index.js";
 import { ApprovalBoxes } from "./ApprovalBoxes.jsx";
+import { BudgetCard } from "./Trips.jsx";
 import { DecisionPanel } from "./DecisionPanel.jsx";
 import { AddFromInbox, EditExpense, ReportForm, SubmitModal } from "./ReportForms.jsx";
 
@@ -22,7 +23,8 @@ export function ReportBody({ r, reload, embedded }) {
       <div className={embedded ? "" : "detail-grid"}>
         <div className="col">
           <ApprovalBoxes r={r} />
-          <Card title={t("Trip")} action={r.can_edit && <Btn size="sm" icon={LuPencil} onClick={() => setEdit(true)}>{t("Edit")}</Btn>}>
+          <Card title={t("Trip")} action={r.can_edit ? <Btn size="sm" icon={LuPencil} onClick={() => setEdit(true)}>{t("Edit")}</Btn>
+            : r.status !== "draft" && <Btn size="sm" icon={LuPrinter} onClick={() => go(`/reports/${r.id}/print`)}>{t("Archive sheet (PDF)")}</Btn>}>
             <dl className="kv">
               <dt>{t("Purpose")}</dt><dd>{r.purpose || "—"}</dd>
               <dt>{t("Destination")}</dt><dd>{r.destination || "—"} · {t(r.overseas ? "Overseas" : "Domestic")}</dd>
@@ -77,6 +79,7 @@ export function ReportBody({ r, reload, embedded }) {
           </Card>
           {r.finance_comment && r.status === "returned" && (
             <Card title={t("Returned by Finance (§3.5)")}><p className="small">{r.finance_comment}</p></Card>)}
+          <BudgetCard b={r.budget} />
           <AdvanceCard r={r} reload={reload} />
           {r.ai && !r.my_approval_id && (
             <Card title={<><LuSparkles /> {t("What the approver sees")}</>}><RecBadge rec={r.ai.rec} /><p className="small">{r.ai.summary}</p></Card>
@@ -94,7 +97,7 @@ export function ReportBody({ r, reload, embedded }) {
 
 /* §14 travel advance: requested on the draft (with the pre-approval), paid by Finance, deducted at settlement. */
 function AdvanceCard({ r, reload }) {
-  const { me } = useApp();
+  const { me, config } = useApp();
   const [est, setEst] = useState("");
   const [amt, setAmt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,12 +119,12 @@ function AdvanceCard({ r, reload }) {
           { amt: krw(r.advance_krw) })}{st === "paid" && r.advance_paid_at ? ` · ${fdate(r.advance_paid_at)}` : ""}</p>
       ) : (
         <>
-          <p className="small muted">{t("For overseas trips of 5 days or more, or trips estimated over 2,000,000 KRW: up to 70% of the estimated cost, paid before you leave.")}
-            {r.advance_too_late ? "" : r.overseas && days >= 5 ? "" : ` ${t("This trip qualifies only if the estimate is over 2,000,000 KRW.")}`}</p>
+          <p className="small muted">{t("For overseas trips of 5 days or more, or trips estimated over {amin} KRW: up to {apct}% of the estimated cost, paid before you leave.", { amin: num(config.limits.advance_min_estimate), apct: config.limits.advance_pct })}
+            {r.advance_too_late ? "" : r.overseas && days >= 5 ? "" : ` ${t("This trip qualifies only if the estimate is over {amin} KRW.", { amin: num(config.limits.advance_min_estimate) })}`}</p>
           {r.advance_too_late ? <p className="small"><Pill kind="warn">{t("Too late")}</Pill> {t("An advance must be requested at least 5 business days before departure (§14.2).")}</p> : <>
           <div className="row gap wrap">
             <Field label={t("Estimated cost (KRW)")}><input type="number" min="0" value={est} onChange={(e) => { setEst(e.target.value); setAmt(String(Math.floor(Number(e.target.value || 0) * 0.7))); }} /></Field>
-            <Field label={t("Advance (KRW)")} hint={t("max. 70%")}><input type="number" min="0" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
+            <Field label={t("Advance (KRW)")} hint={t("max. {apct}%", { apct: config.limits.advance_pct })}><input type="number" min="0" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>
           </div>
           <Btn size="sm" loading={busy} disabled={!est || !amt} onClick={ask}>{t("Request advance")}</Btn></>}
         </>

@@ -83,7 +83,9 @@ def report_expenses(rid):
 
 
 def precheck(report, today=None, submitted_on=None):
-    return rules.check_report(report, report_expenses(report["id"]), today or db.today(), submitted_on=submitted_on)
+    from . import trips                                    # local import: trips uses services
+    return rules.check_report(report, report_expenses(report["id"]), today or db.today(), submitted_on=submitted_on,
+                              trip=trips.by_code(report.get("preapproval")))
 
 
 def next_code():
@@ -399,6 +401,11 @@ def report_out(r, viewer, full=False):
         if r["status"] == "draft" and not r.get("advance_status"):
             from . import finance                      # local import: finance imports services
             r["advance_too_late"] = finance.too_late(r)
+        from . import trips
+        t = trips.by_code(r.get("preapproval"))
+        if t and t["status"] == "approved" and t["user_id"] == r["user_id"] and t["est_total"]:
+            pd = rules.per_diem(r)["total_krw"]
+            r["budget"] = trips.budget_vs_actual(t, r, r["expenses"], pd)
         if r["status"] != "draft":
             r["ai"] = {"rec": r["ai_rec"], "summary": summary_for(r, raw_pre, owner["name"]) if raw_pre else r["ai_summary"], "feedback": r["ai_feedback"]}
     for k in ("ai_rec", "ai_summary"):

@@ -2,11 +2,12 @@
 trust it, and whether it renews by itself.
 
 Sources, in order: the certificate file mounted at CERT_FILE (the ZeroSSL IP-certificate setup), then the HTTPS
-endpoints next to this app (TLS_CHECK: Caddy, or the app-https container). Results are cached for an hour.
+endpoints next to this app (TLS_CHECK: Caddy). Results are cached for an hour.
 """
 import datetime as dt
 import ipaddress
 import os
+import pathlib
 import socket
 import ssl
 import tempfile
@@ -17,13 +18,82 @@ from . import config
 _cache = {"at": 0, "value": None}
 
 
+# ---- a minimal DER reader for the first certificate in a PEM file (public APIs only, no extra package) ----------------
+_OID_O, _OID_CN, _OID_SAN = "2.5.4.10", "2.5.4.3", "2.5.29.17"
+
+
+def _tlv(b, i):
+    """(tag, value start, value end) of the DER element at i."""
+    tag, n = b[i], b[i + 1]
+    i += 2
+    if n & 0x80:
+        k = n & 0x7F
+        n = int.from_bytes(b[i:i + k], "big")
+        i += k
+    return tag, i, i + n
+
+
+def _children(b, start, end):
+    out, i = [], start
+    while i < end:
+        tag, s, e = _tlv(b, i)
+        out.append((tag, s, e))
+        i = e
+    return out
+
+
+def _oid(v):
+    first, rest, n, parts = v[0], [], 0, []
+    for byte in v[1:]:
+        n = (n << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            rest.append(n)
+            n = 0
+    return ".".join(map(str, [first // 40, first % 40, *rest]))
+
+
+def _name(b, s, e):
+    """{oid: text} of an X.501 Name."""
+    out = {}
+    for _, s1, e1 in _children(b, s, e):                     # SET
+        for _, s2, e2 in _children(b, s1, e1):               # SEQUENCE {oid, value}
+            (_, os_, oe), (_, vs, ve) = _children(b, s2, e2)[:2]
+            out[_oid(b[os_:oe])] = b[vs:ve].decode("utf-8", "replace")
+    return out
+
+
+def _time(tag, v):
+    t = v.decode()
+    return dt.datetime.strptime(t, "%y%m%d%H%M%SZ" if tag == 0x17 else "%Y%m%d%H%M%SZ")
+
+
 def _decode(pem_path):
-    d = ssl._ssl._test_decode_cert(str(pem_path))          # stdlib parser (no extra dependency)
-    flat = lambda seq: {k: v for rdn in seq for (k, v) in rdn}
-    return {"not_after": dt.datetime.strptime(d["notAfter"], "%b %d %H:%M:%S %Y %Z"),
-            "not_before": dt.datetime.strptime(d["notBefore"], "%b %d %H:%M:%S %Y %Z"),
-            "issuer": flat(d.get("issuer", ())).get("organizationName") or flat(d.get("issuer", ())).get("commonName", ""),
-            "names": [v for _, v in d.get("subjectAltName", ())]}
+    pem = pathlib.Path(pem_path).read_text()
+    der = ssl.PEM_cert_to_DER_cert(pem[:pem.index("-----END CERTIFICATE-----") + 25])
+    _, s, e = _tlv(der, 0)                                    # Certificate
+    _, ts, te = _children(der, s, e)[0]                       # TBSCertificate
+    f = _children(der, ts, te)
+    if f[0][0] == 0xA0:                                       # [0] version
+        f = f[1:]
+    issuer = _name(der, f[2][1], f[2][2])
+    (t1, a1, b1), (t2, a2, b2) = _children(der, f[3][1], f[3][2])
+    names = []
+    for tag, xs, xe in f[6:]:
+        if tag != 0xA3:                                       # [3] extensions
+            continue
+        for _, es, ee in _children(der, *_children(der, xs, xe)[0][1:]):
+            parts = _children(der, es, ee)
+            if _oid(der[parts[0][1]:parts[0][2]]) != _OID_SAN:
+                continue
+            _, vs, ve = parts[-1]                             # OCTET STRING holding GeneralNames
+            _, gs, ge = _tlv(der, vs)
+            for gtag, ns, ne in _children(der, gs, ge):
+                if gtag == 0x82:
+                    names.append(der[ns:ne].decode())
+                elif gtag == 0x87:
+                    names.append(str(ipaddress.ip_address(der[ns:ne])))
+    return {"not_after": _time(t2, der[a2:b2]), "not_before": _time(t1, der[a1:b1]),
+            "issuer": issuer.get(_OID_O) or issuer.get(_OID_CN, ""), "names": names}
 
 
 def _is_ip(s):

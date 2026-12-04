@@ -1,7 +1,7 @@
 import { getLang, t } from "../../i18n.js";
 import { useState } from "react";
-import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay, LuCalendarDays } from "react-icons/lu";
-import { ago, api, downloadFile, fdate, toast, useApi } from "../../lib.jsx";
+import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay, LuCalendarDays, LuScale } from "react-icons/lu";
+import { ago, api, downloadFile, fdate, num, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Card, Field, Pill, Spinner } from "../../ui.jsx";
 
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} kB`);
@@ -41,8 +41,9 @@ export function BackupsCard({ admin }) {
             {b.items.slice(0, 4).map((x) => (
               <li key={x.name}><span>{fdate(x.created_at)} {x.created_at.slice(11, 16)} <Pill>{t(x.kind.startsWith("before-v") ? "before update" : x.kind)}</Pill></span>
                 <span className="muted small">{size(x.size)}</span>
-                {admin && <button className="icon-btn" onClick={() => download(x.name)} title={t("Download")} aria-label={t("Download")}><LuDownload /></button>}</li>))}
+                {admin && b.download && <button className="icon-btn" onClick={() => download(x.name)} title={t("Download")} aria-label={t("Download")}><LuDownload /></button>}</li>))}
           </ul>
+          {admin && !b.download && <p className="muted small">{t("Downloading a backup is switched off in the public demo: it would contain every visitor's data.")}</p>}
           {!b.enabled && <p className="warn-c small">{t("Daily backups are switched off (BACKUPS=false).")}</p>}
         </>)}
     </Card>
@@ -132,7 +133,8 @@ export function NotificationsCard({ admin }) {
 }
 
 const JOB = { backup: "Database backup", approvals: "Approval reminders & escalation (§3.1)", exchange_rates: "ECB exchange rates (§9.2)",
-  advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails" };
+  advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails",
+  demo_reset: "Restore the demo data (public demo)", demo_uploads: "Remove visitors' uploads after 2 h (public demo)" };
 
 /* §1.3: business days skip Korean public holidays — the approval clock, card checks and payday use this calendar. */
 function HolidayLine() {
@@ -166,6 +168,55 @@ export function JobsCard({ admin }) {
         </table>
       )}
       <HolidayLine />
+    </Card>
+  );
+}
+
+/* Policy limits as data: what the rules check, next to the number in the active policy text. A new policy version that
+   changes an amount shows up here as "differs" until the Admin applies it (or keeps the rule on purpose). */
+const LIMIT_STATUS = { ok: ["ok", "matches the policy"], mismatch: ["warn", "differs from the policy"], not_found: ["", "not found in the policy text"] };
+export function LimitsCard({ admin }) {
+  const { refresh } = useApp();
+  const { data, setData, loading } = useApi("/api/admin/limits");
+  const [edit, setEdit] = useState({});
+  const [busy, setBusy] = useState(false);
+  const items = (data && data.items) || [];
+  const off = items.filter((x) => x.status === "mismatch");
+  const send = async (body, msg) => {
+    setBusy(true);
+    try { const r = await api("/api/admin/limits", { method: "PUT", body }); setData(r); setEdit({}); refresh(); toast(msg); } catch (e) { toast(e.message, "bad"); }
+    setBusy(false);
+  };
+  const shown = (x, v) => (x.unit === "%" ? `${v}%` : `${num(v)} ${x.unit}`);
+  return (
+    <Card title={<><LuScale /> {t("Policy limits")}</>} pad={false}
+      sub={t("The amounts the rules check, read against the policy text the AI answers from — so the two never disagree")}
+      action={admin && off.length > 0 && <Btn size="sm" kind="primary" loading={busy} onClick={() => send({ from_policy: off.map((x) => x.key) }, t("Rules now use the policy's amounts"))}>{t("Use the policy's amounts ({n})", { n: off.length })}</Btn>}>
+      {loading && !data ? <div className="card-b"><Spinner /></div> : (
+        <table className="tbl compact limits">
+          <thead><tr><th>{t("Limit")}</th><th className="r">{t("Rules check")}</th><th className="r">{t("Policy text says")}</th><th>{t("Status")}</th></tr></thead>
+          <tbody>
+            {items.map((x) => {
+              const [kind, label] = LIMIT_STATUS[x.status];
+              return (
+                <tr key={x.key} className={x.status === "mismatch" ? "warn-row" : ""}>
+                  <td>{t(x.label)} <span className="muted small">{x.ref}</span></td>
+                  <td className="r">{admin ? (
+                    <input className="lim-in" type="number" min="0" value={edit[x.key] ?? x.value} aria-label={t(x.label)}
+                      onChange={(e) => setEdit((m) => ({ ...m, [x.key]: e.target.value }))} />) : shown(x, x.value)}
+                    {admin && <span className="muted small"> {x.unit}</span>}</td>
+                  <td className="r">{x.policy_value === null ? "—" : shown(x, x.policy_value)}</td>
+                  <td><Pill kind={kind}>{t(label)}</Pill>
+                    {admin && x.status === "mismatch" && <button className="link small" onClick={() => send({ from_policy: [x.key] }, t("Rules now use the policy's amounts"))}>{t("use policy")}</button>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>)}
+      {admin && Object.keys(edit).length > 0 && (
+        <div className="card-b row gap"><Btn kind="primary" size="sm" loading={busy} onClick={() => send({ values: edit }, t("Policy limits saved"))}>{t("Save limits")}</Btn>
+          <Btn size="sm" onClick={() => setEdit({})}>{t("Cancel")}</Btn>
+          <span className="muted small">{t("Change the policy text too, or the check will show the difference.")}</span></div>)}
     </Card>
   );
 }

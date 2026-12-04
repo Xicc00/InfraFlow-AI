@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { t, tj } from "./i18n.js";
 import { createRoot } from "react-dom/client";
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
@@ -6,13 +6,13 @@ import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
   LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
 } from "react-icons/lu";
-import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useRoute } from "./lib.jsx";
+import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
 import { Btn, ErrorBox, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
 import Ask from "./pages/Ask.jsx";
 import Receipts from "./pages/receipts/index.js";
-import { ReportList, ReportDetail } from "./pages/reports/index.js";
+import { ReportList, ReportDetail, ReportPrint } from "./pages/reports/index.js";
 import Approvals from "./pages/Approvals.jsx";
 import { MyRequests, Desk } from "./pages/Tickets.jsx";
 import Knowledge from "./pages/Knowledge.jsx";
@@ -128,7 +128,7 @@ function Login({ config, onLogin, lang, onLang }) {
         </form>
         {config.demo_mode && config.demo_accounts.length > 0 && (
           <div className="demo-accounts">
-            <p className="muted small"><LuSparkles /> {t("Demo — one click to sign in as a role (password")} <code>{config.demo_password}</code>)</p>
+            <p className="muted small"><LuSparkles /> {tj("Demo — one click to sign in as a role (password {pw})", { pw: <code key="pw">{config.demo_password}</code> })}</p>
             {config.demo_accounts.map((a) => (
               <button key={a.email} className="demo-acc" disabled={!!busy} onClick={() => submit(null, a.email, config.demo_password)}>
                 <span className={`avatar r-${a.role}`}>{a.name.split(" ").map((x) => x[0]).join("").slice(0, 2)}</span>
@@ -202,6 +202,14 @@ function App() {
   const [me, setMe] = useState(null);
   const [err, setErr] = useState(null);
   const [menu, setMenu] = useState(false);
+  const narrow = useNarrow();
+  useEffect(() => { if (!narrow) setMenu(false); }, [narrow]);            // widened to desktop: the drawer and its scrim go away
+  useEffect(() => {
+    if (!menu) return undefined;
+    const esc = (e) => { if (e.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [menu]);
   const [lang, setLang] = useState(() => { const l = initialLang(); applyLang(l); return l; });
   const route = useRoute();
   const changeLang = (l) => { applyLang(l); setLang(l); api("/api/config").then(setConfig).catch(() => {}); };
@@ -240,8 +248,8 @@ function App() {
           </div>
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
-            <div className="page-in" key={`${route.path}|${lang}`}>{!allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
-              <PageBoundary>{route.page === "reports" && route.id ? <ReportDetail id={route.id} /> : <Page />}</PageBoundary>)}</div>
+            <div className="page-in" key={route.path}>{!allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
+              <PageBoundary>{route.page === "reports" && route.id ? (route.sub === "print" ? <ReportPrint id={route.id} /> : <ReportDetail id={route.id} />) : <Page />}</PageBoundary>)}</div>
           </div>
         </main>
       </div>

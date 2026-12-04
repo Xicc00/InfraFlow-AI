@@ -4,6 +4,7 @@ import { LuPlus, LuFileText } from "react-icons/lu";
 import { api, fdate, go, krw, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, Empty, ErrorBox, PageHead, Pill, Spinner, Status, Verdict } from "../../ui.jsx";
 import { ReportForm } from "./ReportForms.jsx";
+import { MyTrips } from "./Trips.jsx";
 
 export function ReportList() {
   const { data, loading, error, reload } = useApi("/api/reports");
@@ -13,7 +14,8 @@ export function ReportList() {
       <PageHead title={t("Expense reports")} sub={t("Per diem, approval chain (§3) and payment date (§12) are worked out for you")}
         actions={<Btn kind="primary" icon={LuPlus} onClick={() => setCreating(true)}>{t("New report")}</Btn>} />
       <ErrorBox error={error} retry={reload} />
-      <Card pad={false}>
+      <MyTrips />
+      <Card pad={false} title={t("Expense reports")}>
         {loading ? <div className="card-b"><Spinner /></div> : !data.length ? <div className="card-b"><Empty icon={LuFileText} title={t("No reports yet")}>{t("Create a report, then add receipts to it.")}</Empty></div> : (
           <table className="tbl click">
             <thead><tr><th>{t("Report")}</th><th>{t("Trip")}</th><th className="r">{t("Total")}</th><th>{t("Pre-check")}</th><th>{t("Status")}</th></tr></thead>

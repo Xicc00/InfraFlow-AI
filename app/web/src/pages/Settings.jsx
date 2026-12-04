@@ -3,7 +3,7 @@ import { useState } from "react";
 import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
-import { BackupsCard, HttpsCard, JobsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -61,7 +61,7 @@ export default function Settings() {
                   {admin && p.configured && (
                     <div className="row gap mt">
                       <Btn size="sm" icon={LuPlugZap} loading={testing === p.id} onClick={() => test(p.id)}>{t("Test")}</Btn>
-                      {ai.data.active !== p.id && <Btn size="sm" kind="primary" onClick={() => choose(p.id)}>{t("Use this")}</Btn>}
+                      {ai.data.active !== p.id && !ai.data.demo_locks && <Btn size="sm" kind="primary" onClick={() => choose(p.id)}>{t("Use this")}</Btn>}
                     </div>
                   )}
                 </div>
@@ -69,9 +69,10 @@ export default function Settings() {
               <div className={`engine ${ai.data.active === "offline" ? "on" : ""}`}>
                 <div className="row between"><b><LuLock /> {t("Offline")}</b><Pill>{t("always available")}</Pill></div>
                 <div className="muted small">{t("No model: answers quote the policy text, receipts are typed in, all rule checks and approvals still work.")}</div>
-                {admin && ai.data.active !== "offline" && <div className="row gap mt"><Btn size="sm" onClick={() => choose("offline")}>{t("Use offline")}</Btn><Btn size="sm" onClick={() => choose("auto")}>{t("Auto")}</Btn></div>}
+                {admin && ai.data.active !== "offline" && !ai.data.demo_locks && <div className="row gap mt"><Btn size="sm" onClick={() => choose("offline")}>{t("Use offline")}</Btn><Btn size="sm" onClick={() => choose("auto")}>{t("Auto")}</Btn></div>}
               </div>
             </div>
+            {ai.data.demo_locks && <p className="small"><Pill>{t("Public demo")}</Pill> {t("The engine stays as set on the server for every visitor; testing it is allowed.")}</p>}
             <p className="muted small">{t("Limits per server: {a} AI calls per user per hour, {b} per day. Set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_BASE_URL (Ollama / LM Studio) in .env — see docs/DEPLOY.md.", { a: ai.data.limits.user_hourly, b: ai.data.limits.daily })}</p>
           </>
         )}
@@ -129,6 +130,7 @@ export default function Settings() {
           </table>
         )}
       </Card>
+      <LimitsCard admin={admin} />
       <div className="grid2">
         <RatesCard admin={admin} />
         <div className="stack"><NotificationsCard admin={admin} /><JobsCard admin={admin} /></div>

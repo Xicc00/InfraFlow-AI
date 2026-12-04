@@ -1,6 +1,7 @@
 """Browser test of the core demo flow (dev only: needs `pip install playwright && playwright install chromium`).
 Employee scans a receipt into a report and submits it; the manager approves it.   python tests/ui_flow_test.py"""
 import asyncio
+import datetime as dt
 import os
 import subprocess
 import sys
@@ -61,9 +62,42 @@ async def flow():
         await pg.click("table tbody tr:first-child input[type=checkbox]")
         await pg.click("button:has-text('Mark 1 as paid')")
         await pg.wait_for_selector("text=marked as paid")
+        # Trip pre-approval (§2): the employee asks with the rules' estimate, the manager approves, the number is issued
+        await pg.click("button[aria-label='Sign out']")
+        await pg.click("text=Employee")
+        await pg.wait_for_selector("text=Good")
+        await pg.goto(st.BASE + "/#/reports")
+        await pg.click("button:has-text('Request pre-approval')")
+        await pg.fill(".trip-form input >> nth=0", "Partner workshop")
+        await pg.fill(".trip-form input >> nth=1", "Singapore")
+        await pg.fill(".trip-form input[type=date] >> nth=0", (dt.date.today() + dt.timedelta(days=30)).isoformat())
+        await pg.fill(".trip-form input[type=date] >> nth=1", (dt.date.today() + dt.timedelta(days=33)).isoformat())
+        await pg.wait_for_selector(".trip-est li.tot")
+        await pg.click(".modal button:has-text('Send for approval')")
+        await pg.wait_for_selector("tr:has-text('Singapore') >> text=Waiting for approval")
+        await pg.click("button[aria-label='Sign out']")
+        await pg.click("text=Manager · approver")
+        await pg.wait_for_selector("text=Waiting for me")
+        await pg.click(".tabs button:has-text('Trip requests')")
+        await pg.click(".card:has-text('Singapore') button:has-text('Approve and issue the number')")
+        await pg.click(".modal button:has-text('Approve')")
+        await pg.wait_for_selector("text=issued to Kim Minji")
+        await pg.click("button[aria-label='Sign out']")
+        await pg.click("text=Employee")
+        await pg.wait_for_selector("text=Good")
+        await pg.goto(st.BASE + "/#/reports")
+        await pg.click("tr:has-text('Singapore') button:has-text('Start report')")
+        await pg.wait_for_selector("text=Budget vs actual")
+        # the archive sheet of the report approved above
+        await pg.goto(st.BASE + "/#/reports")
+        await pg.click("tr:has-text('Tokyo client campaign trip')")
+        await pg.click("button:has-text('Archive sheet (PDF)')")
+        await pg.wait_for_selector(".print-sheet .gyeol")
+        await pg.wait_for_selector("text=Approval history")
         await b.close()
         assert not errors, errors
         print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves → admin fixes a wrong answer (regression passes) → Finance pays")
+        print("✓ UI flow: trip pre-approval requested with the rules' estimate → manager approves in Trip requests → report started from the PA → archive sheet with seals")
 
 
 def main():

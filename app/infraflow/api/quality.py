@@ -1,4 +1,5 @@
 """Answer quality: spot-check queue, why answers were wrong and how they were fixed, regression check, OCR accuracy."""
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from starlette.concurrency import run_in_threadpool
@@ -77,11 +78,17 @@ async def run_regression(request, user):
     return await run_in_threadpool(quality.run_regression, "Manual run", user["id"])
 
 
+_bench = {"at": 0.0}
+
+
 @api("admin")
 async def ocr_benchmark(request, user):
     """Read every sample receipt with the current AI model and compare each field with the known values."""
     if ai.active() == "offline":
         raise HTTPError(400, "The OCR benchmark needs an AI model (Settings → AI engine).")
+    if config.DEMO_LOCKS and time.time() - _bench["at"] < 600:     # 4 vision calls each: not on repeat in the public demo
+        raise HTTPError(429, "The benchmark ran a few minutes ago. In the public demo it runs at most every 10 minutes.")
+    _bench["at"] = time.time()
 
     def one(key):
         s = seed.SAMPLES[key]

@@ -74,20 +74,31 @@ def status():
     items = listing()
     last = items[0] if items else None
     return {"enabled": config.BACKUPS, "hour": config.BACKUP_HOUR, "keep": config.BACKUP_KEEP, "last": last, "items": items[:20],
-            "count": len(items), "total_size": sum(b["size"] for b in items), "schema_version": db.version()}
+            "count": len(items), "total_size": sum(b["size"] for b in items), "schema_version": db.version(),
+            "download": not config.DEMO_LOCKS}
 
 
 _lock_file = None
 
 
 def take_lock():
-    """Only one process runs the scheduled jobs (the HTTP and HTTPS containers share the data volume)."""
+    """Only one process runs the scheduled jobs (e.g. two uvicorn workers, or an old and a new container during an update).
+    Linux/macOS: flock; Windows (running on a laptop): msvcrt.locking on the same file."""
     global _lock_file
     try:
-        import fcntl
-        f = open(_dir() / ".scheduler.lock", "w")
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        f = open(_dir() / ".scheduler.lock", "a+")
+    except OSError:
+        return False
+    try:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:                     # Windows
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
         _lock_file = f
         return True
-    except (OSError, ImportError):
+    except OSError:
+        f.close()
         return False

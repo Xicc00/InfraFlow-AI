@@ -4,7 +4,7 @@ import json
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
-from .. import ai, auth, config, db, fx, i18n, notify, privacy, seed, services
+from .. import ai, auth, config, db, fx, i18n, limits, notify, privacy, seed, services
 from ..config import COMPANY, DEMO_MODE
 from .common import HTTPError, api, bearer, body, client_ip, R
 
@@ -23,9 +23,10 @@ async def get_config(request, user):
                 demo.append({**u, "label": label})
     st = ai.status()
     today = db.today().isoformat()
-    return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
+    return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_locks": config.DEMO_LOCKS, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
-            "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()}}
+            "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
+            "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}}
 
 
 @api()
@@ -40,14 +41,14 @@ async def login(request, user):
     if not u or not ok:
         auth.record_failure(email, ip)
         if u and auth.throttled(email, ip):       # this failure reached the limit: record the lockout once
-            db.audit(u["id"], "lockout", "user", u["id"], f"too many failed sign-ins (last from {ip})")
+            db.audit(u["id"], "lockout", "user", u["id"], auth.mask_ips(f"too many failed sign-ins (last from {ip})"))
         raise HTTPError(401, "Email or password is wrong.")
     if not u["active"]:
         raise HTTPError(403, "This account is deactivated. Ask the Admin desk.")
     auth.clear_failures(email, ip)
     if auth.needs_rehash(u["pw_hash"]):           # upgrade older, faster hashes while we know the password
         db.update("users", u["id"], pw_hash=await run_in_threadpool(auth.hash_pw, pw))
-    db.audit(u["id"], "login", "user", u["id"], ip)
+    db.audit(u["id"], "login", "user", u["id"], auth.mask_ips(ip))       # shortened in the public demo
     return {"token": auth.make_token(u["id"], u["tv"] or 0), "user": auth.public_user(auth.load_user(u["id"]))}
 
 
@@ -90,7 +91,8 @@ async def change_password(request, user):
 
 @api("any")
 async def me(request, user):
-    b = {"approvals": db.val("SELECT COUNT(*) FROM approvals WHERE approver_id=? AND decision IS NULL", user["id"]) or 0,
+    b = {"approvals": (db.val("SELECT COUNT(*) FROM approvals WHERE approver_id=? AND decision IS NULL", user["id"]) or 0)
+                      + (db.val("SELECT COUNT(*) FROM trip_requests WHERE approver_id=? AND status='submitted'", user["id"]) or 0),
          "answers": db.val("SELECT COUNT(*) FROM tickets WHERE user_id=? AND status='answered' AND seen=0", user["id"]) or 0,
          "decisions": db.val("SELECT COUNT(*) FROM reports WHERE user_id=? AND seen=0", user["id"]) or 0,
          "inbox": db.val("SELECT COUNT(*) FROM expenses WHERE user_id=? AND report_id IS NULL", user["id"]) or 0,

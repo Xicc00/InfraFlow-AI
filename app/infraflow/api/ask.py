@@ -95,7 +95,23 @@ async def question_escalate(request, user):
 
 @api("any")
 async def my_questions(request, user):
-    return db.q("SELECT id,text,answer,found,csat,escalated,created_at FROM questions WHERE user_id=? ORDER BY id DESC LIMIT 40", user["id"])
+    """Earlier questions with their sources, so a citation in an old answer opens the section like a new one does."""
+    rows = db.q("SELECT id,text,answer,found,csat,escalated,created_at,sources FROM questions WHERE user_id=? ORDER BY id DESC LIMIT 40", user["id"])
+    chunks = db.q("""SELECT c.ref, c.title, c.text, d.title AS doc, d.kind FROM chunks c JOIN documents d ON d.id=c.doc_id
+                     WHERE d.status='active' ORDER BY d.id, c.id""")
+    by_key = {(c["ref"], c["doc"]): c for c in chunks}
+    by_ref = {}
+    for c in chunks:
+        by_ref.setdefault(c["ref"], c)
+    cites = lambda ref, text: bool(ref) and bool(re.search(re.escape(ref) + r"(?:\.\d+)?(?!\d)", text or ""))
+    for r in rows:
+        stored = db.jload(r.pop("sources"), []) or []
+        found = [by_key.get((x.get("ref"), x.get("doc"))) or by_ref.get(x.get("ref")) for x in stored]
+        if not stored and r["found"]:                                   # older rows: rebuild from the citations in the answer
+            found = [c for ref, c in by_ref.items() if cites(ref, r["answer"])][:4]
+        r["sources"] = [{"ref": c["ref"], "title": c["title"], "doc": c["doc"], "kind": c["kind"], "cited": cites(c["ref"], r["answer"]),
+                         "text": re.sub(r"^#+ .*\n+", "", c["text"] or "")[:1800]} for c in found if c]
+    return rows
 
 
 @api("any")

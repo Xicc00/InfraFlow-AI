@@ -1,5 +1,6 @@
 # Automatic HTTPS for a domain (DOMAIN in .env): Caddy gets and renews a Let's Encrypt / ZeroSSL certificate.
 {$DOMAIN} {
+	header ?Strict-Transport-Security "max-age=31536000"
 	encode gzip
 	reverse_proxy app:8000
 }

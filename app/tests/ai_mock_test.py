@@ -18,6 +18,7 @@ import smoke_test as st  # noqa: E402
 
 MOCK_PORT = 8766
 SEEN = []
+STRICT = {"on": False}       # behave like a local vision server that refuses response_format (HTTP 400)
 
 
 class Mock(BaseHTTPRequestHandler):
@@ -30,9 +31,23 @@ class Mock(BaseHTTPRequestHandler):
         text = msg if isinstance(msg, str) else next(p["text"] for p in msg if p["type"] == "text")
         has_image = not isinstance(msg, str) and any(p["type"] == "image_url" for p in msg)
         SEEN.append({"json": "response_format" in body, "image": has_image, "head": text[:60]})
+        if STRICT["on"] and "response_format" in body:
+            data = b'{"error": {"message": "response_format is not supported for this model"}}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if has_image:
             out = json.dumps({"merchant": "Hotel Sakura Shinjuku", "date": "2026-11-28", "time": "10:12", "total": "¥79,400", "currency": "jpy",
                               "category": "Hotel", "city": "Tokyo", "nights": 2, "persons": 1})
+            if STRICT["on"]:                 # without JSON mode the model chats around the JSON
+                out = "Here is the receipt:\n```json\n" + out + "\n```\nNote: the {total} includes tax."
+        elif "--- PDF text ---" in text:     # an e-receipt: the model gets the PDF's text, not an image
+            out = json.dumps({"merchant": "Hotel Sakura Shinjuku", "date": "2026-11-28", "time": "10:41", "used_date": "2026-11-28", "total": 51400,
+                              "currency": "JPY", "category": "Hotel", "city": "Tokyo", "nights": 2, "persons": 1,
+                              "excluded": [{"item": "Minibar", "amount": 1800}, {"item": "In-room movie", "amount": "¥1,200"}]})
         elif "Employee question" in text:
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
         elif "approver" in text.lower():
@@ -52,7 +67,7 @@ class Mock(BaseHTTPRequestHandler):
 def main():
     mock = HTTPServer(("127.0.0.1", MOCK_PORT), Mock)
     threading.Thread(target=mock.serve_forever, daemon=True).start()
-    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "openai", "OPENAI_BASE_URL": f"http://127.0.0.1:{MOCK_PORT}/v1",
+    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "openai", "DEMO_LOCKS": "false", "OPENAI_BASE_URL": f"http://127.0.0.1:{MOCK_PORT}/v1",
            "OPENAI_MODEL": "mock-vl", "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": ""}
     srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "infraflow.main:app", "--port", str(st.PORT), "--log-level", "warning"], cwd=st.APP, env=env)
     try:
@@ -68,6 +83,15 @@ def main():
         s = st.call("POST", "/api/receipts/scan", emp, {"sample": "hotel_tokyo"})
         assert s["source"].startswith("AI OCR") and s["fields"]["total"] == 79400 and s["fields"]["currency"] == "JPY", s
         assert SEEN[-1]["json"] and SEEN[-1]["image"]
+        STRICT["on"] = True
+        s3 = st.call("POST", "/api/receipts/scan", emp, {"sample": "hotel_tokyo"})
+        STRICT["on"] = False
+        assert s3["fields"]["total"] == 79400 and SEEN[-2]["json"] and not SEEN[-1]["json"], (s3["fields"], SEEN[-2:])
+        print("✓ a local server that refuses JSON mode (HTTP 400) is asked again without it; JSON inside ``` and chat is read out")
+        pdf = st.call("POST", "/api/receipts/scan", emp, {"sample": "folio_tokyo"})
+        assert pdf["source"].startswith("AI · PDF text") and pdf["fields"]["total"] == 51400 and not SEEN[-1]["image"], (pdf["source"], SEEN[-1])
+        assert [x["amount"] for x in pdf["extra"]["excluded"]] == [1800, 1200] and any(c["id"] == "NON_REIMB" for c in pdf["checks"]), pdf["extra"]
+        print("✓ PDF e-receipt: the model reads the PDF's text layer (no image needed) and lists the minibar and movie charges")
         rep = next(r for r in st.call("GET", "/api/reports", emp) if r["status"] == "draft")
         st.call("POST", "/api/expenses", emp, {"fields": s["fields"], "receipt": s["receipt"], "receipt_hash": s["receipt_hash"], "report_id": rep["id"]})
         sub = st.call("POST", f"/api/reports/{rep['id']}/submit", emp, {"note": "Conference hotel was full."})

@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import logging
 import sqlite3
+import threading
 
 from .config import DB_PATH, TZ_OFFSET_HOURS
 
@@ -77,9 +78,23 @@ def today() -> dt.date:
 
 
 def connect() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
+    c = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)       # timeout = busy wait while another write finishes
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA synchronous=NORMAL")      # with WAL: safe against crashes, no disk flush on every single write
+    c.execute("PRAGMA temp_store=MEMORY")
+    return c
+
+
+_local = threading.local()
+
+
+def _conn() -> sqlite3.Connection:
+    """One connection per thread for single statements (q, q1, ex), opened once instead of on every query.
+    Transactions (tx) still get their own connection."""
+    c = getattr(_local, "c", None)
+    if c is None:
+        c = _local.c = connect()
     return c
 
 
@@ -140,11 +155,29 @@ def _m4_notification_values(c):
     add_column(c, "notifications", "vals", "TEXT")
 
 
+def _m5_trips(c):
+    """Trip pre-approval (§2): the request, its estimate and the Pre-Approval Number the system issues."""
+    c.execute("""CREATE TABLE IF NOT EXISTS trip_requests(id INTEGER PRIMARY KEY, code TEXT UNIQUE, user_id INTEGER NOT NULL, department_id INTEGER,
+                 purpose TEXT, destination TEXT, overseas INTEGER DEFAULT 0, start_date TEXT, end_date TEXT, travelers INTEGER DEFAULT 1,
+                 cost_center TEXT, est_transport INTEGER DEFAULT 0, est_hotel INTEGER DEFAULT 0, est_per_diem INTEGER DEFAULT 0,
+                 est_other INTEGER DEFAULT 0, est_total INTEGER DEFAULT 0, status TEXT DEFAULT 'submitted', approver_id INTEGER,
+                 on_behalf_of INTEGER, decided_at TEXT, comment TEXT, created_at TEXT, updated_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_trips_user ON trip_requests(user_id)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_trips_approver ON trip_requests(approver_id, status)")
+    # pre-approval numbers typed before v1.3 are kept as approved requests, so existing reports stay valid
+    for r in c.execute("""SELECT r.preapproval, r.user_id, r.department_id, r.purpose, r.destination, r.overseas, r.start_date, r.end_date,
+                                 r.cost_center, r.created_at FROM reports r WHERE r.preapproval LIKE 'PA-____-___' GROUP BY r.preapproval""").fetchall():
+        c.execute("""INSERT OR IGNORE INTO trip_requests(code, user_id, department_id, purpose, destination, overseas, start_date, end_date, cost_center,
+                     status, comment, created_at, decided_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,'approved','Entered before pre-approval was in the system',?,?,?)""",
+                  (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[9], r[9]))
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
     (3, "finance: exchange rates by date, payment step, travel advance, corporate card, delegates, escalation, notifications, privacy", _m3_finance),
     (4, "notifications: shown in the reader's language", _m4_notification_values),
+    (5, "trip pre-approval: requests, estimates and system-issued PA numbers", _m5_trips),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -197,14 +230,14 @@ def init():
 
 
 def q(sql: str, *p) -> list:
-    with contextlib.closing(connect()) as c:
-        return [dict(r) for r in c.execute(sql, p).fetchall()]
+    return [dict(r) for r in _conn().execute(sql, p).fetchall()]
 
 
 def q1(sql: str, *p):
-    with contextlib.closing(connect()) as c:
-        r = c.execute(sql, p).fetchone()
-        return dict(r) if r else None
+    cur = _conn().execute(sql, p)
+    r = cur.fetchone()
+    cur.close()
+    return dict(r) if r else None
 
 
 def val(sql: str, *p):
@@ -214,9 +247,7 @@ def val(sql: str, *p):
 
 def ex(sql: str, *p) -> int:
     """Execute a write; returns lastrowid."""
-    with contextlib.closing(connect()) as c:
-        cur = c.execute(sql, p)
-        return cur.lastrowid
+    return _conn().execute(sql, p).lastrowid
 
 
 def insert(table: str, **cols) -> int:

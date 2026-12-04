@@ -36,6 +36,11 @@ export function fixInput(extra, setExtra, setField, setPayment) {
     if (c.input === "missing") return (
       <label className="check-inline"><input type="checkbox" checked={!!extra.missingDeclaration} onChange={(e) => setExtra({ ...extra, missingDeclaration: e.target.checked })} /> {t("I attach a Missing Receipt Declaration signed by my manager (§9.3)")}</label>);
     if (c.input === "category" && setField) return <Btn size="sm" onClick={() => setField("category", "Client Entertainment")}>{t("Change to Client Entertainment")}</Btn>;
+    if (c.input === "excluded" && setField && (extra.excluded || []).length) {
+      const amt = extra.excluded.reduce((a, x) => a + Number(x.amount || 0), 0);
+      return <Btn size="sm" onClick={() => { setField("total", (cur) => Math.max(0, Math.round((cur - amt) * 100) / 100)); setExtra({ ...extra, excludedApplied: true }); }}>
+        {t("Take them out of the claim (−{amt})", { amt: amt.toLocaleString() })}</Btn>;
+    }
     return null;
   };
 }

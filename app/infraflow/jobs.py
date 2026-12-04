@@ -7,13 +7,15 @@
 | advances       | daily at 09:00               | §14.4 advances not settled 30 days after the trip                    |
 | retention      | daily at 04:00               | delete data past its retention period (privacy.py)                   |
 | email_retry    | hourly                       | send failed e-mails again                                            |
+| demo_reset     | daily at DEMO_RESET_HOUR     | public demo only: back to the demo data every night                  |
+| demo_uploads   | hourly                       | public demo only: documents visitors uploaded are removed after 2 h  |
 """
 import asyncio
 import datetime as dt
 import logging
 import threading
 
-from . import backup, config, db, finance, fx, notify, privacy, services
+from . import backup, config, db, finance, fx, notify, privacy, seed, services
 
 log = logging.getLogger("infraflow.jobs")
 _run_lock = threading.Lock()
@@ -30,6 +32,21 @@ def _rates():
     return out
 
 
+def _demo_uploads():
+    """Public demo: a visitor's uploaded document answers questions for everyone, so it is removed after two hours."""
+    cutoff = (db.now() - dt.timedelta(hours=2)).isoformat(timespec="seconds")
+    old = db.q("SELECT id, title FROM documents WHERE kind='upload' AND created_at<?", cutoff)
+    for d in old:
+        db.ex("DELETE FROM chunks WHERE doc_id=?", d["id"])
+        db.ex("DELETE FROM documents WHERE id=?", d["id"])
+    return {"removed": [d["title"] for d in old]}
+
+
+def _demo_reset():
+    seed.reset()
+    return {"reset": True}
+
+
 JOBS = {
     "backup": {"every": "daily", "hour": config.BACKUP_HOUR, "fn": lambda: backup.create("daily")["name"], "on": lambda: config.BACKUPS},
     "approvals": {"every": "hourly", "fn": _approvals, "on": lambda: True},
@@ -37,6 +54,9 @@ JOBS = {
     "advances": {"every": "daily", "hour": 9, "fn": finance.flag_overdue_advances, "on": lambda: True},
     "retention": {"every": "daily", "hour": 4, "fn": privacy.retention, "on": lambda: True},
     "email_retry": {"every": "hourly", "fn": notify.retry_failed, "on": notify.smtp_ready},
+    "demo_reset": {"every": "daily", "hour": max(config.DEMO_RESET_HOUR, 0), "fn": _demo_reset, "first": "skip",
+                   "on": lambda: config.DEMO_MODE and config.DEMO_RESET_HOUR >= 0},
+    "demo_uploads": {"every": "hourly", "fn": _demo_uploads, "on": lambda: config.DEMO_MODE},
 }
 
 
@@ -49,6 +69,11 @@ def due(name, now):
     if not j["on"]():
         return False
     if not last:
+        if j.get("first") == "skip":           # e.g. the nightly demo reset: not straight after the very first start
+            st = state()
+            st[name] = {"last_run": db.now_s(), "ok": True, "result": "scheduled"}
+            db.set_setting("jobs", st)
+            return False
         return j["every"] == "hourly" or now.hour >= j["hour"]
     last = dt.datetime.fromisoformat(last)
     if j["every"] == "hourly":

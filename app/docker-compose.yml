@@ -1,9 +1,10 @@
 # Start:        docker compose up -d --build            (or: sudo bash deploy/update.sh — picks the HTTPS mode from .env)
 # Local model:  docker compose --profile local-ai up -d   (then set OPENAI_BASE_URL=http://ollama:11434/v1 in .env)
-# HTTPS — set HTTPS_MODE in .env (docs/DEPLOY.md §6):
+# HTTPS — set HTTPS_MODE in .env (docs/DEPLOY.md §6). Every mode runs ONE app container behind Caddy on 80/443:
 #   ip-cert  your own certificate for the IP (e.g. ZeroSSL, 90 days, renewed by hand): ./certs/fullchain.crt + private.key
-#   auto-ip  Caddy + Let's Encrypt IP certificate, renewed automatically (PUBLIC_IP=… and PORT=127.0.0.1:8080)
-#   domain   Caddy + a domain (DOMAIN=… and PORT=127.0.0.1:8080)
+#   auto-ip  Let's Encrypt IP certificate, renewed automatically (PUBLIC_IP=…)
+#   domain   certificate for DOMAIN, renewed automatically
+# update.sh publishes the app only on 127.0.0.1:8080 in these modes, sends HTTP to HTTPS and adds HSTS.
 services:
   app:
     build: .
@@ -18,27 +19,7 @@ services:
     volumes:
       - infraflow-data:/data
       - ./well-known:/well-known:ro      # certificate validation files (/.well-known/pki-validation/...)
-
-  app-https:         # the same app on port 443 with your own certificate (IP or domain); port 80 keeps working
-    image: infraflow-ai:latest
-    profiles: ["https-ip"]
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DATA_DIR: /data
-      WELL_KNOWN_DIR: /well-known
-      SEED_DEMO: "false"
-      BACKUPS: "false"                 # the main app container runs the daily backup
-    command: ["uvicorn", "infraflow.main:app", "--host", "0.0.0.0", "--port", "8443", "--proxy-headers",
-              "--ssl-certfile", "/certs/fullchain.crt", "--ssl-keyfile", "/certs/private.key"]
-    ports:
-      - "443:8443"
-    volumes:
-      - infraflow-data:/data
-      - ./certs:/certs:ro
-      - ./well-known:/well-known:ro
-    depends_on:
-      - app
+      - ./certs:/certs:ro                # only read for Settings → HTTPS certificate (issuer, expiry)
 
   ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
     image: ollama/ollama:latest
@@ -47,9 +28,9 @@ services:
     volumes:
       - ollama:/root/.ollama
 
-  caddy:             # optional automatic HTTPS: HTTPS_MODE=domain (Caddyfile) or HTTPS_MODE=auto-ip (Caddyfile.ip)
+  caddy:             # HTTPS in front of the app: Caddyfile (domain), Caddyfile.ip (auto-ip) or Caddyfile.cert (ip-cert)
     image: caddy:2
-    profiles: ["https", "https-auto-ip"]
+    profiles: ["https", "https-auto-ip", "https-cert"]
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-}
@@ -59,6 +40,7 @@ services:
       - "443:443"
     volumes:
       - ./deploy/${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro              # ip-cert: your own certificate and key
       - caddy:/data                    # certificates and the ACME account — keep it, or Caddy re-issues on every restart
       - caddy-config:/config
     depends_on:

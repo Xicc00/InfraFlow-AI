@@ -34,6 +34,8 @@ export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 2
     <div className="chart" ref={tip.ref}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         {ticks.map((v, i) => <g key={i}><line x1={L} x2={PR} y1={y(v)} y2={y(v)} stroke={C.grid} /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="ax">{Math.round(v)}</text></g>)}
+        {/* target lines under the bars and their numbers, so a dashed line never runs through a value */}
+        {targets.map((tg) => <line key={tg.label} x1={L} x2={PR} y1={y(tg.value)} y2={y(tg.value)} stroke={C.target} strokeDasharray="5 4" strokeWidth="1.2" />)}
         {data.map((d, i) => {
           const x = L + gap / 2 + i * (bw + gap), h = H - B - y(d.value);
           return (
@@ -51,7 +53,6 @@ export function BarChart({ data, targets = [], label, fmt = (v) => v, height = 2
           prev = ly;
           return (
             <g key={tg.label}>
-              <line x1={L} x2={PR} y1={yy} y2={yy} stroke={C.target} strokeDasharray="5 4" strokeWidth="1.2" />
               <text x={PR + 6} y={ly + 4} className="tl">{tg.label}</text>
               <text x={PR + 6} y={ly + 16} className="ax">{tg.sub}</text>
             </g>

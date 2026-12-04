@@ -10,6 +10,7 @@
 import json
 import logging
 import threading
+import time
 import urllib.request
 
 from . import config, db
@@ -26,15 +27,18 @@ NAMES = {"KRW": "Korean won", "USD": "US dollar", "JPY": "Japanese yen", "EUR": 
          "CAD": "Canadian dollar", "THB": "Thai baht", "VND": "Vietnamese dong", "PHP": "Philippine peso", "INR": "Indian rupee",
          "MYR": "Malaysian ringgit", "IDR": "Indonesian rupiah"}
 _lock = threading.Lock()
-_cache = {"rows": None}
+_cache = {"rows": None, "at": 0.0}
+CACHE_SECONDS = 30            # another process (or a scheduled job) may have stored a rate: re-read at most this late
 
 
 def ensure_defaults():
-    if not db.val("SELECT COUNT(*) FROM fx_rates"):
-        for cur, rate in DEMO.items():
+    """A demo reference rate for every built-in currency that has no rate at all."""
+    have = {r["currency"] for r in db.q("SELECT DISTINCT currency FROM fx_rates")}
+    for cur, rate in DEMO.items():
+        if cur not in have:
             db.ex("INSERT OR IGNORE INTO fx_rates(currency, valid_from, krw_per_unit, source, created_at) VALUES(?,?,?,?,?)",
                   cur, "2000-01-01", rate, DEMO_SOURCE, db.now_s())
-        invalidate()
+    invalidate()
 
 
 def invalidate():
@@ -43,7 +47,8 @@ def invalidate():
 
 def _rows():
     with _lock:
-        if _cache["rows"] is None:
+        if _cache["rows"] is None or time.monotonic() - _cache["at"] > CACHE_SECONDS:
+            _cache["at"] = time.monotonic()
             rows = {}
             for r in db.q("SELECT currency, valid_from, krw_per_unit, source FROM fx_rates ORDER BY currency, valid_from"):
                 rows.setdefault(r["currency"], []).append(r)

@@ -9,10 +9,32 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 
-from .. import ai, auth, config, db, quality, rules, seed, services
+from .. import ai, auth, config, db, pdfreceipt, quality, rules, seed, services
 from ..config import UPLOAD_DIR
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import editable_report
+
+
+PDF_SAMPLES = {"folio_tokyo": "Hotel folio PDF — Tokyo (minibar on the bill)", "eticket_icn_nrt": "Airline e-ticket PDF — Seoul → Tokyo"}
+
+
+def save_pdf(data_url: str):
+    m = re.match(r"data:application/pdf;base64,(.+)", data_url or "", re.S)
+    if not m:
+        raise HTTPError(400, "Please upload a PDF file.")
+    try:
+        raw = base64.b64decode(m.group(1), validate=False)
+    except (binascii.Error, ValueError):
+        raise HTTPError(400, "File could not be read.")
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPError(413, "File too large (max 8 MB).")
+    if not raw.startswith(b"%PDF"):
+        raise HTTPError(400, "Please upload a PDF file.")
+    h = hashlib.sha256(raw).hexdigest()
+    name = f"{h[:32]}.pdf"
+    if not (UPLOAD_DIR / name).exists():
+        (UPLOAD_DIR / name).write_bytes(raw)
+    return name, h, raw
 
 
 def save_image(data_url: str):
@@ -44,20 +66,66 @@ Rules:
 - Korean receipts: 발행일시 / 발권일 / 거래일시 = issue (transaction) time; 승차일 / 탑승일 = travel date; 출발 = departure;
   도착 = arrival (destination); 운임 / 합계 / 결제금액 = total. Japanese receipts: 合計 = total, ご利用日 = date of use.
 - Use "Meal" for restaurant receipts — the employee decides if it was client entertainment.
-- 24-hour times. If a value is not on the receipt, use null. Do not guess."""
+- 24-hour times. If a value is not on the receipt, use null. Do not guess.
+- "excluded": list of {"item": string, "amount": number} for charges on the bill that a company does not reimburse — minibar,
+  in-room movies, spa / fitness, laundry, room upgrades (hotel bills); else []."""
+PDF_PROMPT = OCR_PROMPT.replace("Read this receipt image (OCR).", "Read this receipt — the text of a PDF e-receipt (hotel folio, e-ticket or invoice) follows the rules below.")
+
+
+def _read(raw):
+    fields = rules.normalize(raw, db.today())
+    extra = rules.used_on(raw, fields)
+    excl = pdfreceipt.clean_excluded(raw.get("excluded"))
+    if excl:
+        extra["excluded"] = excl
+    return fields, extra
 
 
 def ai_read(image, user_id=None):
-    """AI OCR of one receipt image → (fields, extra, source label, model). Raises ai.AIError."""
-    text, prov, ms, model = ai.complete(OCR_PROMPT, [image], True, 500, user_id)
-    raw = ai.parse_json(text)
-    fields = rules.normalize(raw, db.today())
-    return fields, rules.used_on(raw, fields), f"AI OCR · {model} ({ms / 1000:.1f}s)", model
+    """AI OCR of one receipt image (or a scanned PDF for Gemini / Claude) → (fields, extra, source label, model). Raises ai.AIError."""
+    text, prov, ms, model = ai.complete(OCR_PROMPT, [image], True, 600, user_id)
+    fields, extra = _read(ai.parse_json(text))
+    return fields, extra, f"AI OCR · {model} ({ms / 1000:.1f}s)", model
+
+
+def ai_read_text(pdf_text, user_id=None):
+    text, prov, ms, model = ai.complete(PDF_PROMPT + "\n\n--- PDF text ---\n" + pdf_text[:12000], [], True, 600, user_id)
+    fields, extra = _read(ai.parse_json(text))
+    return fields, extra, f"AI · PDF text · {model} ({ms / 1000:.1f}s)", model
+
+
+def read_pdf(raw, user_id):
+    """(fields, extra, source, warning) for a PDF e-receipt: AI on its text (or on the document when it has none),
+    the rules' own reading of the text when there is no model or it fails."""
+    text = pdfreceipt.extract_text(raw)
+    warn = None
+    if ai.active() != "offline":
+        try:
+            if len(text) >= 40:
+                return (*ai_read_text(text, user_id)[:3], None)
+            if ai.active() in ("gemini", "claude"):
+                return (*ai_read("data:application/pdf;base64," + base64.b64encode(raw).decode(), user_id)[:3], None)
+            warn = "This PDF is a scanned image without text — upload a photo of it instead, or type the fields."
+        except ai.AIError as e:
+            warn = ai_message(e)
+    if len(text) >= 40:
+        raw_fields = pdfreceipt.parse(text)
+        fields, extra = _read(raw_fields)
+        return fields, extra, "PDF text read by the rules" + (" (AI not used)" if ai.active() == "offline" else " (AI unavailable)"), warn
+    return None, {}, "", warn or "This PDF is a scanned image without text — upload a photo of it instead, or type the fields."
 
 
 @api()
 async def samples(request, user):
-    return [{"key": k, "label": v["label"], "url": f"/api/samples/{k}.jpg"} for k, v in seed.SAMPLES.items()]
+    return ([{"key": k, "label": v["label"], "url": f"/api/samples/{k}.jpg", "kind": "image"} for k, v in seed.SAMPLES.items()]
+            + [{"key": k, "label": v, "url": f"/api/samples/{k}.pdf", "kind": "pdf"} for k, v in PDF_SAMPLES.items()])
+
+
+async def sample_pdf(request):
+    key = request.path_params["key"]
+    if key not in PDF_SAMPLES:
+        return JSONResponse({"error": "Not found."}, 404)
+    return FileResponse(config.SEED_DIR / "receipts" / f"{key}.pdf", media_type="application/pdf", headers={"Cache-Control": "public, max-age=86400"})
 
 
 async def sample_image(request):
@@ -70,24 +138,35 @@ async def sample_image(request):
 async def receipt_file(request):
     name = request.path_params["name"]
     qp = request.query_params
-    if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", name) or not auth.file_link_ok(name, qp.get("e"), qp.get("s")):
+    if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp|pdf)$", name) or not auth.file_link_ok(name, qp.get("e"), qp.get("s")):
         return JSONResponse({"error": "This link has expired. Reopen the page to get a fresh one."}, 404)
     p = UPLOAD_DIR / name
     left = max(0, int(qp["e"]) - int(time.time()))
-    return (FileResponse(p, headers={"Cache-Control": f"private, max-age={min(left, 86400)}"}) if p.exists()
+    pdf = {"Content-Disposition": "inline"} if name.endswith(".pdf") else {}      # opens in the browser's PDF viewer
+    return (FileResponse(p, headers={"Cache-Control": f"private, max-age={min(left, 86400)}", **pdf}) if p.exists()
             else JSONResponse({"error": "Not found."}, 404))
 
 
 @api("any")
 async def scan(request, user):
     b = await body(request)
+    if b.get("sample") in PDF_SAMPLES and not b.get("pdf"):
+        b["pdf"] = "data:application/pdf;base64," + base64.b64encode((config.SEED_DIR / "receipts" / f"{b['sample']}.pdf").read_bytes()).decode()
     sample = b.get("sample") if b.get("sample") in seed.SAMPLES else None
     image = b.get("image")
     if sample and not image:
         image = ai.b64_of_file(config.SEED_DIR / "receipts" / f"{sample}.jpg")
-    name, h = save_image(image)
     fields, source, warn, extra = None, "", None, {}
-    if ai.active() != "offline":
+    if b.get("pdf"):                                        # e-receipt: hotel folio, e-ticket, electronic invoice
+        name, h, raw = save_pdf(b["pdf"])
+        try:
+            fields, extra, source, warn = await run_in_threadpool(read_pdf, raw, user["id"])
+        except Exception:  # noqa: BLE001 — a broken PDF becomes manual entry with a message
+            warn = "This PDF could not be read — type the fields."
+        image = None
+    else:
+        name, h = save_image(image)
+    if image and ai.active() != "offline":
         try:
             fields, extra, source, model = await run_in_threadpool(ai_read, image, user["id"])
             quality.save_read(h, fields, extra, model)          # to measure how often people must correct the AI
@@ -179,6 +258,7 @@ async def expense_csat(request, user):
 routes = [
     R("/api/samples", samples),
     R("/api/samples/{key}.jpg", sample_image),
+    R("/api/samples/{key}.pdf", sample_pdf),
     R("/api/files/{name}", receipt_file),
     R("/api/receipts/scan", scan, ["POST"]),
     R("/api/receipts/check", recheck, ["POST"]),

@@ -39,6 +39,20 @@ SYN = {"hotel": "accommodation", "stay": "accommodation", "room": "accommodation
 HEAD_RE = re.compile(r"(?m)^(#{2,3})\s+(.+?)\s*$")
 SEC_RE = re.compile(r"^(?:§\s?(\d+)|([A-Z]{1,4}-\d+))\b\.?\s*")   # "§5 Accommodation" → §5 · "GA-3 Business Cards" → GA-3
 WORD_RE = re.compile(r"[a-z0-9]+(?:-[a-z]+)?")
+# Korean and Chinese have no spaces between words that a keyword index could use: overlapping two-character pieces
+# ("숙박비" → 숙박, 박비; "住宿费" → 住宿, 宿费) let a document written in Korean or Chinese be found by keywords alone.
+CJK_RE = re.compile(r"[\uac00-\ud7a3]+|[\u3400-\u4dbf\u4e00-\u9fff]+")
+CJK_STOP = {"얼마", "마인", "인가", "가요", "나요", "어떻", "떻게", "무엇", "엇인", "있나", "있어", "어요", "습니", "니다", "니까", "해야",
+            "하나", "되나", "는지", "은지", "할까", "까요", "주세", "세요", "알려", "려주", "什么", "怎么", "多少", "可以", "是否", "请问",
+            "一下", "需要", "我们", "我的", "如果", "的话"}
+
+
+def cjk_grams(text: str):
+    out = []
+    for run in CJK_RE.findall(text or ""):
+        grams = [run] if len(run) == 1 else [run[i:i + 2] for i in range(len(run) - 1)]
+        out += [g for g in grams if g not in CJK_STOP]
+    return out
 
 
 def stem(w: str) -> str:
@@ -57,11 +71,16 @@ def stem(w: str) -> str:
 
 
 def words(text: str):
-    return [stem(t) for t in WORD_RE.findall(text.lower()) if t not in STOP and (len(t) > 1 or t.isdigit())]
+    return [stem(t) for t in WORD_RE.findall(text.lower()) if t not in STOP and (len(t) > 1 or t.isdigit())] + cjk_grams(text)
+
+
+INTRO_TITLE = "About this document"
+INTRO_WEIGHT = 0.6      # the text before the first section (owner, effective date, help desk) only wins when nothing else matches
 
 
 def chunk_markdown(text: str):
-    """Split on ## / ### headings. '## §5 Accommodation' gets the citation tag §5."""
+    """Split on ## / ### headings. '## §5 Accommodation' gets the citation tag §5. Text before the first heading
+    (owner, effective date, contact) is kept too, as an "About this document" section at the end."""
     parts, last, last_title = [], None, None
     for m in HEAD_RE.finditer(text):
         if last is not None:
@@ -74,6 +93,11 @@ def chunk_markdown(text: str):
         sm = SEC_RE.match(title)
         ref = (f"§{sm.group(1)}" if sm.group(1) else sm.group(2)) if sm else None
         out.append({"title": SEC_RE.sub("", title).strip() if sm else title, "ref": ref, "text": body})
+    first = HEAD_RE.search(text)
+    intro = text[:first.start()] if first else ""
+    intro = re.sub(r"(?m)^#\s.*$|^>\s?|^-{3,}\s*$", "", intro).strip()
+    if len(intro) >= 40:
+        out.append({"title": INTRO_TITLE, "ref": None, "intro": True, "text": "## " + INTRO_TITLE + "\n\n" + intro})
     return out
 
 
@@ -123,7 +147,7 @@ def add_document(title: str, filename: str, kind: str, text: str, user_id=None) 
                         (title, filename, kind, len(chunks), len(text), user_id, ts, ts))
         doc_id = cur.lastrowid
         for i, ch in enumerate(chunks):
-            ref = ch["ref"] or f"D{doc_id}.{i + 1}"
+            ref = ch["ref"] or (f"D{doc_id}.0" if ch.get("intro") else f"D{doc_id}.{i + 1}")
             c.execute("INSERT INTO chunks(doc_id,ref,title,text,ord) VALUES(?,?,?,?,?)", (doc_id, ref, ch["title"], ch["text"], i))
     embed.index_async(active_chunks)
     return doc_id
@@ -218,7 +242,14 @@ def tokens(question: str, gloss):
     # Place names ("London", "Busan") are details of the question, not its subject: they are marked with a "@" member.
     proper = {w.lower() for w in re.findall(r"(?<=[a-z,;:] )([A-Z][a-z]+)", question)}
     groups = [{stem(t)} | {stem(x) for x in SYN.get(t, "").split()} | ({"@"} if t in proper else set()) for t in raw]
-    groups += [{stem(x) for x in h["to"].lower().split()} - STOP for h in translated]
+    # a Korean/Chinese term is one concept, met by its English words (English documents) or its own characters
+    groups += [({stem(x) for x in h["to"].lower().split()} - STOP) | set(cjk_grams(h["term"])) for h in translated]
+    rest = question
+    for h in translated:
+        rest = rest.replace(h["term"], " ")
+    # other Korean/Chinese words: a concept only where some document is written in that language ("?" = drop if unknown)
+    groups += [set(g) | {"?"} for run in CJK_RE.findall(rest) if (g := cjk_grams(run))]
+    raw += cjk_grams(question)
     raw += [w.lower() for w in tr_words]
     for t in list(raw):
         raw += SYN.get(t, "").split()
@@ -236,7 +267,7 @@ _INDEX = {"sig": None}
 
 def _bm25_index(chunks):
     """Term frequencies per section (title words count twice) and document frequencies; cached."""
-    sig = tuple((c["id"], len(c["text"] or ""), c["title"]) for c in chunks)
+    sig = tuple((c["id"], hash(c["text"] or ""), c["title"]) for c in chunks)     # an edit of the same length counts too
     if _INDEX["sig"] == sig:
         return _INDEX
     docs, df = {}, {}
@@ -258,10 +289,13 @@ def coverage(chunks, groups) -> dict:
     shares 'bring' and 'office' with the mail guide, but not 'dog' or 'party' — that is not an answer."""
     ix = _bm25_index(chunks)
     n = ix["n"]
+    groups = [g - {"?"} for g in groups if "?" not in g or any(ix["df"].get(t) for t in g if t != "?")]
     idf = lambda t: math.log(1 + (n - ix["df"].get(t, 0) + 0.5) / (ix["df"].get(t, 0) + 0.5))
     cap = math.log(1 + (n - 1 + 0.5) / 1.5)            # unknown words weigh like the rarest known word
     # numbers and dates ("10-day", "25,000") are details, not what the question is about
-    weights = [min(1.0 if ("@" in g or any(ch.isdigit() for t in g for ch in t)) else cap, max(idf(t) for t in g)) for g in groups]
+    # a concept's weight comes from its English words when it has any (Korean/Chinese pieces only add ways to match it)
+    latin = lambda g: [t for t in g if not CJK_RE.match(t)] or list(g)
+    weights = [min(1.0 if ("@" in g or any(ch.isdigit() for t in g for ch in t)) else cap, max(idf(t) for t in latin(g))) for g in groups]
     total = sum(weights) or 1
     out = {}
     for c in chunks:
@@ -294,7 +328,8 @@ def bm25(chunks, toks, k1=1.4, b=0.72):
             sc += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / ix["avg"]))
             matched.append(t)
         if sc:
-            out[c["id"]] = (sc * (1.15 if c["kind"] == "faq" else 1.0), matched)   # admin-approved answers win ties
+            w = 1.15 if c["kind"] == "faq" else INTRO_WEIGHT if (c["ref"] or "").endswith(".0") else 1.0   # admin-approved answers win ties
+            out[c["id"]] = (sc * w, matched)
     return out
 
 
@@ -381,7 +416,7 @@ def sentences(text: str):
             continue
         if line.startswith("|"):
             line = " — ".join(c.strip() for c in line.strip("|").split("|") if c.strip())
-        out += [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", line) if s.strip()]
+        out += [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\uac00-\ud7a3\u4e00-\u9fff])|(?<=[。！？])", line) if s.strip()]
     return out
 
 

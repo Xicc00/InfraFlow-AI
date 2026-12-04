@@ -141,7 +141,25 @@ def main():
         assert len(call("GET", "/api/approvals", login("jiwoo"))) == 3
         answers = " ".join(x["answer"] or "" for x in call("GET", "/api/review", login("soyeon"), lang="zh")["queue"])
         assert "Here is what the policy says" in answers and "政策原文如下" not in answers, answers[:300]
-        print("✓ demo reset (from the Chinese interface: the demo data is still written in English)\nALL SMOKE TESTS PASSED")
+        print("✓ demo reset (from the Chinese interface: the demo data is still written in English)")
+        # --- the assistant in the corner (溟月), without a model ---
+        emp = login("minji")
+        ps = call("GET", "/api/pet/status", emp)
+        assert ps["tasks"]["todo"] == 1 and ps["tasks"]["waiting"] == 1, ps["tasks"]
+        assert [j["key"] for j in ps["journeys"]] == ["draft", "payday", "approval", "trip_waiting"], ps["journeys"]
+        assert ps["journeys"][2]["vals"]["name"] == "Choi Jiwoo" and ps["suggestions"][0]["key"] == "s_draft", ps
+        mgr = call("GET", "/api/pet/status", login("jiwoo"))
+        assert mgr["tasks"]["approvals"] == 3 and mgr["tasks"]["trips"] == 1 and mgr["suggestions"][0]["key"] == "s_approvals", mgr
+        hi = call("POST", "/api/pet/chat", emp, {"message": "你好"}, lang="zh")
+        assert hi["engine"] == "offline" and hi["reply"].startswith("Kim Minji，你好"), hi
+        assert call("POST", "/api/pet/chat", emp, {"message": "What's left on my list?"})["show"] == "tasks"
+        pol = call("POST", "/api/pet/chat", emp, {"message": "What is the hotel limit in Tokyo?"})
+        assert "250 USD" in pol["reply"] and pol["sources"][0]["ref"] == "§5", pol
+        call("POST", "/api/pet/chat", emp, {"message": "  "}, expect=400)
+        with urllib.request.urlopen(BASE + "/pet/idle.mp4") as r:
+            assert r.headers["content-type"] == "video/mp4" and "max-age" in r.headers["cache-control"] and len(r.read()) > 50000
+            assert "media-src 'self' blob:" in r.headers["content-security-policy"]
+        print("✓ assistant: tasks, trips on a four-step line and suggestions per role; offline chat (Chinese greeting, tasks, policy quote); animations served\nALL SMOKE TESTS PASSED")
     finally:
         srv.terminate()
         srv.wait(5)

@@ -97,7 +97,7 @@ DOMAIN = re.sub(r"^https?://", "", env("DOMAIN")).split("/")[0].lower()   # e.g.
 APP_URL = env("APP_URL") or (f"https://{DOMAIN}" if HTTPS_MODE == "domain" and DOMAIN else "")   # links in e-mails
 # Personal information (privacy notice, retention). Expense records: 5 years after the tax filing deadline (§21.4)
 PRIVACY_CONTACT = env("PRIVACY_CONTACT")                    # name / e-mail of the person in charge of personal information
-PRIVACY_VERSION = "2026-12-03"
+PRIVACY_VERSION = "2026-12-05"
 QUESTION_RETENTION_DAYS = env_int("QUESTION_RETENTION_DAYS", 730)
 RECORD_RETENTION_YEARS = env_int("RECORD_RETENTION_YEARS", 6)
 ORPHAN_IMAGE_DAYS = env_int("ORPHAN_IMAGE_DAYS", 7)
@@ -135,4 +135,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.3.0"
+VERSION = "1.4.0"

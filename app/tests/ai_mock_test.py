@@ -18,6 +18,7 @@ import smoke_test as st  # noqa: E402
 
 MOCK_PORT = 8766
 SEEN = []
+LAST = {}
 STRICT = {"on": False}       # behave like a local vision server that refuses response_format (HTTP 400)
 
 
@@ -48,6 +49,9 @@ class Mock(BaseHTTPRequestHandler):
             out = json.dumps({"merchant": "Hotel Sakura Shinjuku", "date": "2026-11-28", "time": "10:41", "used_date": "2026-11-28", "total": 51400,
                               "currency": "JPY", "category": "Hotel", "city": "Tokyo", "nights": 2, "persons": 1,
                               "excluded": [{"item": "Minibar", "amount": 1800}, {"item": "In-room movie", "amount": "¥1,200"}]})
+        elif "THEIR TASKS RIGHT NOW" in text:  # the assistant in the corner
+            LAST["pet"] = text
+            out = "Mingyue: You have **one draft report** left — finish it under \"Reports\". The Tokyo hotel cap is 250 USD per night (§5)."
         elif "Employee question" in text:
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
         elif "approver" in text.lower():
@@ -92,6 +96,14 @@ def main():
         assert pdf["source"].startswith("AI · PDF text") and pdf["fields"]["total"] == 51400 and not SEEN[-1]["image"], (pdf["source"], SEEN[-1])
         assert [x["amount"] for x in pdf["extra"]["excluded"]] == [1800, 1200] and any(c["id"] == "NON_REIMB" for c in pdf["checks"]), pdf["extra"]
         print("✓ PDF e-receipt: the model reads the PDF's text layer (no image needed) and lists the minibar and movie charges")
+        pet = st.call("POST", "/api/pet/chat", emp, {"message": "我还有哪些待办？东京酒店上限多少？", "page": "home",
+                                                     "history": [{"role": "user", "text": "hi"}, {"role": "pet", "text": "Hello!"}, {"role": "system", "text": "x"}]})
+        assert pet["engine"] == "openai" and pet["reply"].startswith("You have one draft report") and "**" not in pet["reply"], pet
+        assert pet["show"] == "tasks" and [x["ref"] for x in pet["sources"]] == ["§5"], pet
+        prompt = LAST["pet"]
+        assert "PROJECT BRIEF" in prompt and "Department Plan" in prompt and "report is a draft" in prompt and "§5" in prompt, prompt[-1500:]
+        assert "User: hi\nMingyue: Hello!\nUser: 我还有哪些待办" in prompt and "x" not in prompt.split("Conversation so far:")[1].split("User: 我")[0].replace("hi", ""), prompt[-400:]
+        print("✓ assistant chat: project brief, the person's tasks, policy sections and the history reach the model; name prefix and ** removed; §5 cited")
         rep = next(r for r in st.call("GET", "/api/reports", emp) if r["status"] == "draft")
         st.call("POST", "/api/expenses", emp, {"fields": s["fields"], "receipt": s["receipt"], "receipt_hash": s["receipt_hash"], "report_id": rep["id"]})
         sub = st.call("POST", f"/api/reports/{rep['id']}/submit", emp, {"note": "Conference hotel was full."})

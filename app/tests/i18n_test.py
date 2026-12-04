@@ -1,7 +1,7 @@
 """Every text a user can see has a Korean and a Chinese version.   python tests/i18n_test.py
 
 Checks, without starting the app:
-* each literal t("…") / tj("…") in the web app is in ko.json and zh.json;
+* each literal t("…") / tj("…") / tm("…") in the web app is in ko.json and zh.json;
 * receipt-check labels (Insights), holiday names, schema-update names (audit log) and server error messages are too;
 * every rule message, notification template and privacy notice has en / ko / zh.
 """
@@ -30,7 +30,7 @@ def need(text, where):
 
 
 # 1. literal UI strings (comments are skipped)
-CALL = re.compile(r'\b(?:t|tj)\(\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')')
+CALL = re.compile(r'\b(?:t|tj|tm)\(\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')')   # tm("…"): marked in a table, translated later
 COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'])//[^\n]*", re.S)
 n_ui = 0
 for f in SRC.rglob("*.js*"):

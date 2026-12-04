@@ -20,6 +20,9 @@ export function applyLang(l) {
 }
 export const getLang = () => current;
 
+/* tm("…") marks a string kept in a table and translated later with t() — tests/i18n_test.py checks it like t("…"). */
+export const tm = (s) => s;
+
 /* t("Hello {name}", { name }) */
 export function t(s, vars) {
   if (s === null || s === undefined) return s;

@@ -22,6 +22,7 @@ import Settings from "./pages/Settings.jsx";
 import Payments from "./pages/Payments.jsx";
 import { AccountModal } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
+import Pet from "./pet/Pet.jsx";
 
 const NAV = [
   { group: "Workspace", items: [
@@ -229,7 +230,7 @@ function App() {
 
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
-  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Toaster /></>;
+  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" /><Toaster /></>;
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
   const Page = PAGES[route.page] || Home;
@@ -254,6 +255,7 @@ function App() {
         </main>
       </div>
       {privacyGate}
+      {!(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} />}
       <Toaster />
     </AppCtx.Provider>
   );

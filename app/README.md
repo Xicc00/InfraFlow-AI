@@ -19,6 +19,28 @@ knowledge. It runs on a laptop, on a company server (on-premise, with a local mo
 
 Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEMO_MODE=false` for a real pilot).
 
+### 溟月 (Mingyue) — the assistant in the corner
+
+A little whale maid lives in the bottom corner of every page (and greets visitors on the sign-in page). Click her to
+**chat** — about this project and its business model, the travel policy (answers cite the section), the person's own
+tasks, or anything else — or open **Tasks**: open work per role with rolling counters, every trip and report on a
+four-step line (pre-approval → report → approval → payment) and suggested next steps with a button to go there.
+When nobody touches the page for a while she **suggests the next step** (e.g. "Reports waiting for your approval: 3"),
+then falls asleep and talks in her sleep; any activity wakes her. Drag and throw her (gravity, bounce, dizzy on a hard
+landing), drop her near a side and she snaps to the edge facing the page, rub her head and she giggles, right-click or
+long-press for the menu (sleep, a trick, quiet mode, size, hide). She cheers when something succeeds and sighs at an
+error, thinks while the AI answers and talks while the reply types out. Works with the keyboard, on phones, and in
+English / Korean / Chinese; without a model she still shows tasks, quotes the policy and answers small talk.
+
+Character and animations come from **[dsh-pet](https://github.com/PC2005-cloud/dsh-pet)** (the community "大肥鱼"
+whale maid: prototype 溟月 by @上善无形, maid version by @ZipZipPipe — not an official DeepSeek image), licensed
+**CC BY-NC-SA 4.0: non-commercial only** — replace them before any commercial use (`infraflow/pet/LICENSE.md`). 45 of the 115
+animations are converted by `web/tools/pet_assets.py` into 7 MB of H.264 "stacked alpha" video that a WebGL canvas
+shows with transparency in every browser, Safari included. Interaction ideas also follow the DeepSeek Balance Whale
+Widget (edge snap, mirrored on the left, squishy press, rolling digits); none of its art is used.
+
+![The assistant: tasks and trips at a glance](../assets/screenshots/app-assistant.png)
+
 ### Ideas taken from real products
 
 | Product | Idea used here |
@@ -27,6 +49,7 @@ Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEM
 | Expensify (SmartScan) | Receipt OCR from a phone photo; receipt inbox; auto-match a receipt to the report whose trip dates contain it; duplicate detection |
 | Moveworks, Zendesk AI | If the AI can't answer → ticket to a human with the AI's attempt; the human's answer is published back to the knowledge base |
 | Allganize, Glean | Answers only from company documents, with citations and highlighted source passages; document upload; retrieval test |
+| dsh-pet, DeepSeek Balance Whale Widget | A desktop-pet assistant in the corner: animation chain, drag-and-throw physics, sleep, edge snap and mirroring, rolling counters, chat |
 | Korean expense tools (Bizplay, Spendit) | Mobile-first receipt flow and KRW-first amounts for Korean companies; here also the cross-department glossary ("budget code" = Cost Center Code) |
 
 ## How the AI is used — and where it is not
@@ -151,7 +174,7 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 cd app
 python tests/i18n_test.py      # every visible text (UI, check labels, limits, holidays, server errors, notifications) exists in English, Korean and Chinese
 python tests/bundle_test.py    # the committed web bundle (infraflow/static) was built from the current web/src
-python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles
+python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles (and the assistant's tasks and offline chat)
 python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
 python tests/finance_test.py   # pre-approval + PA checks, policy limits, PDF receipts, exchange rates, card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy, demo housekeeping

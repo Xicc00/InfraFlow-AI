@@ -66,7 +66,10 @@ export const useApp = () => useContext(AppCtx);
 
 /* ---------------- toast ---------------- */
 let toastFn = () => {};
-export const toast = (msg, kind = "ok") => toastFn(msg, kind);
+export const toast = (msg, kind = "ok") => {
+  toastFn(msg, kind);
+  window.dispatchEvent(new CustomEvent("infraflow:toast", { detail: { kind } }));   // the assistant in the corner reacts
+};
 export function Toaster() {
   const [items, setItems] = useState([]);
   useEffect(() => {

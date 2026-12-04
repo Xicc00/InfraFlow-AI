@@ -3,6 +3,7 @@ Run:  uvicorn infraflow.main:app --host 0.0.0.0 --port 8000"""
 import asyncio
 import contextlib
 import logging
+import pathlib
 import re
 
 from starlette.applications import Starlette
@@ -13,7 +14,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import config, db, fx, jobs, seed
-from .api import account, admin, ask, insights, knowledge, payments, quality, receipts, reports, tickets, trips
+from .api import account, admin, ask, insights, knowledge, payments, pet, quality, receipts, reports, tickets, trips
 from .config import COMPANY, STATIC_DIR
 
 log = logging.getLogger("infraflow")
@@ -32,9 +33,12 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
-routes = [r for m in (account, ask, receipts, reports, trips, payments, tickets, knowledge, quality, insights, admin) for r in m.routes]
+routes = [r for m in (account, ask, receipts, reports, trips, payments, tickets, knowledge, quality, insights, admin, pet) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
+PET_DIR = pathlib.Path(__file__).resolve().parent / "pet"          # the assistant's animations (one copy, not in the web build)
+if PET_DIR.exists():
+    routes.append(Mount("/pet", StaticFiles(directory=PET_DIR), name="pet"))
 if STATIC_DIR.exists():
     routes.append(Mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web"))
 
@@ -56,14 +60,14 @@ class SecurityHeaders:
                 h = msg.setdefault("headers", [])
                 h += [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"same-origin"), (b"x-frame-options", b"SAMEORIGIN"),
                       (b"content-security-policy", b"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                                   b"script-src 'self'; connect-src 'self'; frame-ancestors 'self'")]
+                                                   b"script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'self'")]
                 if scope.get("scheme") == "https":     # direct TLS, or Caddy in front (X-Forwarded-Proto from a trusted proxy)
                     h.append((b"strict-transport-security", b"max-age=31536000"))
                 if path in ("/", "/index.html"):
                     h.append((b"cache-control", b"no-cache"))
                 elif HASHED.match(path):                # app-<hash>.js / style-<hash>.css never change under the same name
                     h.append((b"cache-control", b"public, max-age=31536000, immutable"))
-                elif path.startswith("/fonts/"):
+                elif path.startswith(("/fonts/", "/pet/")):     # fonts and the assistant's animations
                     h.append((b"cache-control", b"public, max-age=604800"))
             await send(msg)
         await self.app(scope, receive, send_wrap)

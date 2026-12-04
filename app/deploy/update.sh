@@ -9,7 +9,12 @@
 #   domain   → certificate for DOMAIN, renewed automatically; www.DOMAIN and the bare IP redirect to https://DOMAIN
 set -euo pipefail
 DIR="${DIR:-/opt/infraflow}"
-git -C "$DIR" pull --ff-only
+if [ "${1:-}" != "--pulled" ]; then
+  git -C "$DIR" pull --ff-only
+  # bash keeps running the copy of this script it started with — continue with the version just pulled instead,
+  # so a new Caddyfile is never started by an old update.sh
+  exec bash "$DIR/app/deploy/update.sh" --pulled
+fi
 cd "$DIR/app"
 envval() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true; }
 MODE="$(envval HTTPS_MODE)"

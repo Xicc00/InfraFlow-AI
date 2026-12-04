@@ -6,6 +6,7 @@ InfraFlow AI is an AI business model and working MVP built for the final-term as
 
 - **Author:** OUYUANHUA
 - **Status:** working MVP prototype; the simulated pilot data is sample data
+- **Live demo:** <https://infraflow-ai.top> (fictional demo data — do not enter real personal or financial data)
 - **Previous name:** AdminFlow AI
 
 > **New — the full application ([`app/`](app/README.md)).** Beyond the one-page demo, InfraFlow AI is now a working multi-user product:

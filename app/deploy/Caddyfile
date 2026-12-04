@@ -1,6 +1,28 @@
-# Automatic HTTPS for a domain (DOMAIN in .env): Caddy gets and renews a Let's Encrypt / ZeroSSL certificate.
-{$DOMAIN} {
+# Automatic HTTPS for a domain (HTTPS_MODE=domain, DOMAIN in .env): Caddy gets and renews the certificates by itself
+# (Let's Encrypt, ZeroSSL as fallback) over ports 80/443. Start it with deploy/update.sh, which also fills in:
+#   WWW_HOST   www.<domain> when its A record points to this server (redirected to the domain), otherwise empty
+#   PUBLIC_IP  this server's address (PUBLIC_IP in .env, otherwise the domain's A record)
+# Old links to the bare address (http(s)://<ip>) are redirected to the domain, so slides and bookmarks keep working.
+# Browsers send no SNI for an IP address, so default_sni tells Caddy which certificate to present there.
+{
+	default_sni {$PUBLIC_IP}
+}
+
+{$DOMAIN} {$WWW_HOST} {
+	@alias not host {$DOMAIN}
+	redir @alias https://{$DOMAIN}{uri} 308
 	header ?Strict-Transport-Security "max-age=31536000"
 	encode gzip
-	reverse_proxy app:8000
+	reverse_proxy {$UPSTREAM:app:8000}
+}
+
+# The bare IP address: Let's Encrypt IP certificate (6-day "shortlived" profile, renewed by Caddy), then a redirect.
+# If this certificate can't be issued, only the old IP links are affected; the domain keeps working.
+{$PUBLIC_IP} {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+	redir https://{$DOMAIN}{uri} 308
 }

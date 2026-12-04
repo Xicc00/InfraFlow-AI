@@ -236,6 +236,9 @@ def tls_checks():
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=test",
                     "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(tmp / "k.pem"), "-out", str(tmp / "c.pem")],
                    check=True, capture_output=True)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90", "-subj", "/CN=infraflow-ai.top",
+                    "-addext", "subjectAltName=DNS:infraflow-ai.top,DNS:www.infraflow-ai.top", "-keyout", str(tmp / "dk.pem"), "-out", str(tmp / "dc.pem")],
+                   check=True, capture_output=True)
     code = f"""
 import socket, ssl, sys, threading
 sys.path.insert(0, {str(APP)!r})
@@ -257,11 +260,43 @@ threading.Thread(target=serve, daemon=True).start()
 config.CERT_FILE = __import__("pathlib").Path("/nonexistent"); config.TLS_CHECK = "127.0.0.1:" + str(port)
 e = tlsinfo.status(force=True)
 assert e["found"] and e["trusted"] is False and e["level"] == "bad" and "self" in e["trust_error"].lower(), e
+# domain mode: the old IP certificate file is ignored and Caddy is asked for the domain's certificate by SNI
+dctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); dctx.load_cert_chain({str(tmp / "dc.pem")!r}, {str(tmp / "dk.pem")!r})
+seen = []
+dctx.sni_callback = lambda sock, name, c: seen.append(name)
+dsrv = socket.socket(); dsrv.bind(("127.0.0.1", 0)); dsrv.listen(); dport = dsrv.getsockname()[1]
+def dserve():
+    for _ in range(2):
+        c, _ = dsrv.accept()
+        try:
+            dctx.wrap_socket(c, server_side=True).close()
+        except OSError:
+            pass
+threading.Thread(target=dserve, daemon=True).start()
+config.CERT_FILE = __import__("pathlib").Path({str(tmp / "c.pem")!r}); config.TLS_CHECK = "127.0.0.1:" + str(dport)
+config.HTTPS_MODE, config.PUBLIC_HOST = "domain", "infraflow-ai.top"
+d = tlsinfo.status(force=True)
+assert d["found"] and d["source"].startswith("127.0.0.1") and "infraflow-ai.top" in d["names"] and d["covers_public_host"], d
+assert seen and seen[0] == "infraflow-ai.top", seen
 print("ok")
 """
     out = subprocess.run([sys.executable, "-c", code], env={**BASE_ENV, "DATA_DIR": str(tmp)}, capture_output=True, text=True, cwd=APP)
     assert out.returncode == 0 and "ok" in out.stdout, out.stderr[-2000:]
-    print("✓ HTTPS certificate status: expiry, covered IP, browser trust (self-signed is flagged)")
+    code = f"""
+import sys
+sys.path.insert(0, {str(APP)!r})
+from infraflow import config
+assert config.DOMAIN == "infraflow-ai.top" and config.PUBLIC_HOST == "infraflow-ai.top", (config.DOMAIN, config.PUBLIC_HOST)
+assert config.APP_URL == "https://infraflow-ai.top", config.APP_URL
+print("ok")
+"""
+    env = {**BASE_ENV, "DATA_DIR": str(tmp), "HTTPS_MODE": "domain", "DOMAIN": "https://InfraFlow-AI.top/", "PUBLIC_IP": "43.108.56.203", "APP_URL": ""}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=APP)
+    assert out.returncode == 0 and "ok" in out.stdout, out.stderr[-2000:]
+    out = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.'); from infraflow import config; print(config.APP_URL, config.PUBLIC_HOST)"],
+                         env={**env, "HTTPS_MODE": "ip-cert", "APP_URL": "https://mail-links.example"}, capture_output=True, text=True, cwd=APP)
+    assert out.stdout.split() == ["https://mail-links.example", "43.108.56.203"], out.stdout + out.stderr[-500:]
+    print("✓ HTTPS certificate status: expiry, covered IP, browser trust (self-signed is flagged), domain mode by SNI")
 
 
 def main():

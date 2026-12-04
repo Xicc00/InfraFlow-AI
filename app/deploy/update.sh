@@ -6,7 +6,7 @@
 #   (empty)  → ip-cert if ./certs/fullchain.crt exists, otherwise HTTP only on port 80
 #   ip-cert  → your own certificate (e.g. ZeroSSL for the IP): ./certs/fullchain.crt + ./certs/private.key
 #   auto-ip  → Let's Encrypt certificate for PUBLIC_IP, renewed automatically
-#   domain   → certificate for DOMAIN, renewed automatically
+#   domain   → certificate for DOMAIN, renewed automatically; www.DOMAIN and the bare IP redirect to https://DOMAIN
 set -euo pipefail
 DIR="${DIR:-/opt/infraflow}"
 git -C "$DIR" pull --ff-only
@@ -25,10 +25,23 @@ case "$MODE" in
     if [ -z "$PUBLIC_IP" ]; then echo "Set PUBLIC_IP=<server ip> in .env first."; exit 1; fi
     export PUBLIC_IP CADDYFILE=Caddyfile.cert
     PROFILES+=(--profile https-cert) ;;
-  auto-ip|domain)
-    if [ "$MODE" = auto-ip ] && [ -z "$(envval PUBLIC_IP)" ]; then echo "Set PUBLIC_IP=<server ip> in .env first."; exit 1; fi
-    if [ "$MODE" = domain ] && [ -z "$(envval DOMAIN)" ]; then echo "Set DOMAIN=<your domain> in .env first."; exit 1; fi
-    if [ "$MODE" = auto-ip ]; then export CADDYFILE=Caddyfile.ip; PROFILES+=(--profile https-auto-ip); else export CADDYFILE=Caddyfile; PROFILES+=(--profile https); fi ;;
+  auto-ip)
+    if [ -z "$(envval PUBLIC_IP)" ]; then echo "Set PUBLIC_IP=<server ip> in .env first."; exit 1; fi
+    export CADDYFILE=Caddyfile.ip
+    PROFILES+=(--profile https-auto-ip) ;;
+  domain)
+    DOMAIN="$(envval DOMAIN | tr 'A-Z' 'a-z')"; DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
+    if [ -z "$DOMAIN" ]; then echo "Set DOMAIN=<your domain> in .env first (e.g. DOMAIN=infraflow-ai.top)."; exit 1; fi
+    resolve() { getent ahostsv4 "$1" 2>/dev/null | awk '{print $1; exit}' || true; }
+    DNS_IP="$(resolve "$DOMAIN")"
+    PUBLIC_IP="$(envval PUBLIC_IP)"; PUBLIC_IP="${PUBLIC_IP:-$DNS_IP}"
+    if [ -z "$PUBLIC_IP" ]; then echo "$DOMAIN has no A record yet. Add one pointing to this server (or set PUBLIC_IP in .env) and try again."; exit 1; fi
+    if [ -z "$DNS_IP" ]; then echo "Warning: $DOMAIN doesn't resolve yet — Caddy keeps retrying until the A record is visible."; fi
+    if [ -n "$DNS_IP" ] && [ "$DNS_IP" != "$PUBLIC_IP" ]; then echo "Warning: $DOMAIN points to $DNS_IP, not $PUBLIC_IP — the certificate can't be issued until it points here."; fi
+    WWW_HOST=""
+    if [ "${DOMAIN#www.}" = "$DOMAIN" ] && [ "$(resolve "www.$DOMAIN")" = "$PUBLIC_IP" ]; then WWW_HOST="www.$DOMAIN"; fi
+    export DOMAIN PUBLIC_IP WWW_HOST CADDYFILE=Caddyfile
+    PROFILES+=(--profile https) ;;
   ""|none|off) ;;
   *) echo "Unknown HTTPS_MODE=$MODE (use ip-cert, auto-ip, domain or leave empty)"; exit 1 ;;
 esac
@@ -38,5 +51,9 @@ docker compose "${PROFILES[@]}" up -d --build --force-recreate --remove-orphans 
 docker compose "${PROFILES[@]}" ps
 echo "HTTPS mode: ${MODE:-none}    Version: $(git -C "$DIR" log --oneline -1)"
 [ "$MODE" = auto-ip ] && echo "First start: Caddy needs ~30 s to get the certificate. Check: docker compose logs caddy | grep -i certificate"
+if [ "$MODE" = domain ]; then
+  echo "Open https://$DOMAIN in ~30 s (Caddy is getting the certificate). Check: docker compose logs caddy | grep -i certificate"
+  echo "Redirected to https://$DOMAIN: ${WWW_HOST:+$WWW_HOST, }http(s)://$PUBLIC_IP"
+fi
 [ "$MODE" = ip-cert ] && echo "http://$PUBLIC_IP now redirects to https://$PUBLIC_IP (certificate validation files under /.well-known stay on HTTP)."
 echo "In the browser press Ctrl+F5 once to load the new design."

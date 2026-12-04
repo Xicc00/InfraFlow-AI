@@ -81,7 +81,7 @@ SMTP_SECURITY=starttls               # starttls (587) | ssl (465) | none
 SMTP_USER=infraflow@your-company.com
 SMTP_PASSWORD=…                      # an app password; never paste it into a chat
 SMTP_FROM=infraflow@your-company.com
-APP_URL=https://43.108.56.203        # links in the e-mails
+APP_URL=https://infraflow-ai.top     # links in the e-mails (with HTTPS_MODE=domain this is the default)
 ```
 
 Settings → **Notifications** → **Send a test**. Demo and example addresses (`*.demo`, `example.com`) are never mailed.
@@ -146,7 +146,7 @@ trust it and whether it renews by itself.
 | --- | --- | --- | --- |
 | `ip-cert` (default when `certs/fullchain.crt` exists) | your own certificate for the IP, e.g. ZeroSSL | **by hand** every 90 days | files in `./certs`; `PUBLIC_IP` is read from the certificate if not set |
 | `auto-ip` | Let's Encrypt certificate for the IP address (generally available since Jan 2026) | **automatic** — 6-day certificates, Caddy renews them | `PUBLIC_IP`, ports 80 + 443 open |
-| `domain` | Let's Encrypt / ZeroSSL for a domain | automatic (Caddy) | `DOMAIN`, an A record |
+| `domain` (**recommended once you have a domain**) | Let's Encrypt / ZeroSSL for the domain (and `www.`) | automatic (Caddy) | `DOMAIN`, an A record; ports 80 + 443 open |
 
 Phone cameras work over plain HTTP too, because receipts are picked with the normal file picker.
 
@@ -178,8 +178,24 @@ the `app_caddy` volume; if renewal ever fails there are ~4 days left — Setting
 
 ### C. A domain (`domain`)
 
-Point a domain (A record) to the server IP, then in `.env` set `HTTPS_MODE=domain`, `DOMAIN=infraflow.example.com` and
-`PORT=127.0.0.1:8080`, and run `sudo bash deploy/update.sh`. Caddy gets and renews the certificate automatically.
+1. At your DNS provider add an **A record** for the domain pointing to the server IP (e.g. `infraflow-ai.top → 43.108.56.203`);
+   optionally one for `www` too. The provider's own "HTTPS / certificate" option is not needed — Caddy gets the certificate.
+2. In `.env`:
+
+   ```
+   HTTPS_MODE=domain
+   DOMAIN=infraflow-ai.top
+   ```
+
+   (and change `APP_URL` to `https://infraflow-ai.top` if you had set it to the IP — without it the domain is used).
+3. `sudo bash deploy/update.sh`, wait ~30 seconds, open `https://infraflow-ai.top`. If it does not load:
+   `docker compose logs caddy | grep -iE "certificate|error"`.
+
+What `update.sh` sets up: Caddy gets and renews the certificate by itself; `http://` goes to `https://`;
+`www.<domain>` (when its A record points here) and old links to `http(s)://<ip>` are redirected to `https://<domain>` —
+the IP needs its own certificate for that, a 6-day Let's Encrypt IP certificate Caddy renews by itself; if it can't be issued
+only the old IP links stop working. Settings → **HTTPS certificate** then checks the domain's certificate (a ZeroSSL file
+left in `./certs` is ignored and can be deleted). The server is outside mainland China (Seoul), so no ICP filing is needed.
 
 ## 7. Optional: on-premise model (data never leaves the company)
 

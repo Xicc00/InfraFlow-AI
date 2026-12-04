@@ -1,8 +1,8 @@
 """HTTPS certificate status for Settings: who issued it, which names/IPs it covers, when it expires, whether browsers
 trust it, and whether it renews by itself.
 
-Sources, in order: the certificate file mounted at CERT_FILE (the ZeroSSL IP-certificate setup), then the HTTPS
-endpoints next to this app (TLS_CHECK: Caddy). Results are cached for an hour.
+Sources, in order: the certificate file mounted at CERT_FILE (the ZeroSSL IP-certificate setup; skipped when HTTPS_MODE is
+domain or auto-ip), then the HTTPS endpoints next to this app (TLS_CHECK: Caddy, asked for PUBLIC_HOST by SNI). Results are cached for an hour.
 """
 import datetime as dt
 import ipaddress
@@ -146,7 +146,8 @@ def status(force=False):
     if not force and _cache["value"] and time.time() - _cache["at"] < 3600:
         return _cache["value"]
     out = {"found": False, "level": "unknown", "public_host": config.PUBLIC_HOST, "checked": []}
-    if config.CERT_FILE.is_file():
+    # With an automatic certificate (domain / auto-ip) Caddy serves its own; a ZeroSSL file left in ./certs is no longer in use
+    if config.HTTPS_MODE not in ("domain", "auto-ip") and config.CERT_FILE.is_file():
         try:
             out = _summary(_decode(config.CERT_FILE), f"file {config.CERT_FILE}", auto=False)
         except (ssl.SSLError, ValueError, KeyError, OSError) as e:

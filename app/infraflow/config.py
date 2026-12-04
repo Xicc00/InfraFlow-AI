@@ -1,5 +1,6 @@
 """Runtime configuration. Everything comes from environment variables (see .env.example)."""
 import os
+import re
 import pathlib
 import secrets
 
@@ -91,7 +92,9 @@ SMTP_USER = env("SMTP_USER")
 SMTP_PASSWORD = env("SMTP_PASSWORD")
 SMTP_FROM = env("SMTP_FROM")
 SMTP_FROM_NAME = env("SMTP_FROM_NAME", "InfraFlow AI")
-APP_URL = env("APP_URL")                                    # e.g. https://43.108.56.203 — links in e-mails
+HTTPS_MODE = env("HTTPS_MODE").lower()                     # ip-cert | auto-ip | domain | empty (deploy/update.sh)
+DOMAIN = re.sub(r"^https?://", "", env("DOMAIN")).split("/")[0].lower()   # e.g. infraflow-ai.top
+APP_URL = env("APP_URL") or (f"https://{DOMAIN}" if HTTPS_MODE == "domain" and DOMAIN else "")   # links in e-mails
 # Personal information (privacy notice, retention). Expense records: 5 years after the tax filing deadline (§21.4)
 PRIVACY_CONTACT = env("PRIVACY_CONTACT")                    # name / e-mail of the person in charge of personal information
 PRIVACY_VERSION = "2026-12-03"
@@ -103,7 +106,7 @@ AUDIT_RETENTION_DAYS = env_int("AUDIT_RETENTION_DAYS", 1825)
 # HTTPS certificate check (Settings → HTTPS): a mounted certificate file and/or the HTTPS endpoints next to this app
 CERT_FILE = pathlib.Path(env("CERT_FILE", "/certs/fullchain.crt"))
 TLS_CHECK = env("TLS_CHECK", "caddy:443")
-PUBLIC_HOST = env("PUBLIC_IP") or env("DOMAIN")
+PUBLIC_HOST = DOMAIN if HTTPS_MODE == "domain" and DOMAIN else (env("PUBLIC_IP") or DOMAIN)   # the name the certificate must cover
 
 # --- AI providers (keys live only on the server, never in the browser) ---
 AI_PROVIDER = env("AI_PROVIDER", "auto").lower()   # auto | claude | gemini | openai | offline

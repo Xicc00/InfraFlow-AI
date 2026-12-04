@@ -3,7 +3,7 @@
 # HTTPS — set HTTPS_MODE in .env (docs/DEPLOY.md §6). Every mode runs ONE app container behind Caddy on 80/443:
 #   ip-cert  your own certificate for the IP (e.g. ZeroSSL, 90 days, renewed by hand): ./certs/fullchain.crt + private.key
 #   auto-ip  Let's Encrypt IP certificate, renewed automatically (PUBLIC_IP=…)
-#   domain   certificate for DOMAIN, renewed automatically
+#   domain   certificate for DOMAIN, renewed automatically; www.DOMAIN and the bare IP redirect to it
 # update.sh publishes the app only on 127.0.0.1:8080 in these modes, sends HTTP to HTTPS and adds HSTS.
 services:
   app:
@@ -35,6 +35,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-}
       PUBLIC_IP: ${PUBLIC_IP:-}
+      WWW_HOST: ${WWW_HOST:-}          # domain mode: set by update.sh when www.<domain> points here
     ports:
       - "80:80"
       - "443:443"

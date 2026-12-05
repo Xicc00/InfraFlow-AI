@@ -1,4 +1,4 @@
-"""The assistant in the corner of the app (XI; character and animations from dsh-pet):
+"""The assistant in the corner of the app (Flower; character and animations from dsh-pet):
 * /api/pet/status — the signed-in person's open tasks, their trips and reports as a progress line, and suggested next steps;
 * /api/pet/chat   — a short chat about this project (pet_brief.md), the travel policy (retrieved sections, cited) or
                     anything else; without a model it quotes the policy, shows the tasks or answers small talk.
@@ -18,6 +18,8 @@ PRIO = {"warn": 0, "todo": 1, "wait": 2, "done": 3}
 RECENT_PAID_DAYS = 14
 
 
+
+PET_NAME = "Flower"        # the same in every language (web/src/pet/texts.js says the same)
 def _name(uid):
     row = db.q1("SELECT name FROM users WHERE id=?", uid) if uid else None
     return row["name"] if row else ""
@@ -161,8 +163,8 @@ def msg_lang(text):
 
 def chat_prompt(user, message, history, page, st, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text'][:1500]}" for c in chunks) or "(none matched)"
-    convo = "\n".join(f"{'User' if h['role'] == 'user' else 'XI'}: {h['text'][:700]}" for h in history)
-    return f"""You are XI, the little blue-haired whale maid who lives in the corner of the InfraFlow AI app (your name is written "XI" in every language).
+    convo = "\n".join(f"{'User' if h['role'] == 'user' else PET_NAME}: {h['text'][:700]}" for h in history)
+    return f"""You are {PET_NAME}, the little blue-haired whale maid who lives in the corner of the InfraFlow AI app (your name is written "{PET_NAME}" in every language).
 Personality: warm, cheerful, a bit playful and always honest — a helpful junior colleague at the admin desk. You call the person by name now and then (never "master").
 You are talking with {user['name']} ({user['role']}) of {COMPANY}, who is on the "{PAGE_NAME.get(page, 'Home')}" page. Today is {db.today().isoformat()}.
 
@@ -188,22 +190,22 @@ POLICY SECTIONS (retrieved for this message; may be unrelated):
 Conversation so far:
 {convo or '(none)'}
 User: {message}
-XI:"""
+{PET_NAME}:"""
 
 
 SMALL = [  # offline: (pattern, reply per language)
     (r"^\s*(hi|hello|hey|안녕|하이|你好|您好|嗨|哈喽)\b", {
-        "en": "Hi {name}! I'm XI. Ask me about InfraFlow, the travel policy or your tasks.",
-        "ko": "{name}님, 안녕하세요! 저는 XI예요. InfraFlow, 출장 규정, 할 일에 대해 물어보세요.",
-        "zh": "{name}，你好！我是 XI。可以问我 InfraFlow、差旅政策或你的待办事项。"}),
+        "en": "Hi {name}! I'm Flower. Ask me about InfraFlow, the travel policy or your tasks.",
+        "ko": "{name}님, 안녕하세요! 저는 Flower예요. InfraFlow, 출장 규정, 할 일에 대해 물어보세요.",
+        "zh": "{name}，你好！我是 Flower。可以问我 InfraFlow、差旅政策或你的待办事项。"}),
     (r"thank|thx|고마|감사|谢谢|多谢|感谢", {
         "en": "You're welcome! I'm right here in the corner if you need me.",
         "ko": "천만에요! 필요하면 언제든 여기 구석에 있어요.",
         "zh": "不客气！有需要随时叫我，我就在角落里。"}),
     (r"who are you|your name|너는 누구|누구야|이름이|你是谁|你叫什么", {
-        "en": "I'm XI, the little whale maid of InfraFlow AI. I can explain the app and the policy, show your tasks and suggest the next step.",
-        "ko": "저는 InfraFlow AI의 작은 고래 메이드 XI예요. 앱과 규정을 설명하고, 할 일을 보여 드리고, 다음 단계를 추천해 드려요.",
-        "zh": "我是 InfraFlow AI 的小鲸鱼女仆 XI。我可以讲解应用和政策、显示你的待办，并推荐下一步。"}),
+        "en": "I'm Flower, the little whale maid of InfraFlow AI. I can explain the app and the policy, show your tasks and suggest the next step.",
+        "ko": "저는 InfraFlow AI의 작은 고래 메이드 Flower예요. 앱과 규정을 설명하고, 할 일을 보여 드리고, 다음 단계를 추천해 드려요.",
+        "zh": "我是 InfraFlow AI 的小鲸鱼女仆 Flower。我可以讲解应用和政策、显示你的待办，并推荐下一步。"}),
 ]
 TASK_RE = re.compile(r"task|to-?do|progress|pending|waiting|my list|left (on|for) me|what should i do|next step|for me today|"
                      r"할 ?일|남은|진행|대기|결재|오늘 뭐|任务|待办|进度|待审|还剩|还有几|多少个|下一步|先做什么|今天做什么|等我", re.I)
@@ -248,7 +250,7 @@ async def chat(request, user):
     if ai.active() != "offline":
         try:
             text, provider, ms, model = await run_in_threadpool(ai.complete, chat_prompt(user, message, history, page, st, chunks), (), False, 600, user["id"])
-            text = re.sub(r"^\s*(XI|Xi)\s*[:：]\s*", "", text).replace("**", "").strip()
+            text = re.sub(rf"^\s*({PET_NAME}|XI)\s*[:：]\s*", "", text, flags=re.I).replace("**", "").strip()
             show = "tasks" if TASK_RE.search(message) else None
             return {"reply": text, "sources": cited(chunks, text), "engine": provider, "ms": ms, "mood": "happy", "show": show}
         except ai.AIError as e:

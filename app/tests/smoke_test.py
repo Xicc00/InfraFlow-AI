@@ -142,7 +142,7 @@ def main():
         answers = " ".join(x["answer"] or "" for x in call("GET", "/api/review", login("soyeon"), lang="zh")["queue"])
         assert "Here is what the policy says" in answers and "政策原文如下" not in answers, answers[:300]
         print("✓ demo reset (from the Chinese interface: the demo data is still written in English)")
-        # --- the assistant in the corner (XI), without a model ---
+        # --- the assistant in the corner (Flower), without a model ---
         emp = login("minji")
         ps = call("GET", "/api/pet/status", emp)
         assert ps["tasks"]["todo"] == 1 and ps["tasks"]["waiting"] == 1, ps["tasks"]

@@ -1,4 +1,4 @@
-/* 09-pet.css — 溟月, the assistant in the corner (web/src/pet): her body, speech bubble, menu, and the chat / tasks window.
+/* 09-pet.css — Flower, the assistant in the corner (web/src/pet): her body, speech bubble, menu, and the chat / tasks window.
    She sits above the page (36) but below the mobile menu (40), dialogs (50) and notices (60). */
 .pet { position: fixed; left: 0; top: 0; z-index: 36; pointer-events: none; will-change: transform; }
 .pet-squash { width: 100%; height: 100%; will-change: transform; }
@@ -88,8 +88,6 @@
 .pet-send:hover:not(:disabled) { transform: scale(1.06) rotate(-8deg); }
 .pet-send:disabled { opacity: .35; cursor: default; }
 .pet-clearchat { align-self: flex-end; margin: -4px 14px 4px auto; font-size: 11.5px; }
-.pet-credit { padding: 6px 14px 8px; border-top: 1px solid var(--line-2); font-size: 10.5px; color: var(--subtle); }
-.pet-credit a { color: inherit; text-decoration: underline; }
 
 .pet-hello { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 .pet-tasks section { margin-top: 12px; }

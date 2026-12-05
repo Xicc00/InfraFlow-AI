@@ -3,7 +3,7 @@
 import { t, tm } from "../i18n.js";
 import { fdate } from "../lib.jsx";
 
-export const PET_NAME = "XI";       // the same in every language
+export const PET_NAME = "Flower";       // the same in every language
 
 /* said when the page is opened (not the first time this session) or when someone comes back to the tab */
 export const HELLO = {

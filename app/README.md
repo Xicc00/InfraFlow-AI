@@ -19,9 +19,9 @@ knowledge. It runs on a laptop, on a company server (on-premise, with a local mo
 
 Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEMO_MODE=false` for a real pilot).
 
-### XI — the assistant in the corner
+### Flower — the assistant in the corner
 
-A little whale maid, XI, lives in the bottom corner of every page. She greets you whenever the page is opened or you come
+A little whale maid, Flower, lives in the bottom corner of every page. She greets you whenever the page is opened or you come
 back to it — an offer to help, a casual hello for the time of day, or the most useful next step. Click her to
 **chat** — about this project and its business model, the travel policy (answers cite the section), the person's own
 tasks, or anything else — or open **Tasks**: open work per role with rolling counters, every trip and report on a
@@ -29,7 +29,7 @@ four-step line (pre-approval → report → approval → payment) and suggested 
 When nobody touches the page for a while she **suggests the next step** (e.g. "Reports waiting for your approval: 3"),
 then falls asleep and talks in her sleep; any activity wakes her. Drag and throw her (gravity, bounce, dizzy on a hard
 landing), drop her near a side and she snaps to the edge facing the page, rub her head and she giggles, right-click or
-long-press for the menu (sleep, a trick, quiet mode, size, hide). On phones she stands on the Ask AI question box
+long-press for the menu (sleep, a trick, quiet mode, size, hide, character credits). On phones she stands on the Ask AI question box
 instead of covering its send button, and steps aside while the menu or a dialog is open. She cheers when something succeeds and sighs at an
 error, thinks while the AI answers and talks while the reply types out. Works with the keyboard, on phones, and in
 English / Korean / Chinese; without a model she still shows tasks, quotes the policy and answers small talk.

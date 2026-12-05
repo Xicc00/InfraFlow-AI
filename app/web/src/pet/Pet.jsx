@@ -1,4 +1,4 @@
-/* XI — the assistant who lives in the bottom corner of the app.
+/* Flower — the assistant who lives in the bottom corner of the app.
    Click: chat · drag/throw: she flies and bounces · right-click / long-press: menu · rub her head: she giggles.
    She shows open tasks and suggests the next step when nobody has touched the page for a while, falls asleep after a few
    minutes, wakes up on activity, and reacts to what happens in the app (thinking while answering, cheering on success).
@@ -227,6 +227,8 @@ export default function Pet({ user, page = "home", aiOn = false }) {
     [t("Size: {s}", { s: { s: t("Small"), m: t("Medium"), l: t("Large") }[prefs.size] }), () => setPrefs({ size: { s: "m", m: "l", l: "s" }[prefs.size] || "m" })],
     [t("Back to the corner"), () => eng.current.backToCorner()],
     [t("Hide {pet}", { pet: name }), () => { setPanel(null); setPrefs({ hidden: true }); }],
+    // the licence (CC BY-NC-SA 4.0) asks for credit: kept here, out of the way, and in infraflow/pet/LICENSE.md
+    [t("Character credits"), () => say(t("Character art: {credit}", { credit: "溟月 (@上善无形, @ZipZipPipe) · dsh-pet · CC BY-NC-SA 4.0" }), { ms: 9000 })],
   ].filter(Boolean);
 
   return (

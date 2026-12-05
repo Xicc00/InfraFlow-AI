@@ -211,9 +211,6 @@ export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, statu
           {s.msgs.length > 0 && <button type="button" className="pet-clearchat link" onClick={() => { store.msgs = []; save(); }}>{t("Clear chat")}</button>}
         </>
       )}
-      <footer className="pet-credit">
-        {t("Character")}: 溟月 (@上善无形, @ZipZipPipe) · <a href="https://github.com/PC2005-cloud/dsh-pet" target="_blank" rel="noreferrer">dsh-pet</a> · CC BY-NC-SA 4.0
-      </footer>
     </div>
   );
 }

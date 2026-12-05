@@ -7,6 +7,8 @@
 #   ip-cert  → your own certificate (e.g. ZeroSSL for the IP): ./certs/fullchain.crt + ./certs/private.key
 #   auto-ip  → Let's Encrypt certificate for PUBLIC_IP, renewed automatically
 #   domain   → certificate for DOMAIN, renewed automatically; www.DOMAIN and the bare IP redirect to https://DOMAIN
+# Database: MySQL 8.4 in its own container (passwords created in .env on the first run); an existing SQLite database moves
+# into it on the first start. DATABASE_URL=mysql://… in .env → another MySQL server; DATABASE_URL=sqlite → stay on SQLite.
 set -euo pipefail
 DIR="${DIR:-/opt/infraflow}"
 if [ "${1:-}" != "--pulled" ]; then
@@ -52,9 +54,20 @@ case "$MODE" in
 esac
 # Caddy owns ports 80/443; the app is reachable only from this machine (and from Caddy over the Docker network)
 [ ${#PROFILES[@]} -gt 0 ] && export PORT=127.0.0.1:8080
+# Database: passwords for the MySQL container, created once (random; the app reads them from .env, nobody types them)
+for k in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD; do
+  if [ -z "$(envval "$k")" ]; then printf '\n%s=%s\n' "$k" "$(openssl rand -hex 24)" >> .env; echo "Created $k in .env (keep it secret)"; fi
+done
+DBURL="$(envval DATABASE_URL)"
+if [ -z "$DBURL" ]; then
+  DB_NOTE="MySQL 8.4 (container mysql)"
+  MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [ "${MEM_MB:-0}" -gt 0 ] && [ "$MEM_MB" -lt 1800 ]; then echo "Note: ${MEM_MB} MB of memory — MySQL needs about 300 MB; consider a swap file (docs/DEPLOY.md)."; fi
+elif [ "$DBURL" = sqlite ]; then DB_NOTE="SQLite file"; else DB_NOTE="MySQL at $(echo "$DBURL" | sed -E 's#^[a-z+]+://[^@]*@##')"; fi
 docker compose "${PROFILES[@]}" up -d --build --force-recreate --remove-orphans   # also removes the old app-https container
 docker compose "${PROFILES[@]}" ps
-echo "HTTPS mode: ${MODE:-none}    Version: $(git -C "$DIR" log --oneline -1)"
+echo "HTTPS mode: ${MODE:-none}    Database: $DB_NOTE    Version: $(git -C "$DIR" log --oneline -1)"
+[ -z "$DBURL" ] && echo "Older SQLite data moves into MySQL by itself on the first start (the file stays as a copy). Check: docker compose logs app | grep -i mysql"
 [ "$MODE" = auto-ip ] && echo "First start: Caddy needs ~30 s to get the certificate. Check: docker compose logs caddy | grep -i certificate"
 if [ "$MODE" = domain ]; then
   echo "Open https://$DOMAIN in ~30 s (Caddy is getting the certificate). Check: docker compose logs caddy | grep -i certificate"

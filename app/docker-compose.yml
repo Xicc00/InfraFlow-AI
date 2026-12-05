@@ -5,6 +5,9 @@
 #   auto-ip  Let's Encrypt IP certificate, renewed automatically (PUBLIC_IP=…)
 #   domain   certificate for DOMAIN, renewed automatically; www.DOMAIN and the bare IP redirect to it
 # update.sh publishes the app only on 127.0.0.1:8080 in these modes, sends HTTP to HTTPS and adds HSTS.
+# Database — MySQL 8.4 in its own container. setup-ubuntu.sh / update.sh put MYSQL_PASSWORD and MYSQL_ROOT_PASSWORD into
+# .env (random, never shown). The data of an older SQLite install moves into MySQL automatically on the first start.
+# DATABASE_URL=mysql://… in .env uses another server (e.g. Alibaba Cloud RDS); DATABASE_URL=sqlite keeps the SQLite file.
 services:
   app:
     build: .
@@ -14,12 +17,42 @@ services:
     environment:
       DATA_DIR: /data
       WELL_KNOWN_DIR: /well-known
+      DATABASE_URL: ${DATABASE_URL:-mysql://infraflow:${MYSQL_PASSWORD:-}@mysql:3306/infraflow}
+      MYSQL_ROOT_PASSWORD: ""            # the app logs in as "infraflow"; the root password stays out of its environment
     ports:
       - "${PORT:-80}:8000"
     volumes:
       - infraflow-data:/data
       - ./well-known:/well-known:ro      # certificate validation files (/.well-known/pki-validation/...)
       - ./certs:/certs:ro                # only read for Settings → HTTPS certificate (issuer, expiry)
+    depends_on:
+      mysql:
+        condition: service_healthy       # first start: MySQL needs ~30–60 s to set itself up
+
+  mysql:             # the database; reachable only inside the Docker network (no port published), traffic encrypted (TLS)
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: infraflow
+      MYSQL_USER: infraflow
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run "sudo bash deploy/update.sh" once - it creates MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run "sudo bash deploy/update.sh" once - it creates MYSQL_ROOT_PASSWORD in .env}
+      TZ: Asia/Seoul
+    command:            # small-server settings: ~300 MB of memory
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+      - --max-connections=120
+      - --skip-name-resolve
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_as_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
 
   ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
     image: ollama/ollama:latest
@@ -49,6 +82,7 @@ services:
 
 volumes:
   infraflow-data:
+  mysql-data:
   ollama:
   caddy:
   caddy-config:

@@ -1,4 +1,5 @@
-# InfraFlow AI — one small container: Python API + the pre-built web app + SQLite on a volume.
+# InfraFlow AI — the app container: Python API + the pre-built web app. The data lives in the MySQL container
+# (docker-compose.yml); without DATABASE_URL it falls back to a SQLite file on the /data volume.
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data \
     FORWARDED_ALLOW_IPS="127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"

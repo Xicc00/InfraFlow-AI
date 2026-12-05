@@ -182,7 +182,7 @@ async def admin_security(request, user):
         "sessions": {"token_hours": config.TOKEN_HOURS, "revoked_now": db.val("SELECT COUNT(*) FROM revoked_tokens WHERE exp>?", int(now)) or 0},
         "throttle": {"window_min": config.LOGIN_WINDOW_MIN, "per_account_ip": config.LOGIN_MAX_FAILS_ACCOUNT,
                      "per_account": config.LOGIN_MAX_FAILS_ACCOUNT_TOTAL, "per_ip": config.LOGIN_MAX_FAILS_IP,
-                     "failed_24h": db.val("SELECT COUNT(*) FROM login_failures WHERE key LIKE 'acct:%' AND at>?", int(now - 86400)) or 0,
+                     "failed_24h": db.val('SELECT COUNT(*) FROM login_failures WHERE "key" LIKE \'acct:%\' AND at>?', int(now - 86400)) or 0,
                      "lockouts_7d": db.val("SELECT COUNT(*) FROM audit WHERE action='lockout' AND created_at>?", week_ago) or 0},
         "files": {"link_hours": config.FILE_URL_HOURS},
         "accounts": {"active": db.val("SELECT COUNT(*) FROM users WHERE active=1") or 0,

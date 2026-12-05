@@ -28,6 +28,7 @@ echo "==> 3/4 Creating .env (only the first time)"
 if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
+  printf '\nMYSQL_PASSWORD=%s\nMYSQL_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" >> .env   # database logins, never shown
   echo "    Created $DIR/app/.env — add GEMINI_API_KEY (or ANTHROPIC_API_KEY) there, then run:"
   echo "    cd $DIR/app && docker compose up -d"
 fi

@@ -28,6 +28,9 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR = DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "infraflow.db"
+# MySQL (the Docker setup's default): mysql://user:password@host:3306/database[?ssl=on|off|verify]. Empty → the SQLite
+# file above (laptop, tests). "{datadir}" in the URL is replaced by a short id of DATA_DIR, so test runs get a database each.
+DATABASE_URL = env("DATABASE_URL").replace("{datadir}", __import__("hashlib").sha1(str(DATA_DIR.resolve()).encode()).hexdigest()[:10])
 STATIC_DIR = BASE / "static"
 # Domain/IP ownership files for certificate authorities (ZeroSSL: /.well-known/pki-validation/<file>.txt)
 WELL_KNOWN_DIR = pathlib.Path(env("WELL_KNOWN_DIR", str(DATA_DIR / "well-known")))
@@ -135,4 +138,4 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.4.0"
+VERSION = "1.5.0"

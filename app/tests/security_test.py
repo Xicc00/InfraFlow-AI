@@ -10,6 +10,8 @@ import time
 import urllib.error
 import urllib.request
 
+from dbtool import MYSQL, sql
+
 APP = pathlib.Path(__file__).resolve().parents[1]
 PORT = int(os.environ.get("SEC_PORT", "8767"))
 BASE = f"http://127.0.0.1:{PORT}"
@@ -186,6 +188,18 @@ def pilot_server_checks(tmp):
     assert any(a["detail"] == "127.0.0.1" for a in call("GET", "/api/admin/audit", adm) if a["action"] == "login")
     print("✓ real installation: Admin downloads a backup (path traversal refused, employees refused); full addresses in the log")
 
+    n_users = len(call("GET", "/api/admin/users", adm))
+    call("POST", "/api/admin/users", adm, {**new, "email": "temp@example.com", "name": "Temp", "password": "Temp-Account-2026"})
+    assert len(call("GET", "/api/admin/users", adm)) == n_users + 1
+    out = subprocess.run([sys.executable, "-m", "infraflow.backup", "restore", st["last"]["name"]], cwd=APP, capture_output=True, text=True,
+                         env={**BASE_ENV, "DATA_DIR": tmp, "ADMIN_EMAIL": "admin@example.com", "ADMIN_PASSWORD": "First-Admin-Pass-2026",
+                              "DEMO_MODE": "false", "SEED_DEMO": "false"})
+    assert out.returncode == 0 and "Restored" in out.stdout, out.stdout + out.stderr[-2000:]
+    assert len(call("GET", "/api/admin/users", adm)) == n_users, "the account added after the backup is gone"
+    kinds = [b["kind"] for b in call("GET", "/api/admin/backups", adm)["items"]]
+    assert "before-restore" in kinds and any(a["action"] == "restore" for a in call("GET", "/api/admin/audit", adm)), kinds
+    print("✓ restore a backup from the command line (the data before it is kept as a backup), the running app sees it")
+
     tmp_pw = call("POST", f"/api/admin/users/{u['id']}/password", adm, {})["temporary_password"]
     call("GET", "/api/me", r["token"], expect=401)
     login("lee@example.com", tmp_pw)
@@ -194,40 +208,49 @@ def pilot_server_checks(tmp):
     print("✓ admin password reset (shown once, sessions end), role change applies immediately")
 
     # older, faster password hashes are upgraded at the next sign-in
-    db = pathlib.Path(tmp) / "infraflow.db"
     sys.path.insert(0, str(APP))
     from infraflow import auth
-    with sqlite3.connect(db) as c:
-        c.execute("UPDATE users SET pw_hash=? WHERE email='lee@example.com'", (auth.hash_pw(tmp_pw, 120_000),))
+    sql(tmp, "UPDATE users SET pw_hash=? WHERE email='lee@example.com'", auth.hash_pw(tmp_pw, 120_000), env=BASE_ENV)
     login("lee@example.com", tmp_pw)
-    with sqlite3.connect(db) as c:
-        assert c.execute("SELECT pw_hash FROM users WHERE email='lee@example.com'").fetchone()[0].startswith("pbkdf2$600000$")
+    assert sql(tmp, "SELECT pw_hash FROM users WHERE email='lee@example.com'", env=BASE_ENV)[0]["pw_hash"].startswith("pbkdf2$600000$")
     print("✓ 120k-iteration hash upgraded to 600k at sign-in")
 
 
 def migration_checks():
-    """A database created by v1.0 (schema version 0, no new columns) is upgraded in place, after a backup."""
+    """A database created by v1.0 (schema version 0, no new columns) is upgraded in place, after a backup — or, with MySQL,
+    upgraded on a copy and moved into MySQL, the file kept unchanged."""
     tmp = tempfile.mkdtemp()
     code = f"""
-import sqlite3, sys
+import pathlib, sqlite3, sys
 sys.path.insert(0, {str(APP)!r})
 from infraflow import db, backup
 with sqlite3.connect(db.DB_PATH) as c:
     c.executescript(db.SCHEMA)
     c.execute("INSERT INTO users(email,name,role,pw_hash) VALUES('old@example.com','Old','admin','pbkdf2$120000$00$00')")
-assert db.version() == 0
+before = pathlib.Path(db.DB_PATH).read_bytes()
+with sqlite3.connect(db.DB_PATH) as c:
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 0
 db.init(); db.init()        # twice: the second run must do nothing
 assert db.version() == db.SCHEMA_VERSION, db.version()
-cols = db.columns(db.connect(), "users")
-assert {{"active", "tv", "pw_changed_at"}} <= cols, cols
+assert {{"active", "tv", "pw_changed_at"}} <= db.table_columns("users")
 assert db.q1("SELECT active, tv FROM users")["active"] == 1
-assert [b["kind"] for b in backup.listing()] == ["before-v{{}}".format(db.SCHEMA_VERSION)]
-assert db.val("SELECT COUNT(*) FROM audit WHERE action='migrate'") == db.SCHEMA_VERSION
+assert db.val("SELECT COUNT(*) FROM users") == 1
+if db.MYSQL:
+    kept = list(pathlib.Path(db.DB_PATH).parent.glob("infraflow.db.moved-to-mysql-*"))
+    assert not pathlib.Path(db.DB_PATH).exists() and len([k for k in kept if k.name.endswith(tuple("0123456789"))]) == 1, kept
+    assert [k for k in kept if k.name[-1].isdigit()][0].read_bytes() == before, "the moved file must stay unchanged"
+    assert backup.listing() == []
+    assert db.val("SELECT COUNT(*) FROM audit WHERE action='migrate'") == db.SCHEMA_VERSION + 1
+    assert db.val("SELECT detail FROM audit WHERE detail LIKE 'moved to MySQL%'")
+else:
+    assert [b["kind"] for b in backup.listing()] == ["before-v{{}}".format(db.SCHEMA_VERSION)]
+    assert db.val("SELECT COUNT(*) FROM audit WHERE action='migrate'") == db.SCHEMA_VERSION
 print("ok")
 """
     out = subprocess.run([sys.executable, "-c", code], env={**BASE_ENV, "DATA_DIR": tmp}, capture_output=True, text=True, cwd=APP)
     assert out.returncode == 0 and "ok" in out.stdout, out.stderr[-2000:]
-    print("✓ schema migration: v0 database upgraded in place, backed up first, idempotent, audited")
+    print("✓ schema migration: v0 SQLite database " + ("upgraded on a copy and moved into MySQL (file kept unchanged), idempotent, audited"
+          if MYSQL else "upgraded in place, backed up first, idempotent, audited"))
 
 
 def tls_checks():

@@ -34,6 +34,8 @@ export function BackupsCard({ admin }) {
   return (
     <Card title={<><LuDatabaseBackup /> {t("Backups")}</>} action={admin && <Btn size="sm" loading={busy} onClick={now}>{t("Back up now")}</Btn>}
       sub={b ? t("Daily at {h}:00, newest {k} kept · database schema v{v}", { h: String(b.hour).padStart(2, "0"), k: b.keep, v: b.schema_version }) : ""}>
+      {b?.database && <p className="small db-line">{t("Database")} <b>{b.database.engine} {b.database.server}</b>{b.database.size != null && <> · {size(b.database.size)}</>}
+        {b.database.tls && <> · <Pill kind="ok">{t("encrypted connection")}</Pill></>}</p>}
       {loading || !b ? <Spinner /> : !b.items.length ? <p className="muted small">{t("No backup yet — the first one is written a minute after start-up.")}</p> : (
         <>
           <p className="small">{t("Last backup")} <b>{ago(b.last.created_at)}</b> · {t("{n} copies, {s} in total", { n: b.count, s: size(b.total_size) })}</p>

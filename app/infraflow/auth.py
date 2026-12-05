@@ -137,7 +137,7 @@ def throttled(email: str, ip: str):
     window = config.LOGIN_WINDOW_MIN * 60
     wait = 0
     for key, limit in _keys(email, ip):
-        rows = db.q("SELECT at FROM login_failures WHERE key=? AND at>? ORDER BY at", key, now - window)
+        rows = db.q('SELECT at FROM login_failures WHERE "key"=? AND at>? ORDER BY at', key, now - window)
         if len(rows) >= limit:
             wait = max(wait, rows[len(rows) - limit]["at"] + window - now)
     return max(wait, 0)
@@ -146,14 +146,14 @@ def throttled(email: str, ip: str):
 def record_failure(email: str, ip: str):
     now = int(time.time())
     for key, _ in _keys(email, ip):
-        db.ex("INSERT INTO login_failures(key, at) VALUES(?,?)", key, now)
+        db.ex('INSERT INTO login_failures("key", at) VALUES(?,?)', key, now)
     db.ex("DELETE FROM login_failures WHERE at < ?", now - 24 * 3600)
 
 
 def clear_failures(email: str, ip: str = ""):
     """After a successful sign-in (or a password reset by the Admin desk)."""
     e = (email or "").strip().lower()[:200]
-    db.ex("DELETE FROM login_failures WHERE key=? OR key LIKE ?", f"acct:{e}", f"pair:{e}|%")
+    db.ex('DELETE FROM login_failures WHERE "key"=? OR "key" LIKE ?', f"acct:{e}", f"pair:{e}|%")
 
 
 def minutes(seconds: int) -> int:

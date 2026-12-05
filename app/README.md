@@ -87,7 +87,7 @@ company's own documents on the **Knowledge base** page.
 2. **Korean / Chinese term map** (`infraflow/lexicon.py`) — about 550 terms such as 호텔 → hotel or 预支 → travel advance, so
    Korean and Chinese questions find the English sections without any model.
 3. **Meaning** (optional, `infraflow/embed.py`) — embedding vectors from Gemini (`gemini-embedding-001`, on automatically when
-   `GEMINI_API_KEY` is set) or an Ollama model (`OPENAI_EMBED_MODEL`, e.g. `bge-m3`). Vectors are cached in SQLite; if the
+   `GEMINI_API_KEY` is set) or an Ollama model (`OPENAI_EMBED_MODEL`, e.g. `bge-m3`). Vectors are cached in the database; if the
    embedding service fails, search falls back to 1 + 2 and retries after two minutes.
 
 Only the five best sections go to the model, so answers stay fast as documents are added. Without a model (Offline), the app
@@ -162,7 +162,7 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
-| Database | SQLite in WAL mode (`synchronous=NORMAL`, one connection per thread). **Versioned migrations** (`PRAGMA user_version`, each step in its own transaction, backup first); daily online backup, 14 kept, downloadable by the Admin |
+| Database | **MySQL 8.4** in its own container (InnoDB, utf8mb4, strict mode, TLS on the Docker network, no public port; passwords generated into `.env`), or a managed MySQL via `DATABASE_URL`. The MySQL tables are derived from the one versioned schema in `db.py`; writes that belong together run in one transaction. An older SQLite database moves in by itself on the first start (row counts checked, file kept unchanged). Without `DATABASE_URL` (laptop, tests) the same code runs on SQLite in WAL mode. Daily backup from one consistent snapshot, 14 kept, downloadable by the Admin, restorable into either engine (`python -m infraflow.backup restore …`) |
 | Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting the core policy, resetting more than once in 5 minutes, the OCR benchmark more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false` |
 | Exports | Payroll and accounting CSV cells that Excel would run as a formula (`=`, `+`, `-`, `@` …) are written as text (OWASP CSV injection) |
 | HTTPS | **One app container behind Caddy** in every mode: your own IP certificate (e.g. ZeroSSL, 90 days), an automatic Let's Encrypt IP certificate (6-day, renewed by itself) or a domain. HTTP is redirected to HTTPS (validation files under `/.well-known` stay reachable), HSTS is sent; Settings shows issuer, expiry, browser trust and whether it renews itself |
@@ -177,6 +177,7 @@ cd app
 python tests/i18n_test.py      # every visible text (UI, check labels, limits, holidays, server errors, notifications) exists in English, Korean and Chinese
 python tests/bundle_test.py    # the committed web bundle (infraflow/static) was built from the current web/src
 python tests/smoke_test.py     # starts the real server on a temp database and walks through all four roles (and the assistant's tasks and offline chat)
+# Every server test runs on SQLite by default; against MySQL: DATABASE_URL='mysql://root:<pw>@127.0.0.1:3306/ift_{datadir}?ssl=off' python tests/…
 python tests/security_test.py  # sign-out, throttling, deactivation, passwords, signed links, backups, migrations, certificate check
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
 python tests/finance_test.py   # pre-approval + PA checks, policy limits, PDF receipts, exchange rates, card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy, demo housekeeping
@@ -212,8 +213,8 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
                                                               ├─ privacy.py   notice, my data, retention; jobs.py scheduled jobs
                                                               ├─ analytics.py KPIs, heatmap, go/no-go
                                                               ├─ auth.py      passwords, sessions, throttling, signed links
-                                                              ├─ db.py        SQLite + versioned migrations; backup.py daily copies
-                                                              └─ SQLite (DATA_DIR/infraflow.db) + receipt images (DATA_DIR/uploads)
+                                                              ├─ db.py        MySQL / SQLite, one versioned schema; backup.py daily copies, restore
+                                                              └─ MySQL 8.4 (container mysql) + receipt images (DATA_DIR/uploads)
 ```
 
 ```
@@ -236,8 +237,9 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
 * Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
 * Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra), MFA and HR-synced org charts.
-* SQLite suits one server and a pilot of a few departments (WAL mode, short write transactions). Several app servers or
-  thousands of daily users would move to PostgreSQL; the migration steps in `db.py` are plain SQL to port.
+* Write transactions take one named lock (`GET_LOCK`), so they run one after another, as they did on SQLite — simple and
+  safe for a pilot of a few departments. Thousands of daily users would move to row-level locking per workflow step and
+  several app containers; a managed MySQL (RDS) would add replicas and point-in-time recovery.
 * The regression check covers retrieval (does the right section reach the AI?), not the wording of the AI's answer; that part
   stays with the Admin spot-check.
 * The automatic IP certificate (Caddy + Let's Encrypt `shortlived`) is configured and documented but was not issued from the

@@ -114,5 +114,5 @@ def sync_from_policy(keys, user_id=None):
 
 
 def reset():
-    db.ex("DELETE FROM settings WHERE key='policy_limits'")
+    db.ex('DELETE FROM settings WHERE "key"=\'policy_limits\'')
     invalidate()

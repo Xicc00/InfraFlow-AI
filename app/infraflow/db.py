@@ -1,19 +1,39 @@
-"""SQLite storage. One small file database in DATA_DIR — easy to back up, no extra server.
+"""Storage. Two engines, one SQL dialect in the code:
 
-Schema changes: SCHEMA below is the original (version 0) layout and never changes. Every later change is a numbered
-step in MIGRATIONS; the database remembers how far it is (PRAGMA user_version) and init() applies the missing steps
-in order, each in its own transaction, after taking a backup (see backup.py). Steps must be safe to re-run.
+* MySQL 8.4 — production (DATABASE_URL=mysql://…; the Docker setup runs it next to the app).
+* SQLite — one file in DATA_DIR when DATABASE_URL is empty (a laptop, the tests).
+
+The app writes SQLite-style SQL through q / q1 / val / ex / insert / update / tx. On MySQL each statement is translated
+once and cached: ? → %s, INSERT OR IGNORE → INSERT IGNORE, INSERT OR REPLACE → REPLACE, ON CONFLICT(…) DO UPDATE →
+ON DUPLICATE KEY UPDATE; the session runs with ANSI_QUOTES and PIPES_AS_CONCAT, so "quoted" names and || mean the
+same as in SQLite; x IS [NOT] ? becomes the null-safe x <=> ?. Column names MySQL reserves ("key", "trigger") are written in double quotes.
+
+Schema: SCHEMA below is the original (version 0) SQLite layout and never changes; every later change is a numbered step
+in MIGRATIONS, applied in order inside a transaction after a backup (PRAGMA user_version remembers the step). The MySQL
+tables are not written by hand: they are derived from that same SQLite schema (built in memory, then each table, index,
+unique constraint and foreign key is translated), and mysql_sync() adds whatever MySQL is missing — one source of truth.
+The MySQL version lives in the schema_info table.
+
+Moving to MySQL: on the first start with an empty MySQL database, an existing DATA_DIR/infraflow.db (or a backup file put
+there) is brought up to date and copied in table by table, checked row by row count, then renamed *.moved-to-mysql.
 """
 import contextlib
 import datetime as dt
+import decimal
+import functools
 import json
 import logging
+import re
 import sqlite3
+import ssl as ssl_mod
 import threading
+import time
+import urllib.parse
 
-from .config import DB_PATH, TZ_OFFSET_HOURS
+from .config import DATABASE_URL, DB_PATH, TZ_OFFSET_HOURS
 
 log = logging.getLogger("infraflow.db")
+MYSQL = DATABASE_URL.startswith(("mysql://", "mysql+pymysql://"))
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS departments(
@@ -75,27 +95,6 @@ def now_s() -> str:
 
 def today() -> dt.date:
     return now().date()
-
-
-def connect() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)       # timeout = busy wait while another write finishes
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys=ON")
-    c.execute("PRAGMA synchronous=NORMAL")      # with WAL: safe against crashes, no disk flush on every single write
-    c.execute("PRAGMA temp_store=MEMORY")
-    return c
-
-
-_local = threading.local()
-
-
-def _conn() -> sqlite3.Connection:
-    """One connection per thread for single statements (q, q1, ex), opened once instead of on every query.
-    Transactions (tx) still get their own connection."""
-    c = getattr(_local, "c", None)
-    if c is None:
-        c = _local.c = connect()
-    return c
 
 
 def columns(c, table) -> set:
@@ -182,48 +181,484 @@ MIGRATIONS = [
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
-def version(c=None) -> int:
-    if c is None:
-        with contextlib.closing(connect()) as c2:
-            return c2.execute("PRAGMA user_version").fetchone()[0]
+# ================================================================== SQLite
+def sqlite_connect(path=None) -> sqlite3.Connection:
+    c = sqlite3.connect(path or DB_PATH, timeout=15, isolation_level=None)   # timeout = busy wait while another write finishes
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA synchronous=NORMAL")      # with WAL: safe against crashes, no disk flush on every single write
+    c.execute("PRAGMA temp_store=MEMORY")
+    return c
+
+
+def sqlite_version(c) -> int:
     return c.execute("PRAGMA user_version").fetchone()[0]
 
 
-def migrate() -> list:
-    """Apply the missing schema steps. Two processes may start at once (the HTTP and HTTPS containers share the
-    database): each step re-reads the version inside its write transaction, so it runs exactly once."""
+def sqlite_migrate(c, backup_first=True, quiet=False) -> list:
+    """Apply the missing schema steps to a SQLite database. Each step re-reads the version inside its write transaction,
+    so two processes starting at once run it exactly once."""
     done = []
-    with contextlib.closing(connect()) as c:
-        v = version(c)
-        if v >= SCHEMA_VERSION:
-            return done
-        if v > 0 or c.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
-            from . import backup
-            try:
-                backup.create(f"before-v{SCHEMA_VERSION}")
-            except Exception as e:     # a full disk must not keep the app down; the steps only add columns and tables
-                log.warning("pre-migration backup failed: %s", e)
-        for n, desc, step in MIGRATIONS:
-            c.execute("BEGIN IMMEDIATE")
-            try:
-                if version(c) >= n:
-                    c.execute("COMMIT")
-                    continue
-                step(c)
-                c.execute(f"PRAGMA user_version={n}")
-                c.execute("INSERT INTO audit(user_id,action,entity,detail,created_at) VALUES(NULL,'migrate','system',?,?)",
-                          (f"database schema v{n}: {desc}", now_s()))
+    v = sqlite_version(c)
+    if v >= SCHEMA_VERSION:
+        return done
+    if backup_first and (v > 0 or c.execute("SELECT COUNT(*) FROM users").fetchone()[0]):
+        from . import backup
+        try:
+            backup.create(f"before-v{SCHEMA_VERSION}")
+        except Exception as e:     # a full disk must not keep the app down; the steps only add columns and tables
+            log.warning("pre-migration backup failed: %s", e)
+    for n, desc, step in MIGRATIONS:
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            if sqlite_version(c) >= n:
                 c.execute("COMMIT")
-            except Exception:
-                c.execute("ROLLBACK")
-                raise
+                continue
+            step(c)
+            c.execute(f"PRAGMA user_version={n}")
+            c.execute("INSERT INTO audit(user_id,action,entity,detail,created_at) VALUES(NULL,'migrate','system',?,?)",
+                      (f"database schema v{n}: {desc}", now_s()))
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+        if not quiet:
             log.info("database schema v%s: %s", n, desc)
-            done.append(n)
+        done.append(n)
     return done
 
 
+def sqlite_prepare(c, quiet=False):
+    """Create the SQLite tables and bring them to SCHEMA_VERSION (used for imports, backups and the model schema)."""
+    c.executescript(SCHEMA)
+    return sqlite_migrate(c, backup_first=False, quiet=quiet)
+
+
+# ================================================================== MySQL
+SQL_MODE = "STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION,ANSI_QUOTES,PIPES_AS_CONCAT"
+COLLATION = "utf8mb4_0900_as_ci"        # case-insensitive like SQLite's LIKE, accent-sensitive, all of Korean/Chinese
+WRITE_LOCK = "infraflow_write"          # transactions take it, so they run one at a time (as SQLite's BEGIN IMMEDIATE)
+
+
+def mysql_params(url=None, database=True) -> dict:
+    u = urllib.parse.urlsplit(url or DATABASE_URL)
+    qs = dict(urllib.parse.parse_qsl(u.query))
+    p = {"host": u.hostname or "127.0.0.1", "port": u.port or 3306, "user": urllib.parse.unquote(u.username or "root"),
+         "password": urllib.parse.unquote(u.password or ""), "charset": "utf8mb4", "collation": COLLATION, "autocommit": True,
+         "connect_timeout": 10, "read_timeout": 120, "write_timeout": 120, "init_command": f"SET SESSION sql_mode='{SQL_MODE}'"}
+    if database:
+        p["database"] = urllib.parse.unquote(u.path.lstrip("/")) or "infraflow"
+    mode = qs.get("ssl", "on").lower()
+    if mode in ("verify", "verify_identity", "required"):        # managed databases (e.g. Alibaba Cloud RDS) with a real certificate
+        ctx = ssl_mod.create_default_context(cafile=qs.get("ssl_ca"))
+        p["ssl"] = ctx
+    elif mode not in ("off", "0", "false", "disabled"):           # default: encrypted, certificate not checked (the Docker network)
+        ctx = ssl_mod.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl_mod.CERT_NONE
+        p["ssl"] = ctx
+    return p
+
+
+def mysql_database_name() -> str:
+    return mysql_params()["database"]
+
+
+def _num(v):
+    d = decimal.Decimal(v if isinstance(v, str) else v.decode())
+    return int(d) if d == d.to_integral_value() else float(d)
+
+
+@functools.lru_cache(maxsize=1)
+def _conversions():
+    from pymysql.constants import FIELD_TYPE
+    from pymysql.converters import conversions
+    return {**conversions, FIELD_TYPE.DECIMAL: _num, FIELD_TYPE.NEWDECIMAL: _num}   # SUM()/AVG() come back as DECIMAL
+
+
+_STR = re.compile(r"'(?:[^']|'')*'")
+
+
+@functools.lru_cache(maxsize=4096)
+def to_mysql(sql: str, has_params: bool) -> str:
+    """SQLite-style statement → MySQL (see the module docstring)."""
+    s = re.sub(r"\bINSERT\s+OR\s+IGNORE\b", "INSERT IGNORE", sql, flags=re.I)
+    s = re.sub(r"\bINSERT\s+OR\s+REPLACE\b", "REPLACE", s, flags=re.I)
+    if re.search(r"\bON\s+CONFLICT\b[^;]*?\bDO\s+NOTHING\b", s, re.I):
+        s = re.sub(r"\s*\bON\s+CONFLICT\b[^;]*?\bDO\s+NOTHING\b", "", s, flags=re.I)
+        s = re.sub(r"^\s*INSERT\b(?!\s+IGNORE)", "INSERT IGNORE", s, flags=re.I)
+    s = re.sub(r"\s*\bON\s+CONFLICT\s*\([^)]*\)\s*DO\s+UPDATE\s+SET\b", " AS excluded ON DUPLICATE KEY UPDATE", s, flags=re.I)
+    s = re.sub(r"([\w.\"]+)\s+IS\s+NOT\s+\?", r"NOT (\1 <=> ?)", s, flags=re.I)     # SQLite's null-safe comparisons
+    s = re.sub(r"([\w.\"]+)\s+IS\s+\?", r"\1 <=> ?", s, flags=re.I)
+    if not has_params:
+        return s
+    out, pos = [], 0
+    for m in _STR.finditer(s):                     # ? → %s outside string literals; % → %% everywhere (PyMySQL formats with %)
+        out.append(s[pos:m.start()].replace("%", "%%").replace("?", "%s"))
+        out.append(m.group(0).replace("%", "%%"))
+        pos = m.end()
+    out.append(s[pos:].replace("%", "%%").replace("?", "%s"))
+    return "".join(out)
+
+
+class Row(dict):
+    """A result row: row["name"] like a dict, row[0] by position like sqlite3.Row."""
+    __slots__ = ()
+
+    def __getitem__(self, k):
+        if isinstance(k, int):
+            return list(self.values())[k]
+        return dict.__getitem__(self, k)
+
+
+class MyCursor:
+    def __init__(self, cur):
+        self.cur = cur
+        self.cols = [d[0] for d in cur.description] if cur.description else []
+
+    lastrowid = property(lambda self: self.cur.lastrowid)
+    rowcount = property(lambda self: self.cur.rowcount)
+
+    def fetchone(self):
+        r = self.cur.fetchone()
+        return Row(zip(self.cols, r)) if r is not None else None
+
+    def fetchall(self):
+        return [Row(zip(self.cols, r)) for r in self.cur.fetchall()]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def close(self):
+        self.cur.close()
+
+
+class MyConn:
+    """A MySQL connection with the sqlite3.Connection methods the app uses (execute, executemany, close)."""
+
+    def __init__(self, database=True):
+        import pymysql
+        self.raw = pymysql.connect(**mysql_params(database=database), conv=_conversions())
+        self.used = time.monotonic()
+
+    def execute(self, sql, params=()):
+        cur = self.raw.cursor()
+        params = tuple(params) if params else None
+        cur.execute(to_mysql(sql, params is not None), params)
+        self.used = time.monotonic()
+        return MyCursor(cur)
+
+    def executemany(self, sql, seq):
+        cur = self.raw.cursor()
+        cur.executemany(to_mysql(sql, True), [tuple(r) for r in seq])
+        return MyCursor(cur)
+
+    def fresh(self):
+        """Idle connections are dropped by the server after a while: check before reuse."""
+        if time.monotonic() - self.used > 60:
+            self.raw.ping(reconnect=True)
+            self.raw.query(f"SET SESSION sql_mode='{SQL_MODE}'")
+        return self
+
+    def close(self):
+        with contextlib.suppress(Exception):
+            self.raw.close()
+
+
+def mysql_wait(seconds=180):
+    """At start-up the database container may still be starting."""
+    import pymysql
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            c = MyConn(database=False)
+            try:
+                name = mysql_database_name().replace("`", "")
+                c.execute(f"CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE {COLLATION}")
+            except pymysql.err.OperationalError as e:    # no CREATE right: the database must exist already (Docker creates it)
+                log.debug("create database: %s", e)
+            c.close()
+            return
+        except pymysql.err.OperationalError as e:
+            if time.monotonic() > deadline:
+                raise
+            log.info("waiting for MySQL (%s)", e.args[-1] if e.args else e)
+            time.sleep(2)
+
+
+@functools.lru_cache(maxsize=1)
+def model_schema() -> dict:
+    """The current schema as SQLite builds it (SCHEMA + MIGRATIONS, in memory): {table: {cols, pk, uniques, indexes, fks}}."""
+    with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as c:
+        c.row_factory = sqlite3.Row
+        sqlite_prepare(c, quiet=True)
+        out = {}
+        for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
+            cols = [dict(r) for r in c.execute(f'PRAGMA table_info("{t}")')]
+            uniques, indexes = [], []
+            for ix in c.execute(f'PRAGMA index_list("{t}")').fetchall():
+                names = [r["name"] for r in c.execute(f'PRAGMA index_info("{ix["name"]}")')]
+                if ix["origin"] == "u":
+                    uniques.append(names)
+                elif ix["origin"] == "c":
+                    indexes.append((ix["name"], names, bool(ix["unique"])))
+            fks = [dict(r) for r in c.execute(f'PRAGMA foreign_key_list("{t}")')]
+            pk = [r["name"] for r in sorted((x for x in cols if x["pk"]), key=lambda x: x["pk"])]
+            out[t] = {"cols": cols, "pk": pk, "uniques": uniques, "indexes": indexes, "fks": fks}
+        return out
+
+
+def _mysql_type(t, col, keyed):
+    decl = (col["type"] or "").upper()
+    if t["pk"] == [col["name"]] and decl == "INTEGER":
+        return "BIGINT NOT NULL AUTO_INCREMENT"
+    base = {"INTEGER": "BIGINT", "REAL": "DOUBLE", "BLOB": "LONGBLOB"}.get(decl)
+    if base is None:            # TEXT: short and indexable where it is a key or has a default, otherwise up to 16 MB
+        base = "VARCHAR(255)" if (col["name"] in keyed or col["dflt_value"] is not None) else "MEDIUMTEXT"
+    if col["notnull"] or col["name"] in t["pk"]:
+        base += " NOT NULL"
+    if col["dflt_value"] is not None:
+        base += f" DEFAULT {col['dflt_value']}"
+    return base
+
+
+def _keyed(t):
+    k = set(t["pk"])
+    for u in t["uniques"]:
+        k.update(u)
+    for _, names, _ in t["indexes"]:
+        k.update(names)
+    return k
+
+
+def mysql_create_table(name, t) -> str:
+    keyed = _keyed(t)
+    parts = [f"`{c['name']}` {_mysql_type(t, c, keyed)}" for c in t["cols"]]
+    if t["pk"]:
+        parts.append("PRIMARY KEY (" + ", ".join(f"`{x}`" for x in t["pk"]) + ")")
+    for u in t["uniques"]:
+        parts.append(f"UNIQUE KEY `ux_{name}_{'_'.join(u)}` (" + ", ".join(f"`{x}`" for x in u) + ")")
+    return (f"CREATE TABLE IF NOT EXISTS `{name}` (\n  " + ",\n  ".join(parts) +
+            f"\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE={COLLATION} ROW_FORMAT=DYNAMIC")
+
+
+def mysql_sync(c) -> list:
+    """Make the MySQL tables match the model schema: create missing tables, columns, indexes and foreign keys.
+    Never drops or changes anything that is there."""
+    db_name = mysql_database_name()
+    have = lambda sql, *a: c.execute(sql, (db_name, *a)).fetchone() is not None   # noqa: E731
+    model, done = model_schema(), []
+    for name, t in model.items():
+        if not have("SELECT 1 FROM information_schema.tables WHERE table_schema=? AND table_name=?", name):
+            c.execute(mysql_create_table(name, t))
+            done.append(f"table {name}")
+            continue
+        keyed = _keyed(t)
+        for col in t["cols"]:
+            if not have("SELECT 1 FROM information_schema.columns WHERE table_schema=? AND table_name=? AND column_name=?", name, col["name"]):
+                c.execute(f"ALTER TABLE `{name}` ADD COLUMN `{col['name']}` {_mysql_type(t, col, keyed)}")
+                done.append(f"column {name}.{col['name']}")
+    for name, t in model.items():
+        for ix, names, unique in t["indexes"]:
+            if not have("SELECT 1 FROM information_schema.statistics WHERE table_schema=? AND table_name=? AND index_name=?", name, ix):
+                c.execute(f"CREATE {'UNIQUE ' if unique else ''}INDEX `{ix}` ON `{name}` (" + ", ".join(f"`{x}`" for x in names) + ")")
+                done.append(f"index {ix}")
+        for fk in t["fks"]:
+            fk_name = f"fk_{name}_{fk['from']}"
+            if not have("SELECT 1 FROM information_schema.table_constraints WHERE table_schema=? AND table_name=? AND constraint_name=?", name, fk_name):
+                on_delete = f" ON DELETE {fk['on_delete']}" if fk["on_delete"] and fk["on_delete"] != "NO ACTION" else ""
+                c.execute(f"ALTER TABLE `{name}` ADD CONSTRAINT `{fk_name}` FOREIGN KEY (`{fk['from']}`) "
+                          f"REFERENCES `{fk['table']}` (`{fk['to'] or 'id'}`){on_delete}")
+                done.append(f"foreign key {fk_name}")
+    c.execute("CREATE TABLE IF NOT EXISTS schema_info(version INT NOT NULL) ENGINE=InnoDB")
+    if c.execute("SELECT COUNT(*) AS n FROM schema_info").fetchone()["n"] == 0:
+        c.execute("INSERT INTO schema_info(version) VALUES(0)")
+    return done
+
+
+def mysql_version(c) -> int:
+    try:
+        r = c.execute("SELECT version FROM schema_info").fetchone()
+        return int(r["version"]) if r else 0
+    except Exception:
+        return 0
+
+
+def copy_tables(src, dst, tables=None) -> dict:
+    """Copy every row of the model tables from src to dst (dst empty; on MySQL with FOREIGN_KEY_CHECKS=0). Returns {table: rows}."""
+    counts = {}
+    model = model_schema()
+    if True:
+        for name, t in model.items():
+            if tables and name not in tables:
+                continue
+            cols = [c["name"] for c in t["cols"]]
+            src_cols = {r[1] for r in src.execute(f'PRAGMA table_info("{name}")')} if isinstance(src, sqlite3.Connection) else None
+            if src_cols is not None:
+                if not src_cols:
+                    continue
+                cols = [c for c in cols if c in src_cols]
+            sel = ", ".join(f'"{c}"' for c in cols)
+            rows = src.execute(f'SELECT {sel} FROM "{name}"').fetchall()
+            if rows:
+                sql = f'INSERT INTO "{name}" ({sel}) VALUES ({",".join("?" * len(cols))})'
+                for i in range(0, len(rows), 500):
+                    dst.executemany(sql, [tuple(r[c] for c in cols) for r in rows[i:i + 500]])
+            counts[name] = len(rows)
+    return counts
+
+
+def import_sqlite(path, conn=None, replace=False):
+    """Copy a SQLite database (the old live file or a backup) into MySQL, whose tables must all be empty — or, with
+    replace=True (restoring a backup), are emptied first. Works on a copy brought to the current schema, so the file itself
+    stays exactly as it was. All or nothing; afterwards the row counts are compared table by table.
+    Returns {table: rows}, or None when MySQL already holds data and replace is False (nothing is changed)."""
+    import pathlib
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=pathlib.Path(DB_PATH).parent) as tmpd:
+        copy = pathlib.Path(tmpd) / "import.db"
+        with contextlib.closing(sqlite3.connect(path)) as orig, contextlib.closing(sqlite3.connect(copy)) as dst:
+            orig.backup(dst)                              # consistent, including anything still in the -wal file
+        with contextlib.closing(sqlite_connect(copy)) as src:
+            sqlite_prepare(src)
+            c = conn or MyConn()
+            try:
+                c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")
+                busy = [t for t in model_schema() if c.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone()]
+                if busy and not replace:
+                    log.warning("not importing %s: MySQL already has data in %s", path, ", ".join(busy))
+                    return None
+                c.execute("SET FOREIGN_KEY_CHECKS=0")          # this session only: tables are filled in any order
+                c.execute("START TRANSACTION")
+                try:
+                    for t in busy:
+                        c.execute(f'DELETE FROM "{t}"')       # not TRUNCATE: that would end the transaction
+                    counts = copy_tables(src, c)
+                    for name, n in counts.items():
+                        got = c.execute(f'SELECT COUNT(*) AS n FROM "{name}"').fetchone()["n"]
+                        if got != n:
+                            raise RuntimeError(f"import check failed for {name}: {got} rows in MySQL, {n} in the file")
+                    c.execute("COMMIT")
+                except Exception:
+                    c.execute("ROLLBACK")
+                    raise
+            finally:
+                with contextlib.suppress(Exception):
+                    c.execute("SET FOREIGN_KEY_CHECKS=1")
+                    c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+                if conn is None:
+                    c.close()
+    return counts
+
+
+def _mysql_init():
+    import pathlib
+    mysql_wait()
+    with contextlib.closing(MyConn()) as c:
+        c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")       # two app processes may start together
+        try:
+            changed = mysql_sync(c)
+            if changed:
+                log.info("MySQL schema: %s", ", ".join(changed))
+            if mysql_version(c) < SCHEMA_VERSION:
+                c.execute("UPDATE schema_info SET version=?", (SCHEMA_VERSION,))
+            empty = c.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
+        finally:
+            c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+        src = pathlib.Path(DB_PATH)
+        if not (empty and src.is_file() and src.stat().st_size > 0):
+            return
+        try:
+            counts = import_sqlite(src, c)
+        except Exception as e:
+            raise RuntimeError(f"could not move {src} into MySQL ({e}). MySQL is unchanged; fix the file or move it away, "
+                               "then start again.") from e
+        if counts is None:
+            return
+        moved = src.with_name(f"{src.name}.moved-to-mysql-{now():%Y%m%d-%H%M%S}")
+        src.rename(moved)                       # kept, unchanged: the way back, and proof of what was moved
+        for extra in ("-wal", "-shm"):
+            with contextlib.suppress(OSError):
+                pathlib.Path(f"{src}{extra}").rename(f"{moved}{extra}")
+        total = sum(counts.values())
+        c.execute("INSERT INTO audit(user_id,action,entity,detail,created_at) VALUES(NULL,'migrate','system',?,?)",
+                  (f"moved to MySQL: {total} rows in {len(counts)} tables from {src.name} (kept as {moved.name})", now_s()))
+        log.info("moved %s rows from %s into MySQL; the file is kept as %s", total, src.name, moved.name)
+
+
+def table_columns(table) -> set:
+    """Column names of a table, on either engine."""
+    if MYSQL:
+        return {r["c"] for r in q("SELECT column_name AS c FROM information_schema.columns WHERE table_schema=? AND table_name=?",
+                                  mysql_database_name(), table)}
+    with contextlib.closing(sqlite_connect()) as c:
+        return columns(c, table)
+
+
+# ================================================================== the API the app uses
+def connect():
+    return MyConn() if MYSQL else sqlite_connect()
+
+
+_local = threading.local()
+
+
+def _conn():
+    """One connection per thread for single statements (q, q1, ex), opened once instead of on every query.
+    Transactions (tx) get their own connection."""
+    c = getattr(_local, "c", None)
+    if c is None:
+        c = _local.c = connect()
+    elif MYSQL:
+        c.fresh()
+    return c
+
+
+def engine() -> str:
+    return "mysql" if MYSQL else "sqlite"
+
+
+def info() -> dict:
+    """What Settings shows about the database."""
+    if MYSQL:
+        p = mysql_params()
+        server = val("SELECT VERSION() AS v")
+        size = val("""SELECT COALESCE(SUM(data_length + index_length), 0) AS n FROM information_schema.tables
+                      WHERE table_schema=?""", p["database"])
+        sock = getattr(_conn().raw, "_sock", None)
+        return {"engine": "MySQL", "server": server, "where": f"{p['host']}:{p['port']}/{p['database']}", "size": size,
+                "tls": isinstance(sock, ssl_mod.SSLSocket), "schema_version": version()}
+    import pathlib
+    p = pathlib.Path(DB_PATH)
+    return {"engine": "SQLite", "server": sqlite3.sqlite_version, "where": p.name, "size": p.stat().st_size if p.exists() else 0,
+            "tls": None, "schema_version": version()}
+
+
+def version(c=None) -> int:
+    if MYSQL:
+        if c is not None:
+            return mysql_version(c)
+        with contextlib.closing(MyConn()) as c2:
+            return mysql_version(c2)
+    if c is None:
+        with contextlib.closing(sqlite_connect()) as c2:
+            return sqlite_version(c2)
+    return sqlite_version(c)
+
+
+def migrate() -> list:
+    if MYSQL:
+        _mysql_init()
+        return []
+    with contextlib.closing(sqlite_connect()) as c:
+        return sqlite_migrate(c)
+
+
 def init():
-    with contextlib.closing(connect()) as c:
+    if MYSQL:
+        _mysql_init()
+        return
+    with contextlib.closing(sqlite_connect()) as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
     migrate()
@@ -252,32 +687,54 @@ def ex(sql: str, *p) -> int:
 
 def insert(table: str, **cols) -> int:
     keys = list(cols)
-    return ex(f"INSERT INTO {table}({','.join(keys)}) VALUES({','.join('?' * len(keys))})", *[cols[k] for k in keys])
+    return ex(f'INSERT INTO {table}({",".join(f"{chr(34)}{k}{chr(34)}" for k in keys)}) VALUES({",".join("?" * len(keys))})',
+              *[cols[k] for k in keys])
 
 
 def update(table: str, row_id: int, **cols):
     if not cols:
         return
-    sets = ",".join(f"{k}=?" for k in cols)
+    sets = ",".join(f'"{k}"=?' for k in cols)
     ex(f"UPDATE {table} SET {sets} WHERE id=?", *cols.values(), row_id)
 
 
 @contextlib.contextmanager
 def tx():
-    c = connect()
+    """A write transaction on its own connection; one at a time (SQLite: BEGIN IMMEDIATE; MySQL: a named lock, so a
+    read-then-write inside it cannot interleave with another one, as on SQLite). On MySQL each thread keeps its transaction
+    connection for the next transaction instead of logging in again."""
+    spare = _local.__dict__.pop("spare", None) if MYSQL else None
+    c = spare.fresh() if spare else connect()
+    clean = False
     try:
-        c.execute("BEGIN IMMEDIATE")
+        if MYSQL:
+            if not c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 30) AS got").fetchone()["got"]:
+                log.warning("write lock busy for 30 s; going ahead (InnoDB still keeps every row consistent)")
+            c.execute("START TRANSACTION")
+        else:
+            c.execute("BEGIN IMMEDIATE")
         yield c
         c.execute("COMMIT")
+        clean = True
     except Exception:
-        c.execute("ROLLBACK")
+        with contextlib.suppress(Exception):
+            c.execute("ROLLBACK")
+            clean = True
         raise
     finally:
-        c.close()
+        if MYSQL:
+            try:
+                c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+            except Exception:
+                clean = False
+        if MYSQL and clean and "spare" not in _local.__dict__:
+            _local.spare = c
+        else:
+            c.close()
 
 
 def get_setting(key: str, default=None):
-    r = q1("SELECT value FROM settings WHERE key=?", key)
+    r = q1('SELECT value FROM settings WHERE "key"=?', key)
     if not r:
         return default
     try:
@@ -287,7 +744,7 @@ def get_setting(key: str, default=None):
 
 
 def set_setting(key: str, value):
-    ex("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    ex('INSERT INTO settings("key",value) VALUES(?,?) ON CONFLICT("key") DO UPDATE SET value=excluded.value',
        key, json.dumps(value))
 
 

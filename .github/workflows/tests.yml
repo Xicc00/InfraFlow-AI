@@ -40,6 +40,43 @@ jobs:
           python -m playwright install --with-deps chromium
           python tests/ui_flow_test.py
 
+  mysql:              # the same server tests against MySQL 8.4, the database the Docker setup runs
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-pw
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root-pw --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: mysql://root:ci-root-pw@127.0.0.1:3306/ift_{datadir}     # a database per test data directory
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Every role, end to end (MySQL)
+        run: python tests/smoke_test.py
+      - name: Accounts, sessions, backups, SQLite → MySQL move (MySQL)
+        run: python tests/security_test.py
+      - name: Answer-quality loop (MySQL)
+        run: python tests/quality_test.py
+      - name: Finance, policy workflow, notifications, privacy (MySQL)
+        run: python tests/finance_test.py
+      - name: AI paths against fake model servers (MySQL)
+        run: python tests/ai_mock_test.py
+      - name: Knowledge base and retrieval (MySQL)
+        run: python tests/kb_test.py
+
   web:
     runs-on: ubuntu-latest
     steps:

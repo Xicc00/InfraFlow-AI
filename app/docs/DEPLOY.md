@@ -8,7 +8,7 @@ Works the same on any Ubuntu server (AWS Lightsail, Naver Cloud, a company VM). 
 | --- | --- | --- |
 | **Region** | **Singapore**, **Japan (Tokyo)** or **Korea (Seoul)** if listed. **Not** mainland China, **not** Hong Kong | The Gemini API and Google AI Studio do not serve mainland China or Hong Kong ("User location is not supported"); Docker Hub is hard to reach from the mainland; public websites in mainland regions need ICP filing (备案). |
 | **Image** | System image → **Ubuntu 24.04 64-bit** (22.04 also fine) | The install script targets Ubuntu. The "Docker" app image also works; panel images (宝塔, 1Panel) are not needed. |
-| **Size** | **2 vCPU, 4 GB RAM, 40 GB disk** | Enough for the app; the AI runs at Google/Anthropic. A local model on the server needs ≥ 16 GB RAM or a GPU (see §6). |
+| **Size** | **2 vCPU, 4 GB RAM, 40 GB disk** | Enough for the app and its MySQL database (~300 MB); the AI runs at Google/Anthropic. 2 GB RAM works too. A local model on the server needs ≥ 16 GB RAM or a GPU (see §7). |
 | **Network** | Public IPv4, pay-by-traffic, 3–5 Mbps | A class demo uses very little traffic. |
 | **Security group** | Open **22** (SSH), **80** (HTTP), **443** (HTTPS) | Nothing else needs to be open. |
 | **Login** | Key pair, or a strong password you keep to yourself | Never share the password or the `.env` file. |
@@ -23,8 +23,8 @@ Alibaba console → your instance → **Remote connection (Workbench)**, or from
 curl -fsSL https://raw.githubusercontent.com/Xicc00/InfraFlow-AI/main/app/deploy/setup-ubuntu.sh | sudo bash
 ```
 
-It installs Docker, clones the repository to `/opt/infraflow`, creates `/opt/infraflow/app/.env` with a random secret, builds
-and starts the app. Open `http://<public-ip>` — the login page with the demo accounts should appear (AI is *offline* until §4).
+It installs Docker, clones the repository to `/opt/infraflow`, creates `/opt/infraflow/app/.env` with a random secret and
+random database passwords, builds and starts the app and its MySQL database (the first start takes about a minute). Open `http://<public-ip>` — the login page with the demo accounts should appear (AI is *offline* until §4).
 
 ## 4. Add the AI key
 
@@ -48,25 +48,42 @@ cd /opt/infraflow/app
 docker compose logs -f app                       # see what the server is doing
 docker compose restart app                       # restart
 sudo bash /opt/infraflow/app/deploy/update.sh   # update to the newest version (database migrations run by themselves, after a backup)
-docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backup.tgz /data   # full copy: database + receipt images
+docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backup.tgz /data   # off-site copy: database backups + receipt images
+docker compose exec app python -m infraflow.backup list    # the database backups (and which database engine runs)
 ```
 
 Reset the demo data before a presentation: sign in as Admin desk → Settings → **Reset demo data**.
 
+### Database (MySQL)
+
+The data lives in **MySQL 8.4**, in its own container (`mysql`) and volume (`app_mysql-data`). It is reachable only
+inside the Docker network — no port is open to the internet — and the app talks to it over TLS. `setup-ubuntu.sh` /
+`update.sh` create the two passwords (`MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`) in `.env` the first time; nobody has to
+type them, and they are never shown. **Settings → Backups** shows the engine, its version, the size and the encrypted connection.
+
+* **Coming from an older version (SQLite):** nothing to do. On the first start with MySQL the app copies the SQLite
+  database in, compares the row counts of every table, and renames the file to `infraflow.db.moved-to-mysql-<time>`
+  (kept unchanged — the way back). The audit log records how many rows moved. Check: `docker compose logs app | grep -i mysql`.
+* **Look inside** (read-only questions, e.g. for a report): `docker compose exec mysql sh -c 'mysql -uinfraflow -p"$MYSQL_PASSWORD" infraflow'`.
+* **A managed database** (e.g. Alibaba Cloud ApsaraDB RDS for MySQL 8.x): create a database and a user there, then set
+  `DATABASE_URL=mysql://<user>:<password>@<host>:3306/<database>?ssl=verify` in `.env` and run `update.sh`
+  (the local `mysql` container keeps running but is not used). Tables are created by the app on start.
+* **Stay on SQLite** (e.g. a very small server): `DATABASE_URL=sqlite` in `.env`.
+
 ### Backups and restore
 
 * The app writes a consistent copy of the database every day at 03:00 (Korean time) into the data volume
-  (`/data/backups`, newest 14 kept) and before every schema update. **Settings → Backups** shows them; the Admin can
-  **Back up now** and download a copy to keep off the server. Receipt images are not inside the database copy — use the
-  `tar` line above for a full off-site copy (e.g. to Alibaba Cloud OSS) once a week.
-* Restore one database copy:
+  (`/data/backups`, newest 14 kept), before every schema update and before every restore. Each copy is one SQLite file —
+  with MySQL too (exported from one consistent snapshot) — so it opens in any SQLite tool and restores into either engine.
+  **Settings → Backups** shows them; the Admin can **Back up now** and download a copy to keep off the server. Receipt
+  images are not inside the database copy — use the `tar` line above for a full off-site copy (e.g. to Alibaba Cloud OSS) once a week.
+* Restore one database copy (the current data is saved as a `before-restore` copy first):
 
 ```bash
 cd /opt/infraflow/app
-docker compose --profile https-ip --profile https --profile https-auto-ip stop    # stop the app (and HTTPS) while restoring
-docker run --rm -v app_infraflow-data:/data alpine sh -c 'ls /data/backups'                   # pick a file
-docker run --rm -v app_infraflow-data:/data alpine sh -c 'cp /data/backups/<file>.db /data/infraflow.db && rm -f /data/infraflow.db-wal /data/infraflow.db-shm'
-sudo bash deploy/update.sh
+docker compose exec app python -m infraflow.backup list                               # pick a name
+docker compose exec app python -m infraflow.backup restore infraflow-<time>-daily.db
+docker compose restart app
 ```
 
 ### E-mail notifications
@@ -218,7 +235,8 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
   pull a multilingual embedding model (`docker compose exec ollama ollama pull bge-m3`) and set `OPENAI_EMBED_MODEL=bge-m3`.
   The **Knowledge base** page shows how many sections are indexed and has a **Build index** button.
 * Keep the AI limits in `.env`. Daily database backups are on by default (Settings → Backups); copy the whole
-  `app_infraflow-data` volume off the server weekly.
+  `app_infraflow-data` volume (it holds the backups and receipt images) off the server weekly. For a larger rollout,
+  consider a managed MySQL (RDS) with its own point-in-time recovery — see *Database (MySQL)* in §5.
 * Register corporate cards in Settings → People (card icon, §13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
 * People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
   shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).

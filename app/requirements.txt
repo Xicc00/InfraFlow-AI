@@ -4,3 +4,4 @@ uvicorn==0.54.0
 PyJWT==2.15.0
 pypdf==6.17.0
 python-docx==1.2.0
+PyMySQL==1.1.2                 # MySQL driver (pure Python; TLS to the database, so no extra crypto package)

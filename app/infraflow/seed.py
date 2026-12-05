@@ -117,7 +117,7 @@ def reset():
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
-        c.execute("DELETE FROM settings WHERE key='policy_limits'")         # limits visitors changed go back to the policy's
+        c.execute('DELETE FROM settings WHERE "key"=\'policy_limits\'')         # limits visitors changed go back to the policy's
     fx.invalidate()
     limits.invalidate()
     seed()

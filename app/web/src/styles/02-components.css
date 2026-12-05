@@ -24,7 +24,7 @@
 .logo svg { width: 28px; height: 28px; }
 .logo b { color: var(--teal); }
 .logo.light b { color: #5FD4C6; }
-.side nav { flex: 1; overflow-y: auto; }
+.side nav { flex: 1; min-height: 0; overflow-y: auto; }   /* min-height 0: on a short screen the list scrolls, the footer stays */
 .side nav a { display: flex; align-items: center; gap: 10px; }
 .side nav a svg { width: 17px; height: 17px; }
 .side nav a.on svg { opacity: 1; }
@@ -82,7 +82,7 @@ main { flex: 1; min-width: 0; }
 .fields .span2 { grid-column: span 2; }
 .check-inline { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
 .modal-bg { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; padding: 16px; }
-.modal { background: #fff; width: min(540px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.modal { background: #fff; width: min(540px, 100%); max-height: calc(var(--vh) - 32px); display: flex; flex-direction: column; }
 .modal.wide { width: min(940px, 100%); }
 .modal header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line-2); }
 .modal-b { padding: 16px 18px; overflow-y: auto; }

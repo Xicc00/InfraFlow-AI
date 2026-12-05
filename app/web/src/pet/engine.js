@@ -17,7 +17,7 @@ export default class PetEngine {
     this.mode = "rest"; this.kind = "idle"; this.anim = "idle"; this.seq = 0;
     this.mirror = false; this.sleeping = false; this.panelOpen = false; this.locked = false;
     this.sx = 1; this.sy = 1; this.svx = 0; this.svy = 0; this.tilt = 0; this.vx = 0; this.vy = 0; this.pressing = false;
-    this.samples = []; this.last = performance.now();
+    this.samples = []; this.last = performance.now(); this.frame = 0; this.perch = 0; this.safeBottom = 0;
     this.layout(true);
     this.tick = this.tick.bind(this); this.onResize = () => this.layout(false);
     window.addEventListener("resize", this.onResize);
@@ -27,12 +27,33 @@ export default class PetEngine {
   /* ---- geometry: the picture is VW×VH scaled; the body sits between BODY_L and BODY_R, feet at FEET ---- */
   get W() { return VW * this.scale; }
   get H() { return VH * this.scale; }
-  get floor() { return window.innerHeight - GROUND_GAP - FEET * this.H; }
+  get floor() { return Math.min(window.innerHeight - this.safeBottom, this.perch || Infinity) - GROUND_GAP - FEET * this.H; }
   get xMin() { return -BODY_L * this.W + 2; }
   get xMax() { return window.innerWidth - BODY_R * this.W - 2; }
   get center() { return this.x + ((BODY_L + BODY_R) / 2) * this.W; }
 
+  /* iPhone: keep clear of the home indicator (safe area); CSS env() is only readable by measuring an element */
+  measureSafe() {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);width:0;visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe); this.safeBottom = probe.offsetHeight || 0; probe.remove();
+  }
+
+  /* If an input bar lies under her (Ask AI's question box, anything marked data-pet-perch), she stands on top of it
+     instead of covering its buttons. */
+  findPerch() {
+    const l = this.x + BODY_L * this.W, r = this.x + BODY_R * this.W, vh = window.innerHeight;
+    let top = 0;
+    for (const el of document.querySelectorAll(".composer form, [data-pet-perch]")) {
+      const b = el.getBoundingClientRect();
+      if (!b.height || b.right < l || b.left > r || b.top > vh || b.top < vh * 0.4) continue;
+      if (!top || b.top < top) top = b.top;
+    }
+    this.perch = top || 0;
+  }
+
   layout(first) {
+    this.measureSafe();
     this.canvas.style.width = `${this.W}px`; this.canvas.style.height = `${this.H}px`;
     if (first || this.x === undefined) {
       let saved = null;
@@ -76,7 +97,7 @@ export default class PetEngine {
     this.play(next.name, { kind: next.kind });
   }
 
-  start(greet) { this.play(greet ? "curtsy" : "idle", { kind: greet ? "greet" : "idle" }); }
+  start(anim) { this.play(anim || "idle", { kind: anim ? "greet" : "idle" }); }
 
   react(name, kind = "action") {
     if (this.sleeping) return this.wake();
@@ -207,8 +228,10 @@ export default class PetEngine {
       this.x += d * Math.min(1, dt * 7); this.y = this.floor;
       if (Math.abs(d) < 0.5) { this.x = this.glide.x; this.mode = "rest"; this.savePos(); }
     } else {
-      this.y = this.floor;
+      const f = this.floor;                          // standing: follow the floor smoothly when a perch appears or goes
+      this.y += (f - this.y) * Math.min(1, dt * 12); if (Math.abs(f - this.y) < 0.3) this.y = f;
     }
+    if (++this.frame % 20 === 0 && this.mode !== "drag" && this.mode !== "fly") this.findPerch();
     // squash & stretch spring (under-damped, so it wobbles and settles); pressing holds her squished, feet planted
     const tx = this.pressing && this.mode !== "drag" ? 1.06 : 1, ty = this.pressing && this.mode !== "drag" ? 0.9 : 1;
     this.svx += (-(this.sx - tx) * 260 - this.svx * 11) * dt; this.svy += (-(this.sy - ty) * 260 - this.svy * 11) * dt;

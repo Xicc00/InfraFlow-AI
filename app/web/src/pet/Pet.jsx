@@ -1,4 +1,4 @@
-/* 溟月 (Mingyue) — the assistant who lives in the bottom corner of the app.
+/* XI — the assistant who lives in the bottom corner of the app.
    Click: chat · drag/throw: she flies and bounces · right-click / long-press: menu · rub her head: she giggles.
    She shows open tasks and suggests the next step when nobody has touched the page for a while, falls asleep after a few
    minutes, wakes up on activity, and reacts to what happens in the app (thinking while answering, cheering on success).
@@ -11,7 +11,7 @@ import PetEngine from "./engine.js";
 import PetPanel from "./PetPanel.jsx";
 import { BODY_L, BODY_R, BODY_T, FEET, VH, VW } from "./anims.js";
 import { load } from "./player.js";
-import { fill, LINES, PAGE_TIP, SUGGEST } from "./texts.js";
+import { fill, HELLO, LINES, PAGE_TIP, PET_NAME, SUGGEST } from "./texts.js";
 
 const PREF = "infraflow-pet";
 const SIZES = { s: 0.48, m: 0.6, l: 0.76 };
@@ -38,7 +38,27 @@ export default function Pet({ user, page = "home", aiOn = false }) {
   const root = useRef(null), squash = useRef(null), canvas = useRef(null), eng = useRef(null);
   const st = useRef({ lastActive: Date.now(), suggested: false, lastDream: 0, rub: [], rubAt: 0, lastToast: 0, prev: null, press: null });
   const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const name = t("Mingyue");
+  const name = PET_NAME;
+  const statusRef = useRef(null);
+
+  /* intro (first visit this session) · hello (page opened again) · back (returned to the tab) */
+  const greet = (kind) => {
+    if (!user) return say(t("Hi! I'm {pet}. Sign in and I'll show your tasks and answer your questions.", { pet: PET_NAME }));
+    if (kind === "intro") return say(t("Hi {name}! I'm {pet}. Click me to chat or to see your tasks.", { name: user.name, pet: PET_NAME }));
+    if (prefsRef.current.calm || stRef().panelOpen) return undefined;
+    const ask = { label: t("Ask {pet}", { pet: PET_NAME }), run: () => setPanel("chat") };
+    const tip = statusRef.current && statusRef.current.suggestions[0];
+    if (tip && Math.random() < 0.5) {
+      return say(t(HELLO.task, { name: user.name, tip: fill(SUGGEST[tip.key], tip.vals) }), { ms: 12000, action: { label: t("Go"), run: () => go(tip.link) } });
+    }
+    const h = new Date().getHours();
+    const line = kind === "back" ? pick(HELLO.back)
+      : Math.random() < 0.5 ? pick(HELLO.casual) : HELLO[h >= 5 && h < 11 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night"];
+    return say(t(line, { name: user.name }), { ms: 9000, action: ask });
+  };
+  const prefsRef = useRef(prefs); prefsRef.current = prefs;
+  const panelRef = useRef(panel); panelRef.current = panel;
+  const stRef = () => ({ panelOpen: !!panelRef.current });
 
   const setPrefs = (p) => setPrefsState((x) => { const n = { ...x, ...p }; try { localStorage.setItem(PREF, JSON.stringify(n)); } catch { /* private mode */ } return n; });
 
@@ -57,18 +77,23 @@ export default function Pet({ user, page = "home", aiOn = false }) {
         if (s.landed === "hard") say(t(pick(LINES.dizzy)));
       } });
     eng.current = e;
-    let greeted = false;
-    try { greeted = sessionStorage.getItem("infraflow-pet-hi") === (user ? String(user.id) : "out"); } catch { /* private mode */ }
-    e.start(!greeted);
-    if (!greeted) {
-      try { sessionStorage.setItem("infraflow-pet-hi", user ? String(user.id) : "out"); } catch { /* private mode */ }
-      setTimeout(() => say(user ? t("Hi {name}! I'm {pet}. Click me to chat or to see your tasks.", { name: user.name, pet: t("Mingyue") })
-        : t("Hi! I'm {pet}. Sign in and I'll show your tasks and answer your questions.", { pet: t("Mingyue") })), 900);
-    }
-    ["idle", "click-hop", "dragged", "thinking", "chat-screen"].forEach((n) => load(n).catch(() => {}));   // warm the cache
-    const vis = () => e.pause(document.hidden);
+    // a greeting every time the page is opened: an introduction the first time this session, then an offer to help or a
+    // casual hello (time of day, or the most useful next step); again when someone comes back to the tab after a while
+    let first = true;
+    try { first = sessionStorage.getItem("infraflow-pet-hi") !== (user ? String(user.id) : "out"); } catch { /* private mode */ }
+    try { sessionStorage.setItem("infraflow-pet-hi", user ? String(user.id) : "out"); } catch { /* private mode */ }
+    e.start(first ? "curtsy" : prefs.calm ? null : "click-wave");
+    const greetT = setTimeout(() => greet(first ? "intro" : "hello"), first ? 900 : 1500);
+    ["idle", "click-hop", "click-wave", "dragged", "thinking", "chat-screen"].forEach((n) => load(n).catch(() => {}));   // warm the cache
+    let hiddenAt = 0;
+    const vis = () => {
+      e.pause(document.hidden);
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 30000 && !e.sleeping) { e.react("click-wave", "greet"); setTimeout(() => greet("back"), 700); }
+      hiddenAt = 0;
+    };
     document.addEventListener("visibilitychange", vis);
-    return () => { document.removeEventListener("visibilitychange", vis); e.destroy(); eng.current = null; };
+    return () => { clearTimeout(greetT); document.removeEventListener("visibilitychange", vis); e.destroy(); eng.current = null; };
   }, [prefs.hidden, user && user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (eng.current) eng.current.setScale(SIZES[prefs.size] || SIZES.m); }, [prefs.size]);
@@ -82,6 +107,7 @@ export default function Pet({ user, page = "home", aiOn = false }) {
       const s = await api("/api/pet/status");
       const prev = st.current.prev;
       st.current.prev = s;
+      statusRef.current = s;
       setStatus(s);
       if (prev && eng.current && !panel) {
         const grew = WATCH.find((k) => (s.tasks[k] || 0) > (prev.tasks[k] || 0));

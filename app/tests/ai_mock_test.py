@@ -51,7 +51,7 @@ class Mock(BaseHTTPRequestHandler):
                               "excluded": [{"item": "Minibar", "amount": 1800}, {"item": "In-room movie", "amount": "¥1,200"}]})
         elif "THEIR TASKS RIGHT NOW" in text:  # the assistant in the corner
             LAST["pet"] = text
-            out = "Mingyue: You have **one draft report** left — finish it under \"Reports\". The Tokyo hotel cap is 250 USD per night (§5)."
+            out = "XI: You have **one draft report** left — finish it under \"Reports\". The Tokyo hotel cap is 250 USD per night (§5)."
         elif "Employee question" in text:
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
         elif "approver" in text.lower():
@@ -102,7 +102,7 @@ def main():
         assert pet["show"] == "tasks" and [x["ref"] for x in pet["sources"]] == ["§5"], pet
         prompt = LAST["pet"]
         assert "PROJECT BRIEF" in prompt and "Department Plan" in prompt and "report is a draft" in prompt and "§5" in prompt, prompt[-1500:]
-        assert "User: hi\nMingyue: Hello!\nUser: 我还有哪些待办" in prompt and "x" not in prompt.split("Conversation so far:")[1].split("User: 我")[0].replace("hi", ""), prompt[-400:]
+        assert "User: hi\nXI: Hello!\nUser: 我还有哪些待办" in prompt and "x" not in prompt.split("Conversation so far:")[1].split("User: 我")[0].replace("hi", ""), prompt[-400:]
         print("✓ assistant chat: project brief, the person's tasks, policy sections and the history reach the model; name prefix and ** removed; §5 cited")
         rep = next(r for r in st.call("GET", "/api/reports", emp) if r["status"] == "draft")
         st.call("POST", "/api/expenses", emp, {"fields": s["fields"], "receipt": s["receipt"], "receipt_hash": s["receipt_hash"], "report_id": rep["id"]})

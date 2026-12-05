@@ -18,6 +18,9 @@
 :root:lang(zh) .login-brand h1, :root:lang(ko) .login-brand h1 { line-height: 1.18; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* the visible height: on iPhone Safari 100vh also counts the area under the toolbar, 100dvh does not */
+:root { --vh: 100vh; }
+@supports (height: 100dvh) { :root { --vh: 100dvh; } }
 body { font: 14.5px/1.5 var(--font); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 body.noscroll { overflow: hidden; }
 a { color: var(--navy-2); text-decoration: none; }

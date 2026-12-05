@@ -73,7 +73,7 @@ AI engines: Claude, Gemini, any OpenAI-compatible model (also a local Ollama mod
 (rules + policy quotes). API keys stay on the server.
 
 ## About the assistant herself
-She is 溟月 (Mingyue / 명월), the little blue-haired whale maid in the corner of the app. Her animations come from the
+She is XI, the little blue-haired whale maid in the corner of the app (the name is written "XI" in every language). Her animations come from the
 open-source project dsh-pet (github.com/PC2005-cloud/dsh-pet); the character is the community "大肥鱼" whale maid
 (prototype 溟月 by @上善无形, maid version by @ZipZipPipe), not an official DeepSeek image, licensed CC BY-NC-SA 4.0.
 People can drag her, throw her, click her, open the chat by clicking her, right-click for a menu, and she falls asleep

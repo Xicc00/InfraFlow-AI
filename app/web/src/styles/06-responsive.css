@@ -18,7 +18,8 @@
   .grid2, .detail-grid, .appr, .ask, .quick, .edit-grid { grid-template-columns: 1fr; }
   .appr-list { position: static; max-height: none; }
   .kpis, .stats3 { grid-template-columns: 1fr 1fr; }
-  .chat { height: calc(100vh - 170px); }
+  .chat { height: calc(var(--vh) - 244px); min-height: 360px; }   /* the card starts ~230 px down: the question box stays on screen */
+  .side-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .login { grid-template-columns: 1fr; }
   .login-brand { padding: 28px 24px; }
   .login-brand h1 { margin-top: 10px; font-size: 30px; }
@@ -37,6 +38,15 @@
   .tbl th, .tbl td { padding: 8px 9px; }
   .calc-out .crow { grid-template-columns: 1fr; }
   .msg { max-width: 100%; }
+  /* suggested questions: one row you swipe, so the question box stays on screen */
+  .composer .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 -2px; padding: 0 2px 8px; }
+  .composer .chips::-webkit-scrollbar { display: none; }
+  .composer .chip { flex: none; }
+}
+
+/* phones and tablets: 16 px fields, or iPhone Safari zooms the whole page in when one is tapped (and stays zoomed) */
+@media (hover: none) and (pointer: coarse) {
+  input, select, textarea { font-size: 16px; }
 }
 
 /* the drawer's dimmed backdrop exists only on narrow screens (stuck otherwise when a phone-sized window is widened) */

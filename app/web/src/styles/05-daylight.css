@@ -17,7 +17,7 @@ h1 { font-size: 36px; letter-spacing: -.035em; }
 .page-head h1 { font-size: 36px; }
 .page { padding-top: 18px; }
 /* sidebar: a floating glass rail with a springy active pill */
-.side { width: 244px; margin: 12px 0 12px 12px; top: 12px; height: calc(100vh - 24px); border-radius: 24px; background: rgba(255, 255, 255, .74); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); border: 1px solid rgba(14, 17, 32, .06); box-shadow: var(--sh2); color: var(--muted); }
+.side { width: 244px; margin: 12px 0 12px 12px; top: 12px; height: calc(var(--vh) - 24px); border-radius: 24px; background: rgba(255, 255, 255, .74); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); border: 1px solid rgba(14, 17, 32, .06); box-shadow: var(--sh2); color: var(--muted); }
 .side-top { padding: 18px 18px 8px; }
 .side nav { position: relative; padding: 4px 12px; }
 .nav-h { color: var(--subtle); font-weight: 600; margin: 16px 10px 6px; }

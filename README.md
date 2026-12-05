@@ -16,7 +16,7 @@ InfraFlow AI is an AI business model and working MVP built for the final-term as
 > OCR benchmark), with server-side sign-out, sign-in throttling, versioned database migrations and daily backups. The workflow runs to
 > payroll: exchange rates by date, corporate-card and travel-advance rules, delegates and automatic escalation, a Finance payment step
 > with payroll/accounting exports, e-mail notifications and a personal-information notice with retention clean-up.
-> A little assistant, 溟月, lives in the corner of every page: chat about the project, the policy or anything else, see your
+> A little assistant, XI, lives in the corner of every page: chat about the project, the policy or anything else, see your
 > tasks and each trip's progress, and get a suggested next step when you have been idle (animations from
 > [dsh-pet](https://github.com/PC2005-cloud/dsh-pet), CC BY-NC-SA 4.0 — non-commercial).
 > It runs on a laptop, on any Docker server, or fully on-premise with a local model. Deploy guide: [app/docs/DEPLOY.md](app/docs/DEPLOY.md).

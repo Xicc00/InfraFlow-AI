@@ -5,7 +5,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { LuSend, LuX, LuEllipsis, LuArrowRight, LuMessageCircle, LuListChecks } from "react-icons/lu";
 import { t } from "../i18n.js";
 import { api, go } from "../lib.jsx";
-import { CHIPS, fill, JOURNEY, STAGES, SUGGEST, TILE, TILES_BY_ROLE } from "./texts.js";
+import { CHIPS, fill, JOURNEY, PET_NAME, STAGES, SUGGEST, TILE, TILES_BY_ROLE } from "./texts.js";
 import { BODY_L, BODY_R, BODY_T } from "./anims.js";
 
 /* ---------------- chat store (module level, so a reply that arrives after the window closed is kept) ---------------- */
@@ -161,10 +161,10 @@ export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, statu
   const firstName = user.name;
 
   return (
-    <div className="pet-panel" role="dialog" aria-label={t("Chat with {pet}", { pet: t("Mingyue") })} style={style} ref={box}>
+    <div className="pet-panel" role="dialog" aria-label={t("Chat with {pet}", { pet: PET_NAME })} style={style} ref={box}>
       <header>
         <img src="/pet/avatar.png" alt="" className="pet-av" />
-        <div className="pet-who"><b>{t("Mingyue")}</b><small><i className={aiOn ? "on" : "off"} />{aiOn ? t("InfraFlow assistant") : t("AI offline")}</small></div>
+        <div className="pet-who"><b>{PET_NAME}</b><small><i className={aiOn ? "on" : "off"} />{aiOn ? t("InfraFlow assistant") : t("AI offline")}</small></div>
         <div className="pet-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "chat"} className={tab === "chat" ? "on" : ""} onClick={() => setTab("chat")}><LuMessageCircle /><span>{t("Chat")}</span></button>
           <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "on" : ""} onClick={() => setTab("tasks")}><LuListChecks /><span>{t("Tasks")}</span>
@@ -212,7 +212,7 @@ export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, statu
         </>
       )}
       <footer className="pet-credit">
-        {t("Character")}: 溟月 · <a href="https://github.com/PC2005-cloud/dsh-pet" target="_blank" rel="noreferrer">dsh-pet</a> · CC BY-NC-SA 4.0
+        {t("Character")}: 溟月 (@上善无形, @ZipZipPipe) · <a href="https://github.com/PC2005-cloud/dsh-pet" target="_blank" rel="noreferrer">dsh-pet</a> · CC BY-NC-SA 4.0
       </footer>
     </div>
   );

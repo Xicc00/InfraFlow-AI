@@ -3,6 +3,20 @@
 import { t, tm } from "../i18n.js";
 import { fdate } from "../lib.jsx";
 
+export const PET_NAME = "XI";       // the same in every language
+
+/* said when the page is opened (not the first time this session) or when someone comes back to the tab */
+export const HELLO = {
+  morning: tm("Good morning, {name}! Anything you'd like to ask me today?"),
+  afternoon: tm("Good afternoon, {name}! Need a hand with anything?"),
+  evening: tm("Good evening, {name}! Still working? I'm here if you need me."),
+  night: tm("It's late, {name}~ Don't stay up too long. Need anything quick?"),
+  casual: [tm("Hi {name}! Got a question? Click me — about InfraFlow or anything else."), tm("Hello again! Want me to check your tasks?"),
+    tm("I'm here~ Ask me about the policy, your trips or anything else."), tm("Nice to see you, {name}! Shall we get something done today?")],
+  back: [tm("Welcome back, {name}! Need anything?"), tm("Oh, you're back! Want to ask me something?"), tm("There you are~ I kept your seat warm.")],
+  task: tm("Welcome, {name}! One thing first: {tip}"),
+};
+
 const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
 /* t() with dates in the reader's format */
 export const fill = (s, vals = {}) => t(s, Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, isDate(v) ? fdate(v) : v])));

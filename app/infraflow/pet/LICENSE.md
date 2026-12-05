@@ -1,6 +1,6 @@
 # The assistant's animations — credits and licence
 
-The files in this folder (`*.mp4`, `avatar.png`) show **溟月**, the community "大肥鱼" whale maid, and come from
+The files in this folder (`*.mp4`, `avatar.png`) show the community "大肥鱼" whale maid (called **XI** in InfraFlow AI), and come from
 **dsh-pet** by PC2005-cloud — <https://github.com/PC2005-cloud/dsh-pet>.
 
 * Character prototype 溟月 by [@上善无形](https://space.bilibili.com/4456176); DeepSeek maid-whale version by

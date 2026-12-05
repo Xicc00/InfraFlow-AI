@@ -121,7 +121,8 @@ knowledge-base/travel_expense_policy.md   policy v1.0 used by the one-page demo 
 docs/InfraFlow_AI_Build_Spec_v3.md        build specification for Google AI Studio
 docs/InfraFlow_AI_Business_Model_Canvas.* one-page Business Model Canvas
 docs/InfraFlow_AI_Lean_Canvas_v3.*        one-page Lean Canvas
-docs/InfraFlow_AI_Final_Presentation.pptx final presentation with speaker notes
+docs/InfraFlow_AI_Final_Presentation.pptx final presentation in the course's seven elements, with speaker notes and the video embedded
+docs/InfraFlow_AI_Showcase.mp4            59-second showcase video of the live product (AI agent BM showcase)
 assets/receipts/                          fictional sample receipts
 assets/screenshots/                       screenshots used in this README
 app/infraflow/pet/                        the assistant's animations — CC BY-NC-SA 4.0 (non-commercial), see LICENSE.md there

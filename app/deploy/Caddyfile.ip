@@ -16,3 +16,6 @@
 	encode gzip
 	reverse_proxy app:8000
 }
+
+# More websites on this server, one file per domain (deploy/add-site.sh writes them; none → only a warning in the log)
+import /etc/caddy/sites/*.caddy

@@ -77,8 +77,14 @@ services:
       - ./certs:/certs:ro              # ip-cert: your own certificate and key
       - caddy:/data                    # certificates and the ACME account — keep it, or Caddy re-issues on every restart
       - caddy-config:/config
+      - ./deploy/sites:/etc/caddy/sites:ro   # more websites on this server (deploy/add-site.sh, deploy/sites/README.md)
+    networks: [default, sites]
     depends_on:
       - app
+
+networks:
+  sites:              # other apps on this server join this network so Caddy can forward their domain to them
+    name: infraflow-sites
 
 volumes:
   infraflow-data:

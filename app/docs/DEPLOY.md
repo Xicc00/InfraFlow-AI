@@ -214,6 +214,22 @@ the IP needs its own certificate for that, a 6-day Let's Encrypt IP certificate 
 only the old IP links stop working. Settings → **HTTPS certificate** then checks the domain's certificate (a ZeroSSL file
 left in `./certs` is ignored and can be deleted). The server is outside mainland China (Seoul), so no ICP filing is needed.
 
+### D. Another website on the same server
+
+One IP can serve any number of domains: Caddy looks at the domain each visitor asks for and forwards to the right app,
+with its own certificate. No second server is needed.
+
+1. Point the new domain's A record (and `www`) to the same server IP; wait until `nslookup <domain>` shows it.
+2. Run the other app in Docker on the network `infraflow-sites` (InfraFlow's `docker-compose.yml` creates it) without a
+   public port, then `sudo bash deploy/add-site.sh <domain> <container>:<port>` — it checks the DNS, writes
+   `deploy/sites/<domain>.caddy` (not in Git, so updates keep it), checks Caddy's configuration and reloads it.
+3. Ready-made for FlightPulse AI (github.com/Xicc00/Flight_AI) at `flight-ai.top`: `sudo bash deploy/flight-ai.sh` — clones it
+   to `/opt/flightpulse`, asks for its Gemini key (hidden input, stored only in `/opt/flightpulse/.env`), limits it to 1 CPU,
+   768 MB and 10 MB uploads, builds it, starts it and adds the site. Run it again to update FlightPulse.
+
+The apps share the machine: keep an eye on `free -h` and `docker stats --no-stream`. `docker compose down` in InfraFlow
+can't remove the shared network while another app uses it — that is only a warning.
+
 ## 7. Optional: on-premise model (data never leaves the company)
 
 For a company pilot that must not send data to a cloud API, run the model inside the company network:

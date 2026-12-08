@@ -35,6 +35,8 @@ jobs:
         run: python tests/finance_test.py
       - name: AI paths against fake model servers
         run: python tests/ai_mock_test.py
+      - name: Commercial readiness (cookie sessions, two-step sign-in, limits, plan, check-up)
+        run: python tests/commercial_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -74,6 +76,8 @@ jobs:
         run: python tests/finance_test.py
       - name: AI paths against fake model servers (MySQL)
         run: python tests/ai_mock_test.py
+      - name: Commercial readiness (MySQL)
+        run: python tests/commercial_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 

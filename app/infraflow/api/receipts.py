@@ -37,6 +37,17 @@ def save_pdf(data_url: str):
     return name, h, raw
 
 
+def image_kind(raw: bytes):
+    """jpg / png / webp from the file's first bytes (magic numbers), or None."""
+    if raw[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
 def save_image(data_url: str):
     m = re.match(r"data:image/(jpeg|jpg|png|webp);base64,(.+)", data_url or "", re.S)
     if not m:
@@ -47,8 +58,10 @@ def save_image(data_url: str):
         raise HTTPError(400, "Image could not be read.")
     if len(raw) > 8 * 1024 * 1024:
         raise HTTPError(413, "Image too large (max 8 MB).")
+    ext = image_kind(raw)                    # what the bytes are, not what the browser said they are
+    if not ext:
+        raise HTTPError(400, "Please upload a JPG, PNG or WebP image.")
     h = hashlib.sha256(raw).hexdigest()
-    ext = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "webp": "webp"}[m.group(1)]
     name = f"{h[:32]}.{ext}"
     path = UPLOAD_DIR / name
     if not path.exists():

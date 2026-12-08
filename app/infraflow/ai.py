@@ -205,7 +205,17 @@ def complete(prompt: str, images=(), json_mode=False, max_tokens=900, user_id=No
         raise
     if not text:
         raise AIError("empty", "The model returned no text.")
+    _log_usage(user_id, pid, "vision" if images else "text")
     return text, pid, int((time.time() - t) * 1000), model
+
+
+def _log_usage(user_id, provider, kind):
+    """One row per answered AI call: the plan & usage report counts them per month and department (billing, cost)."""
+    try:
+        dept = db.val("SELECT department_id FROM users WHERE id=?", user_id) if user_id else None
+        db.insert("ai_usage", user_id=user_id, department_id=dept, provider=provider, kind=kind, created_at=db.now_s())
+    except Exception as e:  # noqa: BLE001 — metering must never break an answer
+        log.warning("AI usage not recorded: %s", e)
 
 
 def parse_json(text: str):

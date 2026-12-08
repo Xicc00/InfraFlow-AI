@@ -37,7 +37,7 @@ routes = [r for m in (account, ask, receipts, reports, trips, payments, tickets,
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 PET_DIR = pathlib.Path(__file__).resolve().parent / "pet"          # the assistant's animations (one copy, not in the web build)
-if PET_DIR.exists():
+if PET_DIR.exists() and config.ASSISTANT_CHARACTER == "flower":     # non-commercial artwork: served only when it is used
     routes.append(Mount("/pet", StaticFiles(directory=PET_DIR), name="pet"))
 if STATIC_DIR.exists():
     routes.append(Mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web"))
@@ -58,9 +58,19 @@ class SecurityHeaders:
         async def send_wrap(msg):
             if msg["type"] == "http.response.start":
                 h = msg.setdefault("headers", [])
+                have = {k.lower() for k, _ in h}
+                if path.startswith("/api/files/") and not path.endswith(".pdf"):   # an uploaded image never runs as a page
+                    csp = b"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"     # (PDFs keep the browser's viewer)
+                else:
+                    csp = (b"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                           b"connect-src 'self'; media-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'")
                 h += [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"same-origin"), (b"x-frame-options", b"SAMEORIGIN"),
-                      (b"content-security-policy", b"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
-                                                   b"script-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'self'")]
+                      (b"content-security-policy", csp), (b"cross-origin-opener-policy", b"same-origin"),
+                      (b"cross-origin-resource-policy", b"same-origin"),
+                      (b"permissions-policy", b"camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")]
+                if path.startswith("/api/") and not path.startswith("/api/files/") and not path.startswith("/api/samples/") \
+                        and b"cache-control" not in have:
+                    h.append((b"cache-control", b"no-store"))      # answers, reports and amounts stay out of shared caches
                 if scope.get("scheme") == "https":     # direct TLS, or Caddy in front (X-Forwarded-Proto from a trusted proxy)
                     h.append((b"strict-transport-security", b"max-age=31536000"))
                 if path in ("/", "/index.html"):

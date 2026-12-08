@@ -171,12 +171,23 @@ def _m5_trips(c):
                   (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[9], r[9]))
 
 
+def _m6_commercial(c):
+    """Two-step sign-in (authenticator codes, recovery codes) and a log of AI calls for the plan & usage report."""
+    for col, decl in (("totp_secret", "TEXT"), ("totp_pending", "TEXT"), ("totp_enabled", "INTEGER DEFAULT 0"),
+                      ("totp_recovery", "TEXT"), ("totp_last", "INTEGER DEFAULT 0")):
+        add_column(c, "users", col, decl)
+    c.execute("""CREATE TABLE IF NOT EXISTS ai_usage(id INTEGER PRIMARY KEY, user_id INTEGER, department_id INTEGER, provider TEXT,
+                 kind TEXT, created_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_ai_usage_at ON ai_usage(created_at)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
     (3, "finance: exchange rates by date, payment step, travel advance, corporate card, delegates, escalation, notifications, privacy", _m3_finance),
     (4, "notifications: shown in the reader's language", _m4_notification_values),
     (5, "trip pre-approval: requests, estimates and system-issued PA numbers", _m5_trips),
+    (6, "two-step sign-in and an AI usage log for plan reports", _m6_commercial),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

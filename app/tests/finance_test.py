@@ -495,7 +495,7 @@ def main():
         srv.terminate()
         srv.wait()
     tmp = tempfile.mkdtemp()
-    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="it@acme.co.kr", ADMIN_PASSWORD="Acme-Admin-Start-2026",
+    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="it@acme.co.kr", ADMIN_PASSWORD="Acme-Admin-Start-2026", REQUIRE_2FA="",
                 SMTP_HOST="127.0.0.1", SMTP_PORT=str(SMTP_PORT), SMTP_SECURITY="none", SMTP_FROM="infraflow@acme.co.kr", APP_URL="https://infraflow.acme.co.kr")
     try:
         pilot_checks(tmp)

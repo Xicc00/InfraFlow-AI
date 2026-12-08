@@ -1,10 +1,11 @@
 """Shared request plumbing: the @api decorator (sign-in, roles, language, errors), body parsing and small helpers."""
 import json
+import urllib.parse
 
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import ai, auth, config, i18n
+from .. import ai, auth, config, i18n, ratelimit
 
 
 MAX_BODY = 12 * 1024 * 1024
@@ -33,8 +34,40 @@ def no_demo():
 
 
 def bearer(request) -> str:
+    """The session token: an Authorization header (API clients, scripts) or the HttpOnly session cookie (the web app)."""
     h = request.headers.get("authorization", "")
-    return h[7:] if h.startswith("Bearer ") else ""
+    return h[7:] if h.startswith("Bearer ") else request.cookies.get(config.SESSION_COOKIE, "")
+
+
+UNSAFE = ("POST", "PUT", "PATCH", "DELETE")
+# Paths a user who must set up two-step sign-in can still use (to set it up, read the notice, or sign out)
+SETUP_PATHS = ("/api/me", "/api/auth/", "/api/privacy", "/api/me/privacy", "/api/config")
+
+
+def csrf_ok(request) -> bool:
+    """A cookie-authenticated change must come from this site: the browser sends the cookie with SameSite=Strict, and
+    the web app adds X-Requested-With (a custom header another site cannot add without a CORS permission, which this
+    server never grants) — and, when the browser sends one, an Origin naming this host."""
+    if request.method not in UNSAFE or request.headers.get("authorization", "").startswith("Bearer "):
+        return True
+    if not request.cookies.get(config.SESSION_COOKIE):
+        return True
+    if request.headers.get("x-requested-with", "").lower() != "infraflow":
+        return False
+    origin = request.headers.get("origin")
+    return not origin or urllib.parse.urlsplit(origin).netloc.lower() == (request.headers.get("host") or "").lower()
+
+
+def set_session(response, request, token: str):
+    """Hand the browser its session as an HttpOnly cookie (scripts cannot read it, so an injected script cannot steal it)."""
+    response.set_cookie(config.SESSION_COOKIE, token, max_age=config.TOKEN_HOURS * 3600, path="/", httponly=True,
+                        secure=request.url.scheme == "https", samesite="strict")
+    return response
+
+
+def clear_session(response):
+    response.delete_cookie(config.SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    return response
 
 
 def client_ip(request) -> str:
@@ -49,12 +82,20 @@ def api(*roles):
     def deco(fn):
         async def handler(request):
             i18n.set_lang((request.headers.get("x-lang") or "en").lower()[:2])
+            if not csrf_ok(request):
+                return JSONResponse({"error": "This request was blocked as a possible cross-site request. Reload the page and try again."}, 403)
             token = bearer(request)
             user = auth.user_from_token(token) if token else None
+            wait = ratelimit.hit(user["id"] if user else None, client_ip(request))
+            if wait:
+                return JSONResponse({"error": "Too many requests. Please slow down and try again in a minute.", "retry_after": wait}, 429,
+                                    headers={"Retry-After": str(wait)})
             if roles and not user:
-                return JSONResponse({"error": "Please sign in again."}, 401)
+                return clear_session(JSONResponse({"error": "Please sign in again."}, 401)) if token else JSONResponse({"error": "Please sign in again."}, 401)
             if roles and "any" not in roles and user["role"] not in roles:
                 return JSONResponse({"error": "You don't have access to this."}, 403)
+            if user and auth.must_set_up_2fa(user) and not request.url.path.startswith(SETUP_PATHS):
+                return JSONResponse({"error": "Set up two-step sign-in to continue.", "mfa_setup_required": True}, 403)
             if int(request.headers.get("content-length") or 0) > MAX_BODY:
                 return JSONResponse({"error": "File too large (max 12 MB)."}, 413)
             try:

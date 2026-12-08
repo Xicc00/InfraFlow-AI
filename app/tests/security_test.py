@@ -333,7 +333,8 @@ def main():
         srv.terminate()
         srv.wait()
     tmp = tempfile.mkdtemp()
-    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="admin@example.com", ADMIN_PASSWORD="First-Admin-Pass-2026")
+    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="admin@example.com", ADMIN_PASSWORD="First-Admin-Pass-2026",
+                REQUIRE_2FA="")                 # two-step sign-in is tested in commercial_test.py
     try:
         pilot_server_checks(tmp)
     finally:

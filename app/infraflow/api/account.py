@@ -1,12 +1,13 @@
 """Sign-in and sign-out, the signed-in user's own data and password, and the public config/health endpoints."""
+import base64
 import json
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
-from .. import ai, auth, config, db, fx, i18n, limits, notify, privacy, seed, services
+from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services
 from ..config import COMPANY, DEMO_MODE
-from .common import HTTPError, api, bearer, body, client_ip, R
+from .common import HTTPError, api, bearer, body, clear_session, client_ip, set_session, R
 
 TOO_MANY = {"en": "Too many sign-in attempts. Try again in {n} min.", "ko": "로그인 시도가 너무 많습니다. {n}분 후에 다시 시도하세요.",
             "zh": "登录尝试次数过多，请 {n} 分钟后再试。"}
@@ -26,7 +27,7 @@ async def get_config(request, user):
     return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_locks": config.DEMO_LOCKS, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
-            "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}}
+            "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER}
 
 
 @api()
@@ -36,7 +37,7 @@ async def login(request, user):
     wait = auth.throttled(email, ip)
     if wait:
         raise HTTPError(429, i18n.fmt(TOO_MANY, n=auth.minutes(wait)), retry_after=wait)
-    u = db.q1("SELECT id, pw_hash, active, tv FROM users WHERE email=?", email)
+    u = db.q1("SELECT id, pw_hash, active, tv, totp_enabled FROM users WHERE email=?", email)
     ok = await run_in_threadpool(auth.check_pw, pw, u["pw_hash"]) if u else await run_in_threadpool(auth.burn_time, pw)
     if not u or not ok:
         auth.record_failure(email, ip)
@@ -48,8 +49,49 @@ async def login(request, user):
     auth.clear_failures(email, ip)
     if auth.needs_rehash(u["pw_hash"]):           # upgrade older, faster hashes while we know the password
         db.update("users", u["id"], pw_hash=await run_in_threadpool(auth.hash_pw, pw))
-    db.audit(u["id"], "login", "user", u["id"], auth.mask_ips(ip))       # shortened in the public demo
-    return {"token": auth.make_token(u["id"], u["tv"] or 0), "user": auth.public_user(auth.load_user(u["id"]))}
+    if u["totp_enabled"]:                          # password right → now the code from the authenticator app
+        return {"mfa_required": True, "mfa_ticket": auth.mfa_ticket(u["id"], u["tv"] or 0), "minutes": auth.MFA_MINUTES}
+    return _session(request, u["id"], ip)
+
+
+def _session(request, uid, ip, how=""):
+    """Sign the person in: audit line, a session token, and the same token as an HttpOnly cookie for the browser."""
+    db.audit(uid, "login", "user", uid, auth.mask_ips(ip) + how)       # shortened in the public demo
+    u = auth.load_user(uid)
+    token = auth.make_token(u["id"], u["tv"] or 0)
+    return set_session(JSONResponse({"token": token, "user": auth.public_user(u)}), request, token)
+
+
+WRONG_CODE = "That code is not right. Use the newest code from your authenticator app, or a recovery code."
+
+
+@api()
+async def login_mfa(request, user):
+    """Second step of signing in: the 6-digit code from the authenticator app, or one of the recovery codes."""
+    b = await body(request)
+    ip = client_ip(request)
+    u = auth.user_from_mfa_ticket(b.get("ticket"))
+    if not u:
+        raise HTTPError(401, "The sign-in took too long. Enter your password again.")
+    key = f"mfa:{u['id']}"
+    wait = auth.throttled(key, ip)
+    if wait:
+        raise HTTPError(429, i18n.fmt(TOO_MANY, n=auth.minutes(wait)), retry_after=wait)
+    code = str(b.get("code") or "").strip()
+    step = mfa.verify(u["totp_secret"], code, u.get("totp_last") or 0)
+    how = " · two-step"
+    if step is not None:
+        db.update("users", u["id"], totp_last=step)
+    else:
+        left = mfa.use_recovery_code(code, json.loads(u.get("totp_recovery") or "[]"))
+        if left is None:
+            auth.record_failure(key, ip)
+            raise HTTPError(401, WRONG_CODE)
+        db.update("users", u["id"], totp_recovery=json.dumps(left))
+        db.audit(u["id"], "mfa_recovery_used", "user", u["id"], f"{len(left)} left")
+        how = " · recovery code"
+    auth.clear_failures(key, ip)
+    return _session(request, u["id"], ip, how)
 
 
 @api("any")
@@ -62,11 +104,10 @@ async def logout(request, user):
         db.audit(user["id"], "logout_all", "user", user["id"])
     else:
         auth.revoke(bearer(request))
-    return {"ok": True}
+    return clear_session(JSONResponse({"ok": True}))
 
 
-def is_demo_account(u):
-    return DEMO_MODE and (u.get("email") or "").endswith("@infraflow.demo")
+is_demo_account = auth.is_demo_account
 
 
 @api("any")
@@ -86,7 +127,82 @@ async def change_password(request, user):
     auth.end_all_sessions(user["id"])             # other devices are signed out; this one gets a fresh token
     db.audit(user["id"], "password", "user", user["id"])
     u = auth.load_user(user["id"])
-    return {"token": auth.make_token(u["id"], u["tv"]), "user": auth.public_user(u)}
+    token = auth.make_token(u["id"], u["tv"])
+    return set_session(JSONResponse({"token": token, "user": auth.public_user(u)}), request, token)
+
+
+# ---------------- two-step sign-in: set up, recovery codes, switch off ----------------
+def _no_demo_2fa(user):
+    if is_demo_account(user):
+        raise HTTPError(403, "Demo accounts are shared by every visitor — two-step sign-in is for your own account.")
+
+
+@api("any")
+async def mfa_status(request, user):
+    row = db.q1("SELECT totp_enabled, totp_recovery FROM users WHERE id=?", user["id"])
+    return {"enabled": bool(row["totp_enabled"]), "recovery_left": len(json.loads(row["totp_recovery"] or "[]")),
+            "required": user["role"] in config.REQUIRE_2FA, "demo_account": is_demo_account(user)}
+
+
+@api("any")
+async def mfa_setup(request, user):
+    """A new secret, kept as pending until the first code proves the app has it."""
+    _no_demo_2fa(user)
+    secret = mfa.new_secret()
+    db.update("users", user["id"], totp_pending=secret)
+    uri = mfa.otpauth_uri(secret, user["email"], config.MFA_ISSUER)
+    svg = mfa.qr_svg(uri)
+    return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri,
+            "qr": "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()}
+
+
+@api("any")
+async def mfa_enable(request, user):
+    _no_demo_2fa(user)
+    b = await body(request)
+    row = db.q1("SELECT totp_pending FROM users WHERE id=?", user["id"])
+    if not row["totp_pending"]:
+        raise HTTPError(400, "Start the set-up again.")
+    step = mfa.verify(row["totp_pending"], b.get("code"))
+    if step is None:
+        raise HTTPError(400, "That code is not right. Check that the phone's time is set automatically and try the newest code.")
+    shown, stored = mfa.new_recovery_codes()
+    db.update("users", user["id"], totp_secret=row["totp_pending"], totp_pending=None, totp_enabled=1, totp_last=step,
+              totp_recovery=json.dumps(stored))
+    db.audit(user["id"], "mfa_on", "user", user["id"])
+    return {"recovery_codes": shown}
+
+
+async def _confirm_password(request, user):
+    b = await body(request)
+    row = db.q1("SELECT pw_hash FROM users WHERE id=?", user["id"])
+    if not await run_in_threadpool(auth.check_pw, b.get("password") or "", row["pw_hash"]):
+        raise HTTPError(400, "Your current password is wrong.")
+    return b
+
+
+@api("any")
+async def mfa_recovery(request, user):
+    """Ten new recovery codes (the old ones stop working)."""
+    _no_demo_2fa(user)
+    await _confirm_password(request, user)
+    if not db.val("SELECT totp_enabled FROM users WHERE id=?", user["id"]):
+        raise HTTPError(400, "Two-step sign-in is not on.")
+    shown, stored = mfa.new_recovery_codes()
+    db.update("users", user["id"], totp_recovery=json.dumps(stored))
+    db.audit(user["id"], "mfa_recovery_new", "user", user["id"])
+    return {"recovery_codes": shown}
+
+
+@api("any")
+async def mfa_disable(request, user):
+    _no_demo_2fa(user)
+    if user["role"] in config.REQUIRE_2FA:
+        raise HTTPError(400, "Your role must use two-step sign-in. Ask an Admin to reset it if you lost your phone.")
+    await _confirm_password(request, user)
+    db.update("users", user["id"], totp_secret=None, totp_pending=None, totp_enabled=0, totp_recovery=None, totp_last=0)
+    db.audit(user["id"], "mfa_off", "user", user["id"])
+    return {"ok": True}
 
 
 @api("any")
@@ -106,6 +222,7 @@ async def me(request, user):
     st = ai.status()
     delegate = db.q1("SELECT id, name FROM users WHERE id=?", user["delegate_id"]) if user.get("delegate_id") else None
     return {"user": {**auth.public_user(user), "demo_account": is_demo_account(user), "privacy_required": privacy.needs_ack(user),
+                     "mfa_setup_required": auth.must_set_up_2fa(user),
                      "delegate": delegate}, "badges": b, "ai": {"active": st["active"], "label": st["label"]}}
 
 
@@ -176,6 +293,12 @@ routes = [
     R("/api/health", health),
     R("/api/config", get_config),
     R("/api/auth/login", login, ["POST"]),
+    R("/api/auth/mfa", login_mfa, ["POST"]),
+    R("/api/auth/2fa", mfa_status),
+    R("/api/auth/2fa/setup", mfa_setup, ["POST"]),
+    R("/api/auth/2fa/enable", mfa_enable, ["POST"]),
+    R("/api/auth/2fa/recovery", mfa_recovery, ["POST"]),
+    R("/api/auth/2fa/disable", mfa_disable, ["POST"]),
     R("/api/auth/logout", logout, ["POST"]),
     R("/api/auth/password", change_password, ["POST"]),
     R("/api/me", me),

@@ -5,7 +5,7 @@ import re
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import db, embed, kb, lexicon, quality
+from .. import db, embed, kb, lexicon, plan, quality
 from .common import HTTPError, api, body, pid, must, no_demo, R
 
 
@@ -44,6 +44,10 @@ async def kb_upload(request, user):
     if len(data) > 8 * 1024 * 1024:
         raise HTTPError(413, "File too large (max 8 MB).")
     try:
+        plan.check("documents")
+    except plan.PlanLimit as e:
+        raise HTTPError(402, str(e), plan_limit="documents")
+    try:
         text = await run_in_threadpool(kb.extract_text, filename, data)
         did = kb.add_document((b.get("title") or filename.rsplit(".", 1)[0]).strip()[:160], filename, "upload", text, user["id"])
     except Exception as e:  # noqa: BLE001 — any parser error becomes a readable message
@@ -60,6 +64,11 @@ async def kb_update(request, user):
     cols = {}
     if b.get("status") in ("active", "inactive"):
         cols["status"] = b["status"]
+        if b["status"] == "active" and d["status"] != "active" and d["kind"] in ("policy", "upload"):
+            try:
+                plan.check("documents")
+            except plan.PlanLimit as e:
+                raise HTTPError(402, str(e), plan_limit="documents")
     if b.get("title"):
         cols["title"] = str(b["title"]).strip()[:160]
     db.update("documents", d["id"], updated_at=db.now_s(), **cols)

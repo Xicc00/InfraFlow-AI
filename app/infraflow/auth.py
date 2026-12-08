@@ -83,7 +83,7 @@ def decode(token: str):
 
 def user_from_token(token: str):
     data = decode(token)
-    if not data:
+    if not data or data.get("purpose"):            # an unfinished two-step sign-in is not a session
         return None
     if data.get("jti") and db.q1("SELECT 1 AS x FROM revoked_tokens WHERE jti=?", data["jti"]):
         return None
@@ -107,13 +107,45 @@ def end_all_sessions(user_id: int):
 
 def load_user(user_id: int):
     return db.q1("""SELECT u.id,u.email,u.name,u.role,u.title,u.department_id,u.pilot,u.active,u.tv,u.pw_changed_at,
-                           u.corporate_card,u.delegate_id,u.away_until,u.lang,u.privacy_ack,
+                           u.corporate_card,u.delegate_id,u.away_until,u.lang,u.privacy_ack,u.totp_enabled,
                            d.name AS department, d.cost_center
                     FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?""", user_id)
 
 
 def public_user(u):
     return {k: v for k, v in (u or {}).items() if k not in ("tv",)}
+
+
+def is_demo_account(u) -> bool:
+    return config.DEMO_MODE and (u.get("email") or "").endswith("@infraflow.demo")
+
+
+def must_set_up_2fa(u) -> bool:
+    """This role must use two-step sign-in (REQUIRE_2FA) and the person has not set it up yet."""
+    return bool(u) and u.get("role") in config.REQUIRE_2FA and not u.get("totp_enabled") and not is_demo_account(u)
+
+
+# ---------------- two-step sign-in ----------------
+MFA_MINUTES = 5
+
+
+def mfa_ticket(user_id: int, tv: int = 0) -> str:
+    """Proof that the password was right, valid for a few minutes, exchanged for a session with the authenticator code."""
+    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=MFA_MINUTES)
+    return jwt.encode({"sub": str(user_id), "exp": exp, "tv": tv, "purpose": "mfa"}, SECRET_KEY, algorithm="HS256")
+
+
+def user_from_mfa_ticket(ticket: str):
+    try:
+        data = jwt.decode(ticket or "", SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+    except jwt.PyJWTError:
+        return None
+    if data.get("purpose") != "mfa":
+        return None
+    u = db.q1("SELECT * FROM users WHERE id=?", int(data["sub"]))
+    if not u or not u["active"] or int(data.get("tv", 0)) != int(u.get("tv") or 0) or not u.get("totp_enabled"):
+        return None
+    return u
 
 
 # ---------------- sign-in throttling ----------------

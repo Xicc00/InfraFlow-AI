@@ -259,8 +259,9 @@ function App() {
   const allowed = pagesFor(me.user.role).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
   // REQUIRE_2FA: this role signs in with a code from an authenticator app — set it up before anything else
-  const mfaGate = !me.user.privacy_required && me.user.mfa_setup_required && (
-    <Modal title={t("Set up two-step sign-in")} onClose={logout}>
+  const blocked = me.user.mfa_setup_required;          // nothing else opens until it is set up (the server refuses it too)
+  const mfaGate = !me.user.privacy_required && blocked && (
+    <Modal title={t("Set up two-step sign-in")} onClose={() => {}} footer={<Btn icon={LuLogOut} onClick={logout}>{t("Sign out")}</Btn>}>
       <p>{t("Your role handles approvals, payments or settings, so signing in needs a code from your phone as well as your password.")}</p>
       <MfaSetup onDone={refresh} />
     </Modal>);
@@ -277,14 +278,14 @@ function App() {
           </div>
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
-            <div className="page-in" key={route.path}>{!allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
+            <div className="page-in" key={route.path}>{blocked ? null : !allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
               <PageBoundary>{route.page === "reports" && route.id ? (route.sub === "print" ? <ReportPrint id={route.id} /> : <ReportDetail id={route.id} />) : <Page />}</PageBoundary>)}</div>
           </div>
         </main>
       </div>
       {privacyGate}
       {mfaGate}
-      {!(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} character={config.assistant} />}
+      {!blocked && !(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} character={config.assistant} />}
       <Toaster />
     </AppCtx.Provider>
   );

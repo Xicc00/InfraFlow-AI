@@ -29,6 +29,9 @@ async def real(p):
     await pg.fill("input[type=email]", "admin@acme.example")
     await pg.fill("input[type=password]", "Acme-Admin-Start-2026")
     await pg.click("form button[type=submit]")
+    await pg.wait_for_selector(".modal footer button")
+    await shot(pg, "r02a-privacy")
+    await pg.click(".modal footer button")                     # a real installation: the privacy notice comes first
     await pg.wait_for_selector("text=Show the QR code")
     await shot(pg, "r02-mfa-required")
     await pg.click("text=Show the QR code")

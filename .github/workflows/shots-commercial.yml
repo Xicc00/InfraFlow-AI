@@ -21,4 +21,4 @@ jobs:
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:8801/api/health >/dev/null && curl -fs http://127.0.0.1:8802/api/health >/dev/null && break; sleep 1; done
       - run: python .github/scripts/shots_commercial.py
       - if: always()
-        run: tail -30 /tmp/r.log /tmp/d.log
+        run: tail -n 30 /tmp/r.log /tmp/d.log

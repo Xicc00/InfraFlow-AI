@@ -92,7 +92,9 @@ def main():
     assert not missing, f"sections without a documented basis: {missing}"
     print(f"✓ traceability: all {len([r for r in refs if r[0] in '§G'])} policy and GA sections have a basis entry in policy_basis.md")
     assert [c for c in chunks if c["ref"].endswith(".0")][0]["title"] == "About this document"
-    r = kb.retrieve("What is the Finance help desk extension?")
+    # keyword ranking on purpose: the background embedding job may or may not have finished here (it did on some CI runs,
+    # and the fake 16-dimension vectors then pull in an unrelated section) — semantic search is tested further down
+    r = kb.retrieve("What is the Finance help desk extension?", semantic=False)
     intro = next((c for c in r["chunks"][:3] if c["ref"] == "D1.0"), None)
     assert intro and "2345" in intro["text"], [(c["ref"], c["score"]) for c in r["chunks"]]
     r = kb.retrieve("What is the hotel limit in Seoul?")

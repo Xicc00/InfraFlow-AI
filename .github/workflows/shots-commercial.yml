@@ -1,0 +1,24 @@
+name: v1.6 screenshots
+on:
+  push:
+    branches: [commercial-readiness-shots]
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r app/requirements.txt -r app/requirements-dev.txt && python -m playwright install --with-deps chromium
+      - name: Start a real installation and the demo
+        working-directory: app
+        run: |
+          mkdir -p /tmp/r /tmp/d
+          DATA_DIR=/tmp/r DEMO_MODE=false SEED_DEMO=false ADMIN_EMAIL=admin@acme.example ADMIN_PASSWORD=Acme-Admin-Start-2026 PLAN=pilot AI_PROVIDER=offline \
+            nohup python -m uvicorn infraflow.main:app --port 8801 > /tmp/r.log 2>&1 &
+          DATA_DIR=/tmp/d DEMO_MODE=true AI_PROVIDER=offline nohup python -m uvicorn infraflow.main:app --port 8802 > /tmp/d.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8801/api/health >/dev/null && curl -fs http://127.0.0.1:8802/api/health >/dev/null && break; sleep 1; done
+      - run: python .github/scripts/shots_commercial.py
+      - if: always()
+        run: tail -30 /tmp/r.log /tmp/d.log

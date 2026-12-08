@@ -145,7 +145,7 @@ SESSION_COOKIE = "infraflow_session"              # HttpOnly, SameSite=Strict; t
 # Requests per minute before HTTP 429: per signed-in user, and per public address for requests without a session.
 # Addresses on this machine (tests, a reverse proxy without forwarded headers) are not limited unless RATE_LIMIT_LOCAL.
 API_RATE_PER_MIN = env_int("API_RATE_PER_MIN", 600)
-API_RATE_ANON_PER_MIN = env_int("API_RATE_ANON_PER_MIN", 120)
+API_RATE_ANON_PER_MIN = env_int("API_RATE_ANON_PER_MIN", 600 if DEMO_MODE else 300)   # a classroom behind one school address opens the demo together
 RATE_LIMIT_LOCAL = env_bool("RATE_LIMIT_LOCAL", False)
 
 # --- plan & usage (Settings → Plan & usage). The plan names and prices are the ones in the business model. ---

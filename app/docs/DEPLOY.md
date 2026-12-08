@@ -161,8 +161,9 @@ Since v1.6:
   `REQUIRE_2FA` makes it compulsory for roles — default `admin` in a real installation (`DEMO_MODE=false`), nobody in the
   public demo; `REQUIRE_2FA=admin,executive` adds executives, `REQUIRE_2FA=` switches it off. A lost phone: Settings →
   People → phone icon resets it (the person is signed out and sets it up again).
-* **Request limits.** `API_RATE_PER_MIN` (600 per signed-in person) and `API_RATE_ANON_PER_MIN` (120 per public address
-  without a session) → HTTP 429 with `Retry-After`. Sign-ins and AI calls keep their own, stricter limits.
+* **Request limits.** `API_RATE_PER_MIN` (600 per signed-in person; each visitor of a shared demo account counts on its own)
+  and `API_RATE_ANON_PER_MIN` (requests without a session per public address: 300, or 600 in the public demo, where a class
+  behind one school address opens it together) → HTTP 429 with `Retry-After`. Sign-ins and AI calls keep their own, stricter limits.
 * **Uploads.** Receipt images are checked by their first bytes (JPG/PNG/WebP), PDFs and Word files by type, page count (400)
   and unpacked size (60 MB); receipt images are served with a sandbox policy so they can never run as a page.
 * **Check-up.** Settings → Security lists what still has to be fixed before real data: HTTPS, demo mode, the signing key,

@@ -86,7 +86,10 @@ def api(*roles):
                 return JSONResponse({"error": "This request was blocked as a possible cross-site request. Reload the page and try again."}, 403)
             token = bearer(request)
             user = auth.user_from_token(token) if token else None
-            wait = ratelimit.hit(user["id"] if user else None, client_ip(request))
+            ip = client_ip(request)
+            # the shared one-click demo accounts are counted per visitor (account + address), not as one person
+            who = (f"{user['id']}@{ip}" if auth.is_demo_account(user) else user["id"]) if user else None
+            wait = ratelimit.hit(who, ip)
             if wait:
                 return JSONResponse({"error": "Too many requests. Please slow down and try again in a minute.", "retry_after": wait}, 429,
                                     headers={"Retry-After": str(wait)})

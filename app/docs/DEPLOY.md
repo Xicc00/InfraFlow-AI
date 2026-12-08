@@ -151,6 +151,55 @@ by a random key kept in the data volume). Sessions last `TOKEN_HOURS` (12); rece
 throttling: `LOGIN_MAX_FAILS_ACCOUNT` (8 per account and address), `LOGIN_MAX_FAILS_ACCOUNT_TOTAL` (40), `LOGIN_MAX_FAILS_IP`
 (30 per public address) within `LOGIN_WINDOW_MIN` (15). Settings → **Security** shows what is in force and the failed sign-ins.
 
+Since v1.6:
+
+* **Session cookie.** The browser keeps the session in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over HTTPS), so a
+  script injected into a page cannot read it. Changes made with that cookie must carry the app's `X-Requested-With` header and,
+  when the browser sends one, this site's `Origin` (cross-site request forgery). Scripts and integrations keep using
+  `Authorization: Bearer <token>` from `/api/auth/login`.
+* **Two-step sign-in.** Everyone can turn it on under **My account** (authenticator app + ten recovery codes).
+  `REQUIRE_2FA` makes it compulsory for roles — default `admin` in a real installation (`DEMO_MODE=false`), nobody in the
+  public demo; `REQUIRE_2FA=admin,executive` adds executives, `REQUIRE_2FA=` switches it off. A lost phone: Settings →
+  People → phone icon resets it (the person is signed out and sets it up again).
+* **Request limits.** `API_RATE_PER_MIN` (600 per signed-in person) and `API_RATE_ANON_PER_MIN` (120 per public address
+  without a session) → HTTP 429 with `Retry-After`. Sign-ins and AI calls keep their own, stricter limits.
+* **Uploads.** Receipt images are checked by their first bytes (JPG/PNG/WebP), PDFs and Word files by type, page count (400)
+  and unpacked size (60 MB); receipt images are served with a sandbox policy so they can never run as a page.
+* **Check-up.** Settings → Security lists what still has to be fixed before real data: HTTPS, demo mode, the signing key,
+  two-step coverage, a leftover `ADMIN_PASSWORD`, backups, e-mail encryption, the assistant's artwork licence and the plan.
+
+### Plan & usage
+
+`PLAN` sets the plan this installation runs (Settings → **Plan & usage**): `pilot` (free, 3 weeks, 4 departments, 10 people,
+2 documents), `department` (₩300,000 per department per month — `PLAN_DEPARTMENTS` bought × 60 people and 5 documents),
+`company` (₩30 million a year, 10 departments, 600 people, 50 documents; the default) or `enterprise` (no limits).
+`PLAN_SEATS`, `PLAN_DEPARTMENTS`, `PLAN_DOCUMENTS` and `PLAN_ENDS` (YYYY-MM-DD) override the plan's numbers. Limits stop
+**adding** people, departments or documents (HTTP 402 with a clear message); asking, scanning, approving and paying always
+keep working. The page also shows this month's use per department — questions, receipt checks, reports and AI calls with the
+estimated model cost (`AI_COST_TEXT_KRW` ₩10 per answer, `AI_COST_VISION_KRW` ₩5 per receipt) — for billing and for the
+customer's value report.
+
+### The assistant's artwork
+
+Flower's animations come from dsh-pet and are licensed **CC BY-NC-SA 4.0 — non-commercial only**. `ASSISTANT_CHARACTER=simple`
+(the default whenever `DEMO_MODE=false`) shows a plain assistant button with the same chat and tasks, and the server stops
+serving the artwork. Keep `flower` only for the course demo.
+
+### Hardening the server itself
+
+`deploy/harden-ubuntu.sh` closes everything except SSH, 80 and 443 (ufw), bans repeated SSH password guessing (fail2ban),
+installs security updates automatically (unattended-upgrades) and caps Docker's log files. It only **shows** what it would do;
+run it again with `--apply` to change the server:
+
+```bash
+sudo bash /opt/infraflow/app/deploy/harden-ubuntu.sh            # dry run: prints the plan, changes nothing
+sudo bash /opt/infraflow/app/deploy/harden-ubuntu.sh --apply    # applies it
+```
+
+It keeps the SSH port the server really uses, and it never restarts Docker (the log limit applies after the next restart or
+reboot). Keep the cloud security group in step: SSH, 80 and 443 only. Other websites on this server behind Caddy (§6 D) need no
+extra ports.
+
 ## 6. HTTPS
 
 Set `HTTPS_MODE` in `.env` and run `sudo bash deploy/update.sh` — it starts the right services and stops the ones that would
@@ -256,3 +305,6 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 * Register corporate cards in Settings → People (card icon, §13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
 * People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
   shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).
+* Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, keep `ASSISTANT_CHARACTER=simple`, set up
+  two-step sign-in for every Admin (required by default), remove `ADMIN_PASSWORD` from `.env` after the first sign-in, and run
+  `deploy/harden-ubuntu.sh --apply`. Settings → **Security** then shows every check-up line as ok except the ones you chose.

@@ -1,7 +1,8 @@
-import { getLang, t } from "../../i18n.js";
+import { getLang, t, tm } from "../../i18n.js";
 import { useState } from "react";
-import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay, LuCalendarDays, LuScale } from "react-icons/lu";
-import { ago, api, downloadFile, fdate, num, toast, useApi, useApp } from "../../lib.jsx";
+import { LuShield, LuDatabaseBackup, LuDownload, LuGlobeLock, LuRefreshCw, LuCoins, LuMail, LuTimer, LuPlay, LuCalendarDays, LuScale,
+  LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuGauge } from "react-icons/lu";
+import { ago, api, downloadFile, fdate, krw, num, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Card, Field, Pill, Spinner } from "../../ui.jsx";
 
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} kB`);
@@ -20,7 +21,67 @@ export function SecurityCard() {
           <dt>{t("Last 24 h")}</dt><dd>{t("{f} failed sign-ins · {l} lockouts in 7 days", { f: s.throttle.failed_24h, l: s.throttle.lockouts_7d })}</dd>
           <dt>{t("Receipt images")}</dt><dd>{t("signed links that expire after {h} h", { h: s.files.link_hours })}</dd>
           <dt>{t("Accounts")}</dt><dd>{t("{a} active · {d} deactivated", { a: s.accounts.active, d: s.accounts.deactivated })}</dd>
+          <dt>{t("Two-step sign-in")}</dt><dd>{t("{n} people use it", { n: s.mfa.on })}{s.mfa.required_roles.length > 0
+            && <div className="muted small">{t("required for: {roles}", { roles: s.mfa.required_roles.map((r) => t(ROLE_NAMES[r] || r)).join(", ") })}</div>}</dd>
+          <dt>{t("Requests")}</dt><dd>{t("{u} per person and {a} per public address per minute", { u: s.requests.per_user_min, a: s.requests.per_address_min })}</dd>
         </dl>
+      )}
+      {s && s.checks && (
+        <>
+          <h4 className="checkup-h">{t("Check-up before real data")}</h4>
+          <ul className="checkup">{s.checks.map((c) => {
+            const [I, cls] = CHECK_ICON[c.status] || CHECK_ICON.info;
+            return <li key={c.key} className={cls}><I aria-hidden="true" /><span><b>{t(c.title)}</b> <Pill kind={cls === "c-ok" ? "ok" : cls === "c-bad" ? "bad" : cls === "c-warn" ? "warn" : ""}>{t(CHECK_LABEL[c.status])}</Pill>
+              <span className="small">{t(c.text, c.vars)}</span></span></li>;
+          })}</ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
+const ROLE_NAMES = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
+const CHECK_ICON = { ok: [LuCircleCheck, "c-ok"], warn: [LuTriangleAlert, "c-warn"], bad: [LuCircleX, "c-bad"], info: [LuInfo, "c-info"] };
+const CHECK_LABEL = { ok: tm("ok"), warn: tm("to check"), bad: tm("fix before real data"), info: tm("note") };
+
+/* Plan & usage: what this installation bought, how much of it is used, and this month's use per department. */
+export function PlanCard() {
+  const { data: p, loading } = useApi("/api/admin/plan");
+  const meter = (label, it) => {
+    const share = it.limit ? Math.min(1, it.used / it.limit) : 0;
+    return (
+      <div className={`meter ${it.state}`} key={label}>
+        <div className="row between small"><span>{t(label)}</span><b>{it.limit ? t("{used} of {limit}", { used: num(it.used), limit: num(it.limit) }) : t("{used} · no limit", { used: num(it.used) })}</b></div>
+        <div className="meter-bar" role="progressbar" aria-valuemin={0} aria-valuemax={it.limit || 0} aria-valuenow={it.used} aria-label={t(label)}><i style={{ width: `${Math.round(share * 100)}%` }} /></div>
+      </div>);
+  };
+  return (
+    <Card title={<><LuGauge /> {t("Plan & usage")}</>} sub={t("The plan this installation runs, its limits, and this month's use per department. Limits apply when people, departments or documents are added — daily work is never blocked.")}>
+      {loading || !p ? <Spinner /> : (
+        <>
+          <div className="plan-head">
+            <div><span className="muted small">{t("Plan")}</span><b className="plan-name">{t(p.name)}</b>
+              {p.price_month_krw != null && <span className="muted small">{p.price_month_krw ? t("≈ {price} per month", { price: krw(p.price_month_krw) }) : t("free")}</span>}</div>
+            <div>{p.ended ? <Pill kind="bad">{t("ended {date}", { date: fdate(p.ends, true) })}</Pill>
+              : p.ends ? <Pill kind={p.days_left <= 7 ? "warn" : "info"}>{t("{n} days left", { n: p.days_left })}</Pill> : <Pill kind="ok">{t("no end date")}</Pill>}</div>
+          </div>
+          <div className="meters">{meter(tm("People"), p.items.seats)}{meter(tm("Departments"), p.items.departments)}{meter(tm("Policy documents"), p.items.documents)}</div>
+          <div className="tbl-scroll">
+            <table className="tbl compact usage-tbl">
+              <thead><tr><th>{t("Department")}</th><th className="r">{t("People")}</th><th className="r">{t("Questions")}</th><th className="r">{t("Receipt checks")}</th>
+                <th className="r">{t("Reports")}</th><th className="r">{t("AI calls")}</th><th className="r">{t("AI cost (est.)")}</th></tr></thead>
+              <tbody>{p.usage.departments.map((d) => (
+                <tr key={d.department}><td>{t(d.department)}</td><td className="r">{num(d.people)}</td><td className="r">{num(d.questions)}</td><td className="r">{num(d.receipts)}</td>
+                  <td className="r">{num(d.reports)}</td><td className="r">{num(d.ai_text + d.ai_vision)}</td><td className="r">{krw(d.ai_cost_krw)}</td></tr>))}</tbody>
+              <tfoot><tr><td><b>{t("This month")}</b> <span className="muted small">{p.usage.month}</span></td><td className="r">{num(p.items.seats.used)}</td>
+                <td className="r">{num(p.usage.total.questions)}</td><td className="r">{num(p.usage.total.receipts)}</td><td className="r">{num(p.usage.total.reports)}</td>
+                <td className="r">{num(p.usage.total.ai_text + p.usage.total.ai_vision)}</td><td className="r"><b>{krw(p.usage.total.ai_cost_krw)}</b></td></tr></tfoot>
+            </table>
+          </div>
+          <p className="muted small">{t("AI calls in the last months: {list}. Estimated model cost: {a} per answer, {b} per receipt read (AI_COST_TEXT_KRW, AI_COST_VISION_KRW).", {
+            list: p.usage.history.map((h) => `${h.month} ${num(h.ai_text + h.ai_vision)}`).join(" · "), a: krw(p.cost.text_krw), b: krw(p.cost.vision_krw) })}
+            {" "}{t("{n} people signed in this month.", { n: p.usage.active_people })}</p>
+        </>
       )}
     </Card>
   );

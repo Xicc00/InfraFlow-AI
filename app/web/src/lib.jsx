@@ -1,31 +1,31 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { getLang, t as tr } from "./i18n.js";
 
-/* ---------------- API ---------------- */
-const TOKEN_KEY = "infraflow-token";
-export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
-export const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } };
+/* ---------------- API ----------------
+   The session lives in an HttpOnly cookie the server sets at sign-in: no script (and so no injected script) can read it.
+   Every request names the app (X-Requested-With), which the server requires for changes made with that cookie (CSRF). */
+const HEADERS = { "X-Requested-With": "InfraFlow" };
+try { localStorage.removeItem("infraflow-token"); } catch { /* tokens of older versions are not kept in the browser */ }
 
 export async function api(path, { method = "GET", body } = {}) {
-  const t = getToken();
   let r;
   try {
-    r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Lang": getLang(), ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+    r = await fetch(path, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Lang": getLang(), ...HEADERS },
       body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw Object.assign(new Error(tr("Cannot reach the server. Check your connection.")), { status: 0 });
   }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
-  if (r.status === 401 && path !== "/api/auth/login") { setToken(null); window.dispatchEvent(new Event("infraflow:logout")); }
+  if (r.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("infraflow:logout"));
+  if (r.status === 403 && data && data.mfa_setup_required) window.dispatchEvent(new Event("infraflow:mfa-setup"));
   if (!r.ok) throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data });
   return data;
 }
 
 /* Download a file from an authenticated endpoint (CSV exports, backups, my data). */
 export async function downloadFile(path, filename) {
-  const tk = getToken();
-  const r = await fetch(path, { headers: { "X-Lang": getLang(), ...(tk ? { Authorization: `Bearer ${tk}` } : {}) } });
+  const r = await fetch(path, { credentials: "same-origin", headers: { "X-Lang": getLang(), ...HEADERS } });
   if (!r.ok) {
     let msg = tr("Download failed ({code})", { code: r.status });
     try { const j = await r.json(); if (j.error) msg = tr(j.error); } catch { /* not JSON */ }

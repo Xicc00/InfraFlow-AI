@@ -4,11 +4,11 @@ import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } 
 import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
-  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
+  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone,
 } from "react-icons/lu";
-import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
+import { api, AppCtx, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
-import { Btn, ErrorBox, Seal, Spinner } from "./ui.jsx";
+import { Btn, ErrorBox, Modal, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
 import Ask from "./pages/Ask.jsx";
 import Receipts from "./pages/receipts/index.js";
@@ -20,7 +20,7 @@ import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
 import Settings from "./pages/Settings.jsx";
 import Payments from "./pages/Payments.jsx";
-import { AccountModal } from "./pages/settings/Account.jsx";
+import { AccountModal, MfaSetup } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
 import Pet from "./pet/Pet.jsx";
 
@@ -89,11 +89,22 @@ function Login({ config, onLogin, lang, onLang }) {
   const [pw, setPw] = useState("");
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [mfa, setMfa] = useState(null);                  // { ticket } after a right password, when two-step sign-in is on
+  const [code, setCode] = useState("");
   const submit = async (e, em = email, p = pw) => {
     e && e.preventDefault();
     setBusy(em || "form"); setErr(null);
-    try { const r = await api("/api/auth/login", { method: "POST", body: { email: em, password: p } }); onLogin(r); }
-    catch (x) { setErr(x.message); setBusy(null); }
+    try {
+      const r = await api("/api/auth/login", { method: "POST", body: { email: em, password: p } });
+      if (r.mfa_required) { setMfa({ ticket: r.mfa_ticket }); setCode(""); setBusy(null); return; }
+      onLogin(r);
+    } catch (x) { setErr(x.message); setBusy(null); }
+  };
+  const submitCode = async (e) => {
+    e.preventDefault();
+    setBusy("code"); setErr(null);
+    try { onLogin(await api("/api/auth/mfa", { method: "POST", body: { ticket: mfa.ticket, code } })); }
+    catch (x) { setErr(x.message); setBusy(null); if (x.status === 401 && /took too long/.test(x.data?.error || "")) setMfa(null); }
   };
   return (
     <div className="login">
@@ -120,14 +131,25 @@ function Login({ config, onLogin, lang, onLang }) {
       </div>
       <div className="login-form">
         <div className="login-lang"><LangSwitch lang={lang} onChange={onLang} /></div>
+        {mfa ? (
+          <form onSubmit={submitCode} className="card card-b">
+            <h2><LuSmartphone /> {t("Two-step sign-in")}</h2>
+            <p className="small muted">{t("Enter the 6-digit code from your authenticator app. Lost your phone? Type one of your recovery codes instead.")}</p>
+            <label className="field"><span className="lbl">{t("Code")}</span><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code"
+              inputMode="text" maxLength={14} placeholder="123456" autoFocus required /></label>
+            <ErrorBox error={err} />
+            <Btn kind="primary" type="submit" loading={busy === "code"}>{t("Verify")}</Btn>
+            <button type="button" className="link small" onClick={() => { setMfa(null); setErr(null); setPw(""); }}>{t("Back")}</button>
+          </form>
+        ) : (
         <form onSubmit={submit} className="card card-b">
           <h2>{t("Sign in")}</h2>
           <label className="field"><span className="lbl">{t("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
           <label className="field"><span className="lbl">{t("Password")}</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
           <ErrorBox error={err} />
           <Btn kind="primary" type="submit" loading={busy === "form"}>{t("Sign in")}</Btn>
-        </form>
-        {config.demo_mode && config.demo_accounts.length > 0 && (
+        </form>)}
+        {!mfa && config.demo_mode && config.demo_accounts.length > 0 && (
           <div className="demo-accounts">
             <p className="muted small"><LuSparkles /> {tj("Demo — one click to sign in as a role (password {pw})", { pw: <code key="pw">{config.demo_password}</code> })}</p>
             {config.demo_accounts.map((a) => (
@@ -215,8 +237,7 @@ function App() {
   const route = useRoute();
   const changeLang = (l) => { applyLang(l); setLang(l); api("/api/config").then(setConfig).catch(() => {}); };
 
-  const refresh = useCallback(async () => {
-    if (!getToken()) { setMe(false); return; }
+  const refresh = useCallback(async () => {       // the session is an HttpOnly cookie: /api/me says whether there is one
     try { setMe(await api("/api/me")); } catch (e) { if (e.status === 401) setMe(false); else setErr(e.message); }
   }, []);
   useEffect(() => {
@@ -224,18 +245,25 @@ function App() {
     refresh();
     const out = () => setMe(false);
     window.addEventListener("infraflow:logout", out);
-    return () => window.removeEventListener("infraflow:logout", out);
+    window.addEventListener("infraflow:mfa-setup", refresh);
+    return () => { window.removeEventListener("infraflow:logout", out); window.removeEventListener("infraflow:mfa-setup", refresh); };
   }, [refresh]);
   useEffect(() => { if (me) refresh(); }, [route.path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
-  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" /><Toaster /></>;
+  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
 
-  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
+  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
   const Page = PAGES[route.page] || Home;
   const allowed = pagesFor(me.user.role).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
+  // REQUIRE_2FA: this role signs in with a code from an authenticator app — set it up before anything else
+  const mfaGate = !me.user.privacy_required && me.user.mfa_setup_required && (
+    <Modal title={t("Set up two-step sign-in")} onClose={logout}>
+      <p>{t("Your role handles approvals, payments or settings, so signing in needs a code from your phone as well as your password.")}</p>
+      <MfaSetup onDone={refresh} />
+    </Modal>);
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   return (
     <AppCtx.Provider value={ctx}>
@@ -255,7 +283,8 @@ function App() {
         </main>
       </div>
       {privacyGate}
-      {!(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} />}
+      {mfaGate}
+      {!(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} character={config.assistant} />}
       <Toaster />
     </AppCtx.Provider>
   );

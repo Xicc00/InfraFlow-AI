@@ -1,0 +1,50 @@
+/* v1.6: two-step sign-in, plan & usage, the security check-up, the plain assistant button. */
+
+/* ---- two-step sign-in ---- */
+.twostep { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--line-2); }
+.twostep h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
+.mfa-setup { display: grid; grid-template-columns: 200px 1fr; gap: 16px; align-items: start; }
+.mfa-qr { width: 200px; height: 200px; border-radius: 12px; border: 1px solid var(--line); background: #fff; image-rendering: pixelated; }
+.mfa-key code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; letter-spacing: .04em; padding: 6px 8px;
+  border-radius: 8px; background: var(--iris-bg); display: inline-block; user-select: all; word-break: break-all; }
+.recovery-codes { columns: 2; gap: 18px; padding-left: 22px; margin: 10px 0 14px; }
+.recovery-codes code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 15px; letter-spacing: .05em; }
+.steps-plain { padding-left: 20px; margin: 0 0 14px; line-height: 1.7; }
+@media (max-width: 560px) { .mfa-setup { grid-template-columns: 1fr; justify-items: center; } }
+
+/* ---- plan & usage ---- */
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.plan-head > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.plan-name { font-size: 20px; letter-spacing: -.01em; }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.meter-bar { height: 8px; border-radius: 99px; background: var(--line-2); overflow: hidden; margin-top: 6px; }
+.meter-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--iris), var(--aqua)); transition: width .6s ease; }
+.meter.near .meter-bar i { background: var(--warn); }
+.meter.over .meter-bar i { background: var(--bad); }
+.usage-tbl tfoot td { border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .meters { grid-template-columns: 1fr; } }
+
+/* ---- security check-up ---- */
+.checkup-h { margin: 16px 0 8px; }
+.checkup { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.checkup li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
+.checkup li > svg { margin-top: 2px; }
+.checkup li > span { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.checkup li .small { flex-basis: 100%; color: var(--muted); }
+.checkup .c-ok > svg { color: var(--ok); }
+.checkup .c-warn > svg { color: var(--warn); }
+.checkup .c-bad > svg { color: var(--bad); }
+.checkup .c-info > svg { color: var(--muted); }
+
+/* ---- the plain assistant button (ASSISTANT_CHARACTER=simple) ---- */
+.assistant-btn { position: fixed; right: 18px; bottom: 18px; z-index: 36; width: 56px; height: 56px; border-radius: 50%; border: 0; color: #fff;
+  display: grid; place-items: center; background: linear-gradient(135deg, var(--iris), var(--aqua)); box-shadow: var(--sh2); cursor: pointer;
+  transition: transform .4s var(--spring); }
+.assistant-btn:hover { transform: translateY(-2px) scale(1.05); }
+.assistant-btn svg { width: 26px; height: 26px; }
+.assistant-btn em { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--bad);
+  color: #fff; font-size: 11.5px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
+.pet-av.plain { display: grid; place-items: center; color: var(--iris-d); }
+.pet-av.plain svg { width: 22px; height: 22px; }
+body:has(.modal-bg) .assistant-btn { visibility: hidden; }
+@media print { .assistant-btn { display: none !important; } }

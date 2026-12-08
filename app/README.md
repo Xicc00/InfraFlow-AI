@@ -36,7 +36,7 @@ English / Korean / Chinese; without a model she still shows tasks, quotes the po
 
 Character and animations come from **[dsh-pet](https://github.com/PC2005-cloud/dsh-pet)** (the community "大肥鱼"
 whale maid: prototype 溟月 by @上善无形, maid version by @ZipZipPipe — not an official DeepSeek image), licensed
-**CC BY-NC-SA 4.0: non-commercial only** — replace them before any commercial use (`infraflow/pet/LICENSE.md`). 45 of the 115
+**CC BY-NC-SA 4.0: non-commercial only** — a paying installation runs `ASSISTANT_CHARACTER=simple` (the default whenever `DEMO_MODE=false`): a plain assistant button with the same chat and tasks, and the artwork is not served (`infraflow/pet/LICENSE.md`). 45 of the 115
 animations are converted by `web/tools/pet_assets.py` into 7 MB of H.264 "stacked alpha" video that a WebGL canvas
 shows with transparency in every browser, Safari included. Interaction ideas also follow the DeepSeek Balance Whale
 Widget (edge snap, mirrored on the left, squishy press, rolling digits); none of its art is used.
@@ -157,7 +157,13 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Area | What the app does |
 | --- | --- |
 | Passwords | PBKDF2-HMAC-SHA256 with 600,000 iterations (OWASP); older hashes upgraded at the next sign-in; at least 10 characters |
-| Sessions | Signed tokens that expire after 12 h. **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
+| Sessions | Signed tokens that expire after 12 h, kept by the browser in an **HttpOnly, SameSite=Strict cookie** that no script can read; changes made with it need the app's header and this site's Origin (CSRF). **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
+| Two-step sign-in | Authenticator-app codes (TOTP, RFC 6238) with a QR code to set up, one use per code, ten single-use recovery codes and an Admin reset for a lost phone; compulsory for Admins in a real installation (`REQUIRE_2FA`) |
+| Request limits | 600 requests a minute per signed-in person and 120 per public address without a session → HTTP 429 with `Retry-After` (sign-ins and AI calls have their own limits) |
+| Uploads and headers | Images checked by their first bytes, PDF/Word by type, pages and unpacked size; receipt images served with a sandbox policy. Strict CSP (no inline script, `base-uri`, `form-action`, no plugins), COOP, CORP, Permissions-Policy, `no-store` on every API answer |
+| Security check-up | Settings → Security lists what to fix before real data: HTTPS, demo mode, signing key, two-step coverage, a leftover first-admin password, backups, e-mail encryption, the assistant's artwork licence, the plan |
+| Plan & usage | The plan in force (pilot, Department Plan, Company Package, Enterprise) with its limits on people, departments and documents — checked only when something is added, never on daily work — and this month's questions, receipt checks, reports and AI calls per department with the estimated model cost |
+| Server | `deploy/harden-ubuntu.sh` (opt-in, dry run first): firewall for SSH/80/443 only, fail2ban for SSH, automatic security updates, Docker log limits |
 | Permissions | Four roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately. A page a role may not open sends a typed URL back to that role's start page, and a page that fails shows a message instead of a blank screen |
 | Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
@@ -182,6 +188,7 @@ python tests/security_test.py  # sign-out, throttling, deactivation, passwords, 
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
 python tests/finance_test.py   # pre-approval + PA checks, policy limits, PDF receipts, exchange rates, card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy, demo housekeeping
 python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
+python tests/commercial_test.py  # cookie session + CSRF, two-step sign-in (RFC 6238 vectors, replay, recovery codes, Admin reset), request limits, upload checks, headers, plan limits and usage, security check-up, artwork switch
 python tests/kb_test.py        # retrieval quality in en/ko/zh, documents written in Korean / Chinese, offline "not found", semantic search against a fake embedding server
 python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
 python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays → trip pre-approval → archive sheet (needs Playwright)
@@ -236,7 +243,9 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
 * Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
-* Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra), MFA and HR-synced org charts.
+* Sign-in is email + password with optional (Admins: compulsory) two-step sign-in; a company rollout would add SSO (Google Workspace / Microsoft Entra) and HR-synced org charts.
+* The plan is set by the server's `.env` (`PLAN`, …): right for a hosted or vendor-installed service; a self-installed copy would need a signed licence file instead.
+* Request limits are counted in memory by the one app process; several app containers would move them to a shared store (e.g. Redis).
 * Write transactions take one named lock (`GET_LOCK`), so they run one after another, as they did on SQLite — simple and
   safe for a pilot of a few departments. Thousands of daily users would move to row-level locking per workflow step and
   several app containers; a managed MySQL (RDS) would add replicas and point-in-time recovery.

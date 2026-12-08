@@ -1,9 +1,9 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
-import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -35,6 +35,11 @@ export default function Settings() {
   };
   const setRole = async (u, role) => {
     try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { role } }); users.reload(); audit.reload(); toast(t("Role updated")); }
+    catch (e) { toast(e.message, "bad"); }
+  };
+  const reset2fa = async (u) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { reset_2fa: true } }); users.reload(); audit.reload();
+      toast(t("Two-step sign-in reset for {name} — they set it up again at the next sign-in", { name: u.name })); }
     catch (e) { toast(e.message, "bad"); }
   };
   const resetPw = async (u) => {
@@ -77,6 +82,7 @@ export default function Settings() {
           </>
         )}
       </Card>
+      <PlanCard />
       <div className="grid2">
         <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn>}
           sub={t("Deactivate people who leave: they are signed out at once. Permissions are checked on every click, so a role change applies immediately.")}>
@@ -87,6 +93,7 @@ export default function Settings() {
               <tbody>{users.data.map((u) => (
                 <tr key={u.id} className={u.active ? "" : "inactive"}>
                   <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>} {u.corporate_card ? <Pill><LuCreditCard /> {t("card")}</Pill> : null}
+                    {u.totp_enabled ? <Pill kind="ok" title={t("Two-step sign-in")}><LuSmartphone /> {t("2-step")}</Pill> : null}
                     {u.delegate && <Pill kind="info">{t("away · {name} approves", { name: u.delegate })}</Pill>}
                     <div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
                   <td>{admin && u.id !== me.user.id ? (
@@ -98,6 +105,7 @@ export default function Settings() {
                     <span className="row gap">
                       <button className={`icon-btn ${u.corporate_card ? "on" : ""}`} title={t(u.corporate_card ? "Remove corporate card" : "Register corporate card (§13.1)")} aria-label={t("Corporate card")} onClick={() => setCard(u, !u.corporate_card)}><LuCreditCard /></button>
                       <button className="icon-btn" title={t("Reset password")} aria-label={t("Reset password")} onClick={() => resetPw(u)}><LuKeyRound /></button>
+                      {u.totp_enabled ? <button className="icon-btn" title={t("Reset two-step sign-in (lost phone)")} aria-label={t("Reset two-step sign-in (lost phone)")} onClick={() => reset2fa(u)}><LuSmartphone /></button> : null}
                       {u.active
                         ? <button className="icon-btn" title={t("Deactivate")} aria-label={t("Deactivate")} onClick={() => setActive(u, false)}><LuUserX /></button>
                         : <button className="icon-btn" title={t("Reactivate")} aria-label={t("Reactivate")} onClick={() => setActive(u, true)}><LuUserCheck /></button>}

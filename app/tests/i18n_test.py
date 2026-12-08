@@ -59,6 +59,13 @@ for label in ("PDF text read by the rules (AI not used)", "PDF text read by the 
               "This PDF could not be read — type the fields.", "Waiting for approval", "Not approved", "Cancelled", "Transport", "Hotel",
               "Per diem", "Other costs", "matches the policy", "differs from the policy", "not found in the policy text"):
     need(label, "dynamic label")
+from infraflow import plan, posture  # noqa: E402
+for title, good, other in posture.TEXTS.values():          # Settings → Security check-up
+    for x in (title, good, other):
+        need(x, "posture.TEXTS")
+for p in plan.PLANS.values():
+    need(p["name"], "plan.PLANS")
+need("No department", "plan.usage")
 n_err = 0
 for f in (APP / "infraflow").rglob("*.py"):
     for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):

@@ -14,7 +14,13 @@ from .common import HTTPError, api, body, pid, must, no_demo, R
 PROTECTED_DEMO = {seed.EMAIL.format(k) for k, _ in seed.DEMO_LOGINS}    # the one-click demo accounts stay usable
 
 
-@api("admin", "executive")
+def seeded_demo_user(u) -> bool:
+    """Every person of the demo company (not only the one-click accounts): in the public demo nobody may deactivate them
+    or change their role — the approval routes and the story of the pilot depend on them."""
+    return config.DEMO_LOCKS and (u.get("email") or "").endswith("@infraflow.demo")
+
+
+@api(*auth.READ_ALL)
 async def admin_ai(request, user):
     return {**ai.status(), "limits": {"user_hourly": config.AI_USER_HOURLY_LIMIT, "daily": config.AI_DAILY_LIMIT}, "demo_mode": DEMO_MODE,
             "demo_locks": config.DEMO_LOCKS}
@@ -39,7 +45,7 @@ async def admin_ai_test(request, user):
     return await run_in_threadpool(ai.test, p)
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_users(request, user):
     return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,u.corporate_card,
                           u.away_until,u.totp_enabled,(SELECT name FROM users x WHERE x.id=u.delegate_id) AS delegate,
@@ -64,6 +70,8 @@ async def admin_update_user(request, user):
                 raise HTTPError(400, "You cannot deactivate your own account.")
             if DEMO_MODE and target["email"] in PROTECTED_DEMO:
                 raise HTTPError(403, "The one-click demo accounts cannot be deactivated.")
+            if seeded_demo_user(target):
+                raise HTTPError(403, "People of the demo company cannot be deactivated in the public demo. Add a person of your own to try it.")
             if target["role"] == "admin" and not _other_active_admins(target["id"]):
                 raise HTTPError(400, "Keep at least one active Admin.")
         elif not target["active"]:
@@ -72,8 +80,12 @@ async def admin_update_user(request, user):
     if "role" in b and b["role"] != target["role"]:
         if b["role"] not in auth.ROLES:
             raise HTTPError(400, "Unknown role.")
+        if target["id"] == user["id"]:
+            raise HTTPError(400, "You cannot change your own role. Ask another Admin.")
         if DEMO_MODE and target["email"] in PROTECTED_DEMO:
             raise HTTPError(403, "The one-click demo accounts keep their roles.")
+        if seeded_demo_user(target):
+            raise HTTPError(403, "People of the demo company keep their roles in the public demo. Add a person of your own to try it.")
         if target["role"] == "admin" and not _other_active_admins(target["id"]):
             raise HTTPError(400, "Keep at least one active Admin.")
         cols["role"] = b["role"]
@@ -105,7 +117,7 @@ def _plan_check(kind):
         raise HTTPError(402, str(e), plan_limit=kind)
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_plan(request, user):
     """Settings → Plan & usage: the plan, its limits, this month's use per department and the AI cost estimate."""
     return {**plan.status(), "usage": plan.usage()}
@@ -152,7 +164,7 @@ async def admin_add_user(request, user):
     return auth.public_user(auth.load_user(uid))
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_departments(request, user):
     return db.q("""SELECT d.*, m.name AS manager, h.name AS head FROM departments d
                    LEFT JOIN users m ON m.id=d.manager_id LEFT JOIN users h ON h.id=d.head_id ORDER BY d.id""")
@@ -175,6 +187,8 @@ async def admin_add_department(request, user):
 async def admin_update_department(request, user):
     d = must(db.q1("SELECT * FROM departments WHERE id=?", pid(request)))
     b = await body(request)
+    if "manager_id" in b or "head_id" in b:
+        no_demo()                               # the approval route of every visitor's reports
     cols = {}
     for k in ("manager_id", "head_id"):
         if k in b:
@@ -190,13 +204,13 @@ async def admin_update_department(request, user):
     return {"ok": True}
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_audit(request, user):
     rows = db.q("""SELECT a.*, u.name AS user FROM audit a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 80""")
     return [{**r, "detail": auth.mask_ips(r["detail"])} for r in rows]
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_security(request, user):
     """What protects the accounts, with live numbers (Settings → Security)."""
     now = time.time()
@@ -220,13 +234,19 @@ async def admin_security(request, user):
     }
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_backups(request, user):
     return backup.status()
 
 
+_last_backup = {"at": 0.0}
+
+
 @api("admin")
 async def admin_backup_now(request, user):
+    if config.DEMO_LOCKS and time.time() - _last_backup["at"] < 600:    # each copy is the whole database: not on repeat
+        raise HTTPError(429, "A backup was just written. In the public demo the next one can start 10 minutes later.")
+    _last_backup["at"] = time.time()
     b = await run_in_threadpool(backup.create, "manual")
     db.audit(user["id"], "backup", "system", None, b["name"])
     return backup.status()
@@ -242,20 +262,21 @@ async def admin_backup_download(request, user):
     return FileResponse(p, media_type="application/vnd.sqlite3", filename=p.name, headers={"Cache-Control": "no-store"})
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_https(request, user):
     force = request.query_params.get("refresh") == "1"
     return {**await run_in_threadpool(tlsinfo.status, force), "scheme": request.url.scheme}
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL, "finance")
 async def admin_fx(request, user):
     return {"rates": fx.table(), "auto": config.FX_AUTO, "source_url": config.FX_URL, "demo_source": fx.DEMO_SOURCE}
 
 
-@api("admin", "executive")
+@api(*auth.PAY)
 async def admin_fx_set(request, user):
     """Finance enters a rate (§9.2): KRW per 1 unit, valid from a date. Lines not yet submitted are repriced."""
+    no_demo()                                   # one visitor's rate would reprice every visitor's reports
     b = await body(request)
     cur = str(b.get("currency") or "").strip().upper()
     if not re.match(r"^[A-Z]{3}$", cur) or cur == "KRW":
@@ -274,7 +295,7 @@ async def admin_fx_set(request, user):
     return {"rates": fx.table(), "repriced": n}
 
 
-@api("admin", "executive")
+@api(*auth.PAY)
 async def admin_fx_update(request, user):
     try:
         out = await run_in_threadpool(jobs.run, "exchange_rates") if config.FX_AUTO else await run_in_threadpool(_ecb_once)
@@ -292,7 +313,7 @@ def _ecb_once():
     return r
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_notifications(request, user):
     return notify.status()
 
@@ -303,12 +324,12 @@ async def admin_notifications_test(request, user):
     return {"ok": bool(nid), "status": db.val("SELECT status FROM notifications WHERE id=?", nid) if nid else None}
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_jobs(request, user):
     return jobs.status()
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_holidays(request, user):
     """The business calendar (§1.3): public holidays the approval clock, card checks and payday skip."""
     today = db.today()
@@ -327,7 +348,7 @@ async def admin_job_run(request, user):
     return {**out, "jobs": jobs.status()}
 
 
-@api("admin", "executive")
+@api(*auth.READ_ALL)
 async def admin_limits(request, user):
     """Settings → Policy limits: every amount the rules check, next to the number the active policy text states."""
     return {"items": limits.consistency()}
@@ -335,6 +356,7 @@ async def admin_limits(request, user):
 
 @api("admin")
 async def admin_limits_set(request, user):
+    no_demo()                                   # a hotel cap of 1 KRW would fail every visitor's receipts until the night reset
     b = await body(request)
     try:
         if b.get("from_policy"):

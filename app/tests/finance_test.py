@@ -488,7 +488,7 @@ def main():
     fx = HTTPServer(("127.0.0.1", FX_PORT), FX)
     threading.Thread(target=fx.serve_forever, daemon=True).start()
     tmp = tempfile.mkdtemp()
-    srv = start(tmp, DEMO_MODE="true")
+    srv = start(tmp, DEMO_MODE="true", DEMO_LOCKS="false")     # a closed demo: Finance enters rates, the Admin changes limits
     try:
         demo_checks(tmp)
     finally:

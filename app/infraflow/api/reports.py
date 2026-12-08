@@ -105,7 +105,8 @@ async def list_approvals(request, user):
                     WHERE a.approver_id=? AND {cond} ORDER BY a.id {'ASC' if status == 'pending' else 'DESC'} LIMIT 60""", user["id"])
     for x in rows:
         raw = db.jload(x.pop("ai_checks"), {})
-        pre = rules.localize_pre(raw)
+        with rules.voice("approver"):
+            pre = rules.localize_pre(raw)
         x["errors"], x["warnings"], x["chain"] = pre.get("errors", 0), pre.get("warnings", 0), pre.get("chain", [])
         x["flags"] = [i for i in pre.get("items", []) if i["sev"] in ("error", "warn")][:4]
         if raw:

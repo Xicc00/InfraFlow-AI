@@ -48,3 +48,18 @@
 .pet-av.plain svg { width: 22px; height: 22px; }
 body:has(.modal-bg) .assistant-btn { visibility: hidden; }
 @media print { .assistant-btn { display: none !important; } }
+
+/* ---- a policy section as formatted text (Ask AI → Sources used) ---- */
+.src-text.md { white-space: normal; }
+.src-text.md p { margin: 0 0 6px; }
+.src-text.md .md-h { margin-top: 4px; }
+.src-text.md ul, .src-text.md ol { margin: 0 0 6px; padding-left: 18px; }
+.md-tbl { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 12px; }
+.md-tbl th, .md-tbl td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+.md-tbl th { background: var(--line-2); font-weight: 600; }
+
+/* ---- room under each page for the corner assistant (scroll the last buttons above it) ---- */
+body.with-assistant .page { padding-bottom: 100px; }
+body.with-pet-s .page { padding-bottom: 150px; }
+body.with-pet-m .page { padding-bottom: 180px; }
+body.with-pet-l .page { padding-bottom: 220px; }

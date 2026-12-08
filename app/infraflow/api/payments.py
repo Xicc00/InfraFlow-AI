@@ -1,16 +1,16 @@
 """Finance: check and pay approved reports (§3.5, §12), travel advances (§14), payroll and accounting files."""
 from starlette.responses import Response
 
-from .. import db, finance, rules
+from .. import auth, db, finance, rules
 from .common import HTTPError, api, body, pid, must, R
 
 
-@api("admin", "executive")
+@api(*auth.FINANCE_VIEW)
 async def payments(request, user):
     return finance.queue()
 
 
-@api("admin", "executive")
+@api(*auth.PAY)
 async def pay(request, user):
     b = await body(request)
     ids = [int(x) for x in (b.get("ids") or []) if str(x).isdigit()]
@@ -23,7 +23,7 @@ async def pay(request, user):
     return {**finance.queue(), "paid_ids": done}
 
 
-@api("admin", "executive")
+@api(*auth.PAY)
 async def finance_return(request, user):
     r = must(db.q1("SELECT * FROM reports WHERE id=? AND status='approved'", pid(request)), "Only approved, unpaid reports can be returned.")
     comment = ((await body(request)).get("comment") or "").strip()[:1000]
@@ -45,7 +45,7 @@ async def request_advance(request, user):
     return {"ok": True}
 
 
-@api("admin", "executive")
+@api(*auth.PAY)
 async def pay_advance(request, user):
     r = must(db.q1("SELECT * FROM reports WHERE id=?", pid(request)))
     try:
@@ -55,7 +55,7 @@ async def pay_advance(request, user):
     return finance.queue()
 
 
-@api("admin", "executive")
+@api(*auth.FINANCE_VIEW)
 async def export(request, user):
     """CSV for payroll (one line per report) or accounting (one line per expense). ?kind=payroll|lines&date=YYYY-MM-DD&ids=1,2&status=approved|paid"""
     q = request.query_params

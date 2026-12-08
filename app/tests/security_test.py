@@ -88,23 +88,29 @@ def demo_server_checks(tmp):
 
     # deactivation: active sessions end, sign-in refused; protected demo accounts and the last admin stay
     users = {u["email"]: u for u in call("GET", "/api/admin/users", soyeon)}
-    taemin = users["taemin@infraflow.demo"]
-    ttok = login("taemin@infraflow.demo")["token"]
+    seeded = users["taemin@infraflow.demo"]
+    call("PATCH", f"/api/admin/users/{seeded['id']}", soyeon, {"active": False}, expect=403)    # people of the demo company stay
+    call("PATCH", f"/api/admin/users/{seeded['id']}", soyeon, {"role": "admin"}, expect=403)
+    dept = call("GET", "/api/admin/departments", soyeon)[0]["id"]
+    call("POST", "/api/admin/users", soyeon, {"email": "visitor@example.com", "name": "Visitor Test", "role": "employee", "department_id": dept,
+                                             "password": "Visitor-Pass-2026", "pilot": False})
+    taemin = next(u for u in call("GET", "/api/admin/users", soyeon) if u["email"] == "visitor@example.com")
+    ttok = login("visitor@example.com", "Visitor-Pass-2026")["token"]
     call("PATCH", f"/api/admin/users/{taemin['id']}", soyeon, {"active": False})
     call("GET", "/api/me", ttok, expect=401)
-    assert "deactivated" in login("taemin@infraflow.demo", expect=403)["error"]
+    assert "deactivated" in login("visitor@example.com", "Visitor-Pass-2026", expect=403)["error"]
     call("PATCH", f"/api/admin/users/{taemin['id']}", soyeon, {"active": True})
-    login("taemin@infraflow.demo")
+    login("visitor@example.com", "Visitor-Pass-2026")                  # signs in again; the old session stays ended
     call("PATCH", f"/api/admin/users/{users['minji@infraflow.demo']['id']}", soyeon, {"active": False}, expect=403)
     call("PATCH", f"/api/admin/users/{users['soyeon@infraflow.demo']['id']}", soyeon, {"active": False}, expect=400)
     call("PATCH", f"/api/admin/users/{taemin['id']}", ttok, {"active": False}, expect=401)
     emp = login("minji@infraflow.demo")["token"]
     call("PATCH", f"/api/admin/users/{taemin['id']}", emp, {"active": False}, expect=403)
-    print("✓ deactivate / reactivate; own account, last admin and demo accounts protected; employees cannot")
+    print("✓ deactivate / reactivate (a visitor's own person); own account, last admin and the demo company's people protected; employees cannot")
 
     # demo accounts keep the shared password
     call("POST", "/api/auth/password", emp, {"current": "demo1234", "new": "Another-Strong-Pass-9"}, expect=403)
-    call("POST", f"/api/admin/users/{taemin['id']}/password", soyeon, {}, expect=403)
+    call("POST", f"/api/admin/users/{seeded['id']}/password", soyeon, {}, expect=403)
 
     # receipt links expire and cannot be forged
     scan = call("POST", "/api/receipts/scan", emp, {"sample": "taxi_seoul"})
@@ -136,6 +142,12 @@ def demo_server_checks(tmp):
     assert call("PUT", "/api/admin/ai", soyeon, {"provider": "offline"}, expect=403)["demo_locked"] is True
     policy = next(d for d in call("GET", "/api/kb/docs", soyeon) if d["kind"] == "policy")
     call("DELETE", f"/api/kb/docs/{policy['id']}", soyeon, expect=403)
+    assert call("PATCH", f"/api/kb/docs/{policy['id']}", soyeon, {"status": "inactive"}, expect=403)["demo_locked"] is True
+    assert call("PUT", "/api/admin/limits", soyeon, {"values": {"hotel_seoul": 1}}, expect=403)["demo_locked"] is True
+    assert call("POST", "/api/admin/fx", soyeon, {"currency": "USD", "rate": 1, "valid_from": "2026-01-01"}, expect=403)["demo_locked"] is True
+    dep = call("GET", "/api/admin/departments", soyeon)[0]
+    assert call("PATCH", f"/api/admin/departments/{dep['id']}", soyeon, {"manager_id": None}, expect=403)["demo_locked"] is True
+    call("POST", "/api/admin/backups", soyeon, {}, expect=429)                       # the next manual copy waits 10 minutes
     audit = call("GET", "/api/admin/audit", soyeon)
     logins = [a["detail"] for a in audit if a["action"] == "login"]
     assert logins and all(d.endswith(".*.*") or d.endswith(":*") for d in logins), logins
@@ -150,7 +162,8 @@ def demo_server_checks(tmp):
 
     call("POST", "/api/admin/reset", soyeon, {})
     call("POST", "/api/admin/reset", login("soyeon@infraflow.demo", "demo1234")["token"], {}, expect=429)
-    print("✓ public demo: backup download, AI switch and core-policy delete refused; addresses shortened in the log and my-data; reset at most every 5 min")
+    print("✓ public demo: backup download, AI switch, core policy off/delete, limits, rates and approval routes refused; one backup per 10 min; "
+          "addresses shortened in the log and my-data; reset at most every 5 min")
 
 
 def pilot_server_checks(tmp):

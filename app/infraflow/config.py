@@ -125,7 +125,8 @@ OPENAI_BASE_URL = env("OPENAI_BASE_URL").rstrip("/")   # e.g. http://ollama:1143
 OPENAI_API_KEY = env("OPENAI_API_KEY")
 OPENAI_MODEL = env("OPENAI_MODEL", "qwen3-vl:8b")
 OPENAI_LABEL = env("OPENAI_LABEL", "Local model (Ollama)")
-AI_TIMEOUT = env_int("AI_TIMEOUT", 90)
+AI_TIMEOUT = env_int("AI_TIMEOUT", 90)                       # background work: receipt reading, summaries, drafts
+AI_TIMEOUT_INTERACTIVE = env_int("AI_TIMEOUT_INTERACTIVE", 20)  # someone waits at the screen (Ask AI, chat); fallback after it
 # --- semantic search for the knowledge base (optional; keyword search + the KO/ZH term map always work) ---
 # auto: Gemini embeddings when GEMINI_API_KEY is set, an OpenAI-compatible server (Ollama) when OPENAI_EMBED_MODEL is set.
 EMBED_PROVIDER = env("EMBED_PROVIDER", "auto").lower()   # auto | gemini | openai | off
@@ -148,6 +149,11 @@ API_RATE_PER_MIN = env_int("API_RATE_PER_MIN", 600)
 API_RATE_ANON_PER_MIN = env_int("API_RATE_ANON_PER_MIN", 600 if DEMO_MODE else 300)   # a classroom behind one school address opens the demo together
 RATE_LIMIT_LOCAL = env_bool("RATE_LIMIT_LOCAL", False)
 
+# Separation of duties (internal control): the Admin desk manages people, policy and settings; only Finance staff mark
+# reports paid, pay advances and enter exchange rates; Auditors read everything and change nothing. Default: on in a real
+# installation; off in the public demo, where the Admin desk also plays Finance as in the course story.
+SEPARATE_DUTIES = env_bool("SEPARATE_DUTIES", not DEMO_MODE)
+
 # --- plan & usage (Settings → Plan & usage). The plan names and prices are the ones in the business model. ---
 PLAN = env("PLAN", "company").lower()             # pilot | department | company | enterprise
 PLAN_DEPARTMENTS = env_int("PLAN_DEPARTMENTS", 0)  # departments bought (Department Plan) or allowed; 0 = the plan's default
@@ -160,6 +166,8 @@ AI_COST_VISION_KRW = env_int("AI_COST_VISION_KRW", 5)   # per receipt read (≈ 
 # --- the assistant in the corner: "flower" uses the dsh-pet animations (CC BY-NC-SA 4.0 — non-commercial only);
 # "simple" is a plain button with the same chat and tasks, for any commercial installation. ---
 ASSISTANT_CHARACTER = env("ASSISTANT_CHARACTER", "flower" if DEMO_MODE else "simple").lower()
+if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists():
+    ASSISTANT_CHARACTER = "simple"                   # an image built without the artwork (PET_ART=0) shows the plain button
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves

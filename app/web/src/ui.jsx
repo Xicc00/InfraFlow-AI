@@ -190,6 +190,42 @@ export function Highlight({ text, terms = [] }) {
   return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : <Fragment key={i}>{p}</Fragment>))}</>;
 }
 
+/* A policy section as it reads in the document: tables, lists, headings and bold from its Markdown — no raw "**" or
+   "| --- |" — with the question's terms highlighted. Built from React elements only (no HTML injection). */
+function mdInline(text, terms, key) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((p, i) => (p.startsWith("**") && p.endsWith("**") && p.length > 4
+    ? <b key={key + i}><Highlight text={p.slice(2, -2)} terms={terms} /></b> : <Fragment key={key + i}><Highlight text={p} terms={terms} /></Fragment>));
+}
+export function SourceText({ text, terms = [] }) {
+  const lines = (text || "").replace(/\r/g, "").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i];
+    if (/^\s*\|/.test(l)) {                                    // a table: consecutive "| a | b |" rows
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) { rows.push(lines[i]); i++; }
+      const cells = rows.filter((r) => !/^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*(:?-{2,}:?\s*)?$/.test(r))        // drop "| --- | --- |"
+        .map((r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim()));
+      const [head, ...body] = cells;
+      out.push(<table key={"t" + i} className="md-tbl"><thead><tr>{(head || []).map((c, j) => <th key={j}>{mdInline(c, terms, "h" + j)}</th>)}</tr></thead>
+        <tbody>{body.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{mdInline(c, terms, `c${k}-${j}`)}</td>)}</tr>)}</tbody></table>);
+      continue;
+    }
+    if (/^\s*(?:[-*•]|\d+\.)\s+/.test(l)) {                     // a list
+      const items = [];
+      const ordered = /^\s*\d+\./.test(l);
+      while (i < lines.length && /^\s*(?:[-*•]|\d+\.)\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*(?:[-*•]|\d+\.)\s+/, "")); i++; }
+      const L = ordered ? "ol" : "ul";
+      out.push(<L key={"l" + i}>{items.map((x, k) => <li key={k}>{mdInline(x, terms, "li" + k)}</li>)}</L>);
+      continue;
+    }
+    if (/^\s*#{1,6}\s+/.test(l)) out.push(<p key={i} className="md-h"><b>{mdInline(l.replace(/^\s*#{1,6}\s+/, ""), terms, "hd" + i)}</b></p>);
+    else if (l.trim()) out.push(<p key={i}>{mdInline(l, terms, "p" + i)}</p>);
+    i++;
+  }
+  return <div className="src-text md">{out}</div>;
+}
+
 export function Stat({ label, value, sub, status, icon: I, animate }) {
   return (
     <div className={`stat ${animate ? "tilt" : ""}`}>

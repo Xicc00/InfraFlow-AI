@@ -177,7 +177,7 @@ def _m6_commercial(c):
                       ("totp_recovery", "TEXT"), ("totp_last", "INTEGER DEFAULT 0")):
         add_column(c, "users", col, decl)
     c.execute("""CREATE TABLE IF NOT EXISTS ai_usage(id INTEGER PRIMARY KEY, user_id INTEGER, department_id INTEGER, provider TEXT,
-                 kind TEXT, created_at TEXT)""")
+                 kind TEXT, model TEXT, tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, created_at TEXT)""")
     c.execute("CREATE INDEX IF NOT EXISTS ix_ai_usage_at ON ai_usage(created_at)")
 
 
@@ -349,15 +349,49 @@ class MyConn:
 
     def __init__(self, database=True):
         import pymysql
+        self.database = database
         self.raw = pymysql.connect(**mysql_params(database=database), conv=_conversions())
         self.used = time.monotonic()
+        self.in_tx = False
 
     def execute(self, sql, params=()):
-        cur = self.raw.cursor()
+        """Run one statement. If the server dropped the connection (MySQL restart, RDS fail-over, idle timeout), reconnect
+        at once instead of failing every request until the idle check runs, and run the statement again when that is
+        safe: always if it never reached the server (gone away / closed), only for reads if it was lost on the way.
+        Inside a transaction nothing is retried: the transaction is gone with the connection."""
+        import pymysql
         params = tuple(params) if params else None
-        cur.execute(to_mysql(sql, params is not None), params)
+        q = to_mysql(sql, params is not None)
+        word = q.lstrip()[:16].upper()
+        for attempt in (1, 2):
+            cur = self.raw.cursor()
+            try:
+                cur.execute(q, params)
+            except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as e:
+                code = e.args[0] if e.args and isinstance(e.args[0], int) else 0
+                never_sent = isinstance(e, pymysql.err.InterfaceError) or code in (2006, 2003)
+                if not (never_sent or code in (2013, 2055)):
+                    raise                                   # a real SQL error, not a lost connection
+                was_tx = self.in_tx
+                self.reconnect()
+                if attempt == 2 or was_tx or not (never_sent or word.startswith(("SELECT", "SHOW", "WITH"))):
+                    raise
+                log.warning("MySQL connection lost (%s); reconnected and running the statement again", code or type(e).__name__)
+                continue
+            self.used = time.monotonic()
+            if word.startswith("START TRANSACTION"):
+                self.in_tx = True
+            elif word.startswith(("COMMIT", "ROLLBACK")):
+                self.in_tx = False
+            return MyCursor(cur)
+
+    def reconnect(self):
+        import pymysql
+        with contextlib.suppress(Exception):
+            self.raw.close()
+        self.raw = pymysql.connect(**mysql_params(database=self.database), conv=_conversions())
         self.used = time.monotonic()
-        return MyCursor(cur)
+        self.in_tx = False
 
     def executemany(self, sql, seq):
         cur = self.raw.cursor()
@@ -676,7 +710,11 @@ def init():
 
 
 def q(sql: str, *p) -> list:
-    return [dict(r) for r in _conn().execute(sql, p).fetchall()]
+    cur = _conn().execute(sql, p)
+    try:
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close()
 
 
 def q1(sql: str, *p):
@@ -693,7 +731,11 @@ def val(sql: str, *p):
 
 def ex(sql: str, *p) -> int:
     """Execute a write; returns lastrowid."""
-    return _conn().execute(sql, p).lastrowid
+    cur = _conn().execute(sql, p)
+    try:
+        return cur.lastrowid
+    finally:
+        cur.close()
 
 
 def insert(table: str, **cols) -> int:

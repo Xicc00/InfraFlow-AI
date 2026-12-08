@@ -63,9 +63,10 @@ async def draft_ticket(request, user):
     prompt = f"""You are drafting a reply for the Admin help desk of {COMPANY}. An employee asked a question the AI assistant could not fully answer.
 Write a short, friendly reply (max 90 words) the admin can edit and send. Use the policy excerpts if they help and cite sections like (§5).
 If the policy does not cover it, write a sensible draft that clearly says "[Admin: confirm this]" where a decision is needed.
+{ai.UNTRUSTED_RULE}
 
-Question: {t['subject']}
-Employee note: {t['detail'] or '-'}
+The employee's question and note:
+{ai.untrusted("ticket_text", f"Question: {t['subject']}" + chr(10) + f"Note: {t['detail'] or '-'}", 3000)}
 
 Policy excerpts:
 {chr(10).join(f"[{c['ref']}] {c['title']}: {c['text'][:900]}" for c in r['chunks'][:4])}"""

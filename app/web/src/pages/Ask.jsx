@@ -2,7 +2,7 @@ import { t, tj } from "../i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles } from "react-icons/lu";
 import { api, toast, useApi, useApp } from "../lib.jsx";
-import { Answer, Btn, CsatButtons, Field, Highlight, Modal, PageHead, Pill, Typing, useTypewriter } from "../ui.jsx";
+import { Answer, Btn, CsatButtons, Field, Modal, PageHead, Pill, SourceText, Typing, useTypewriter } from "../ui.jsx";
 
 function Typed({ text, fresh, onCite, onGrow, children }) {
   const [shown, done] = useTypewriter(text, fresh);
@@ -23,7 +23,7 @@ function SourcePanel({ msg, active, setActive }) {
       {(msg.sources || []).map((s) => (
         <details key={s.ref} open={active === s.ref || (!active && s === msg.sources[0])} className={`src ${active === s.ref ? "hl" : ""}`} onToggle={(e) => e.target.open && setActive(s.ref)}>
           <summary><span className="ref-tag">{s.ref}</span><span className="st">{t(s.title)}</span>{s.kind === "faq" && <Pill kind="info">{t("FAQ")}</Pill>}</summary>
-          {s.text ? <pre className="src-text"><Highlight text={s.text} terms={terms} /></pre> : <p className="muted small">{t(s.doc)}</p>}
+          {s.text ? <SourceText text={s.text} terms={terms} /> : <p className="muted small">{t(s.doc)}</p>}
           <div className="muted small"><LuFileText /> {t(s.doc)}</div>
         </details>
       ))}

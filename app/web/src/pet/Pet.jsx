@@ -44,6 +44,11 @@ function SimpleAssistant({ user, page = "home", aiOn = false }) {
   }, [user]);
   useEffect(() => { loadStatus(); }, [page, user && user.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const i = setInterval(loadStatus, 60000); return () => clearInterval(i); }, [loadStatus]);
+  useEffect(() => {                       // room under the last buttons of a page, so the corner button never covers them
+    if (!user) return undefined;
+    document.body.classList.add("with-assistant");
+    return () => document.body.classList.remove("with-assistant");
+  }, [user]);
   if (!user) return null;
   const n = status ? status.suggestions.length : 0;
   return (
@@ -126,6 +131,12 @@ function Flower({ user, page = "home", aiOn = false }) {
     return () => { clearTimeout(greetT); document.removeEventListener("visibilitychange", vis); e.destroy(); eng.current = null; };
   }, [prefs.hidden, user && user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {                       // room under the last buttons of a page (Reject, Return, Save…) to scroll them above her
+    if (prefs.hidden) return undefined;
+    const cls = `with-pet-${prefs.size || "m"}`;
+    document.body.classList.add(cls);
+    return () => document.body.classList.remove(cls);
+  }, [prefs.hidden, prefs.size]);
   useEffect(() => { if (eng.current) eng.current.setScale(SIZES[prefs.size] || SIZES.m); }, [prefs.size]);
   useEffect(() => { if (eng.current) eng.current.setCalm(prefs.calm); }, [prefs.calm]);
   useEffect(() => { if (eng.current) eng.current.setPanelOpen(!!panel); if (panel) setBubble(null); }, [panel]);

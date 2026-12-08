@@ -83,7 +83,7 @@ export function Toaster() {
 }
 
 /* ---------------- formatting ---------------- */
-export const krw = (n) => `₩${Math.round(n || 0).toLocaleString("en-US")}`;
+export const krw = (n) => { const v = Math.round(n || 0); return `${v < 0 ? "−" : ""}₩${Math.abs(v).toLocaleString("en-US")}`; };   // −₩34,000, not ₩-34,000
 export const num = (n, d = 0) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function fdate(s, withYear = false) {

@@ -52,7 +52,7 @@ export default function Quality() {
       {tab === "review" && (queue.loading && !queue.data ? <Spinner /> : !queue.data.queue.length
         ? <Card><Empty icon={LuShieldCheck} title={t("All answers reviewed")} /></Card>
         : queue.data.queue.map((q) => (
-          <Card key={q.id} className="review" title={q.text} sub={`${q.employee} · ${t(q.department)} · ${ago(q.created_at)} · ${q.provider === "pilot" ? t("pilot week") : q.provider}`}
+          <Card key={q.id} className="review" title={q.text} sub={`${q.employee} · ${t(q.department)} · ${ago(q.created_at)} · ${q.provider === "pilot" ? t("pilot week") : q.provider === "fallback" ? t("AI unavailable — answered with policy quotes") : q.provider}`}
             action={<div className="row gap"><Btn size="sm" kind="primary" icon={LuCheck} onClick={() => mark(q)}>{t("Correct")}</Btn><Btn size="sm" kind="ghost-bad" icon={LuX} onClick={() => setWrong(q)}>{t("Wrong")}</Btn></div>}>
             <Answer text={q.answer} />
             <div className="row gap wrap">

@@ -36,12 +36,14 @@ export default function Receipts() {
       <PageHead title={t("Receipts")} sub={t("Snap or upload a receipt — the AI reads it, the policy rules check it before Finance sees it")} />
       {!scan && !reading && (
         <div className="grid2 upload-row">
-          <div className={`drop ${over ? "over" : ""}`} onClick={() => fileRef.current.click()} role="button" tabIndex={0}
-            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && fileRef.current.click()}
+          {/* the drop area is a plain region (click anywhere also opens the picker); keyboard and screen-reader users get two
+              real buttons — no button inside a button */}
+          <div className={`drop ${over ? "over" : ""}`} onClick={() => fileRef.current.click()}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}>
             <LuUpload /><b>{t("Drop a receipt photo or PDF here")}</b><span className="muted small">{t("or click to choose · JPG / PNG (resized in your browser) · PDF e-receipts: hotel folios, e-tickets, invoices")}</span>
             <div className="row gap center" onClick={(e) => e.stopPropagation()}>
+              <Btn icon={LuUpload} onClick={() => fileRef.current.click()}>{t("Choose a file")}</Btn>
               <Btn icon={LuCamera} onClick={() => camRef.current.click()}>{t("Take a photo")}</Btn>
             </div>
             <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />

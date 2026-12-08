@@ -79,6 +79,11 @@ for f in (APP / "infraflow").rglob("*.py"):
 for key, msg in rules.MSG.items():
     if set(msg) != {"en", "ko", "zh"}:
         problems.append(f"rules.MSG[{key!r}] has {sorted(msg)}")
+for key, msg in rules.MSG_APPROVER.items():               # the approver's wording of the same checks
+    if set(msg) != {"en", "ko", "zh"} or key not in rules.MSG:
+        problems.append(f"rules.MSG_APPROVER[{key!r}] has {sorted(msg)} (or no MSG of that key)")
+    elif set(__import__("re").findall(r"\{(\w+)\}", msg["en"])) != set(__import__("re").findall(r"\{(\w+)\}", rules.MSG[key]["en"])):
+        problems.append(f"rules.MSG_APPROVER[{key!r}] uses other placeholders than rules.MSG")
 for kind, (subj, body) in notify.T.items():
     for part in (subj, body):
         if set(part) != {"en", "ko", "zh"}:

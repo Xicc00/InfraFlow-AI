@@ -52,6 +52,10 @@ case "$MODE" in
   ""|none|off) ;;
   *) echo "Unknown HTTPS_MODE=$MODE (use ip-cert, auto-ip, domain or leave empty)"; exit 1 ;;
 esac
+# The assistant's dsh-pet artwork (CC BY-NC-SA 4.0, non-commercial) goes into the image only when it is used: the
+# course demo. ASSISTANT_CHARACTER=simple — or no setting and DEMO_MODE=false — builds the image without it.
+CHAR="$(envval ASSISTANT_CHARACTER | tr 'A-Z' 'a-z')"; DEMO="$(envval DEMO_MODE | tr 'A-Z' 'a-z')"
+if [ "$CHAR" = simple ] || { [ -z "$CHAR" ] && [[ "$DEMO" =~ ^(false|0|no|off)$ ]]; }; then export PET_ART=0; else export PET_ART=1; fi
 # Caddy owns ports 80/443; the app is reachable only from this machine (and from Caddy over the Docker network)
 [ ${#PROFILES[@]} -gt 0 ] && export PORT=127.0.0.1:8080
 # Database: passwords for the MySQL container, created once (random; the app reads them from .env, nobody types them)

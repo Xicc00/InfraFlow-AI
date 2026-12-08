@@ -27,7 +27,8 @@ async def get_config(request, user):
     return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_locks": config.DEMO_LOCKS, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
-            "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER}
+            "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
+            "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)}}
 
 
 @api()
@@ -217,7 +218,7 @@ async def me(request, user):
     if user.get("lang") != i18n.lang():                       # e-mails go out in the language the person uses
         db.update("users", user["id"], lang=i18n.lang())
     b["notifications"] = notify.unread(user["id"])
-    if user["role"] in ("admin", "executive"):
+    if user["role"] in auth.PAY:
         b["payments"] = (db.val("SELECT COUNT(*) FROM reports WHERE status='approved'") or 0) + (db.val("SELECT COUNT(*) FROM reports WHERE advance_status='requested'") or 0)
     st = ai.status()
     delegate = db.q1("SELECT id, name FROM users WHERE id=?", user["delegate_id"]) if user.get("delegate_id") else None

@@ -222,7 +222,11 @@ def status():
 
 
 def finance_team():
-    """Who checks and pays approved reports (§3.5): the Admin desk and the Finance Director."""
-    ids = [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' AND active=1")]
+    """Who checks and pays approved reports (§3.5): Finance staff (with separation of duties) or the Admin desk, and the
+    Finance Director."""
+    from . import config
+    ids = [u["id"] for u in db.q("SELECT id FROM users WHERE role='finance' AND active=1")]
+    if not config.SEPARATE_DUTIES or not ids:
+        ids += [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' AND active=1")]
     fd = db.get_setting("finance_director_id")
     return list(dict.fromkeys(ids + ([fd] if fd else [])))

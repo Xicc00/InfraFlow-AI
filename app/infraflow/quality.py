@@ -151,7 +151,7 @@ def save_read(receipt_hash, fields, extra, model):
 def live_corrections():
     """Receipts the AI read and an employee saved: which fields did people have to correct?"""
     rows = db.q("""SELECT e.merchant, e.date, e.time, e.amount AS total, e.currency, e.category, e.city, e.nights, o.fields, o.model, e.created_at
-                   FROM expenses e JOIN ocr_reads o ON o.receipt_hash=e.receipt_hash""")
+                   FROM expenses e JOIN ocr_reads o ON o.receipt_hash=e.receipt_hash WHERE o.model != 'pdf-rules'""")   # the AI's reads only
     per = collections.Counter()
     n_fields = collections.Counter()
     receipts_clean = 0

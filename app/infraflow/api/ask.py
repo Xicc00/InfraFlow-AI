@@ -52,10 +52,11 @@ async def ask(request, user):
     text = None
     if ai.active() != "offline":
         try:
-            text, provider, ms, model = await run_in_threadpool(ai.complete, ask_prompt(question, r["chunks"]), (), False, 700, user["id"])
+            text, provider, ms, model = await run_in_threadpool(lambda: ai.complete(ask_prompt(question, r["chunks"]), (), False, 700, user["id"], interactive=True))
             mode = "ai"
         except ai.AIError as e:
             warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
+            provider = "fallback"          # AI was on but did not answer: the review queue labels these separately
     if text is None:
         text = kb.extractive_answer(question, r) or kb.not_found()
     found = not kb.NOT_FOUND_RE.search(text)

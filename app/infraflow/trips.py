@@ -56,9 +56,15 @@ def approver(user, day=None):
     return services.effective_approver(uid, day or db.today(), user["id"])
 
 
-def next_code(year):
-    rows = db.q("SELECT code FROM trip_requests WHERE code LIKE ?", f"PA-{year}-%")
-    used = [int(m.group(1)) for r in rows if (m := re.match(r"PA-\d{4}-(\d{3})$", r["code"] or ""))]
+PA_RE = re.compile(r"^PA-(\d{4})-(\d{3,6})$")        # PA-2026-101 … PA-2026-999, then PA-2026-1000 and on
+
+
+def next_code(year, conn=None):
+    """The next Pre-Approval Number of the year. Pass the transaction's connection so reading the highest number and
+    writing the next one cannot interleave with another approval."""
+    run = (lambda sql, *p: [dict(r) for r in conn.execute(sql, p).fetchall()]) if conn is not None else db.q
+    rows = run("SELECT code FROM trip_requests WHERE code LIKE ?", f"PA-{year}-%")
+    used = [int(m.group(2)) for r in rows if (m := PA_RE.match(r["code"] or ""))]
     return f"PA-{year}-{max(used, default=100) + 1:03d}"
 
 
@@ -141,8 +147,12 @@ def decide(t, user, decision, comment="", at=None):
         raise ValueError("Say why, so the employee can plan again.")
     ts = (at or db.now()).isoformat(timespec="seconds")
     if decision == "approve":
-        code = t["code"] or next_code((at or db.now()).year)
-        db.update("trip_requests", t["id"], status="approved", code=code, decided_at=ts, comment=comment or None, updated_at=ts)
+        with db.tx() as c:                     # number and approval together: two managers approving at once get two numbers
+            code = t["code"] or next_code((at or db.now()).year, c)
+            done = c.execute("UPDATE trip_requests SET status='approved', code=?, decided_at=?, comment=?, updated_at=? WHERE id=? AND status='submitted'",
+                             (code, ts, comment or None, ts, t["id"])).rowcount
+        if not done:
+            raise PermissionError("This request is not waiting for you.")
         notify.send(t["user_id"], "trip_approved", "/reports", at=at, code=code, destination=t["destination"], start=t["start_date"])
     else:
         db.update("trip_requests", t["id"], status="rejected", decided_at=ts, comment=comment, updated_at=ts)

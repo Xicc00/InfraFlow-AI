@@ -63,6 +63,8 @@ async def kb_update(request, user):
     b = await body(request)
     cols = {}
     if b.get("status") in ("active", "inactive"):
+        if b["status"] == "inactive" and d["kind"] == "policy":
+            no_demo()                           # switching the core policy off would blind the AI for every visitor
         cols["status"] = b["status"]
         if b["status"] == "active" and d["status"] != "active" and d["kind"] in ("policy", "upload"):
             try:

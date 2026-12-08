@@ -47,7 +47,8 @@ const deptName = (n) => (n || "").split(" and ").map((x) => t(x)).join(t(" and "
 const weekLabel = (x) => (x.week === "live" ? t("Since pilot") : t("Week {n}", { n: x.week }));
 
 export default function Insights() {
-  const { me } = useApp();
+  const { me, config } = useApp();
+  const vendor = config.demo_mode;      // the public demo shows the seller's view; a customer's installation its own
   const { data: d, loading, reload } = useApi("/api/insights");
   const [ai, setAi] = useState(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -60,12 +61,13 @@ export default function Insights() {
 
   return (
     <>
-      <PageHead title={t("Insights")} sub={t("Pilot {a} – {b} · {n} users in 4 departments (simulated pilot data) + live use since", { a: fdate(start), b: fdate(end, true), n: d.pilot_users })}
+      <PageHead title={t("Insights")} sub={vendor ? t("Pilot {a} – {b} · {n} users in 4 departments (simulated pilot data) + live use since", { a: fdate(start), b: fdate(end, true), n: d.pilot_users })
+        : t("Pilot {a} – {b} · {n} pilot users, then everyday use", { a: fdate(start), b: fdate(end, true), n: d.pilot_users })}
         actions={<><Btn icon={LuRefreshCw} onClick={reload}>{t("Refresh")}</Btn>{role !== "manager" && <Btn kind="primary" icon={LuSparkles} loading={aiBusy} onClick={runAI}>{t("AI recommendations")}</Btn>}</>} />
       {ai && <Card className="ai-reco" title={<><LuLightbulb /> {t("Recommendations")}</>} sub={t(ai.mode === "rules" ? "rule-based summary (AI offline)" : "written by the AI from the numbers below")}><Answer text={ai.text} /></Card>}
 
       <div className={`gonogo ${d.go ? "go" : "nogo"}`}>
-        <div><b>{t(d.go ? "GO — propose the Department Plan" : "NOT YET — keep piloting")}</b>
+        <div><b>{d.go ? (vendor ? t("GO — propose the Department Plan") : t("GO — roll out to more departments")) : t("NOT YET — keep piloting")}</b>
           <span>{d.go ? t("Start with {d} (heaviest question load), then expand department by department.", { d: deptName(d.first_department) }) : t("Fix the gaps below and re-measure.")}</span></div>
         <ul>{d.criteria.map((c) => <li key={c.label} className={c.ok ? "ok" : "bad"}>{c.ok ? "✔" : "✖"} {t(c.label, c.vars)} <b>{/^\d+ of \d+$/.test(String(c.value)) ? t("{a} of {b}", { a: String(c.value).split(" of ")[0], b: String(c.value).split(" of ")[1] }) : c.value}</b></li>)}</ul>
       </div>
@@ -111,8 +113,9 @@ export default function Insights() {
         </Card>
       </div>
 
-      <Card title={t("Where do questions concentrate?")} sub={t("Questions by department and policy section — sell the Department Plan where the load is")}>
-        <p className="lead-reco"><b>{t("Recommended first paid department: {d}.", { d: deptName(d.first_department) })}</b> {d.departments[0] && t("{q} questions ({u} per pilot user), {r}% resolved by the AI.", { q: d.departments[0].questions, u: d.departments[0].per_user ?? "—", r: d.departments[0].resolved_pct })}</p>
+      <Card title={t("Where do questions concentrate?")} sub={vendor ? t("Questions by department and policy section — sell the Department Plan where the load is")
+        : t("Questions by department and policy section — roll out next where the load is")}>
+        <p className="lead-reco"><b>{vendor ? t("Recommended first paid department: {d}.", { d: deptName(d.first_department) }) : t("Roll out next to: {d}.", { d: deptName(d.first_department) })}</b> {d.departments[0] && t("{q} questions ({u} per pilot user), {r}% resolved by the AI.", { q: d.departments[0].questions, u: d.departments[0].per_user ?? "—", r: d.departments[0].resolved_pct })}</p>
         <Heatmap rows={d.departments.map((x) => ({ ...x, name: t(x.name) }))} cols={d.topic_cols.map((c) => ({ ...c, label: c.key === "gap" ? t("Gap") : c.label, title: t(c.title), short: getLang() === "en" ? (c.title || "").split(" ")[0] : t(c.title).split(/[（(]/)[0].trim() }))} get={(r, key) => r.topics[key]} rowLabel={t("Department")} />
         <table className="tbl compact">
           <thead><tr><th>{t("Department")}</th><th className="r">{t("Pilot users")}</th><th className="r">{t("Questions")}</th><th className="r">{t("Per user")}</th><th className="r">{t("Resolved by AI")}</th><th className="r">{t("Unanswered")}</th><th className="r">{t("CSAT")}</th><th className="r">{t("Admin hours saved")}</th></tr></thead>
@@ -137,7 +140,8 @@ export default function Insights() {
         </Card>
       </div>
       {role !== "manager" && <Calculator reduction={k.tally_reduction} />}
-      <p className="muted small">{t("Business value used in the pricing: {m} Admin minutes per resolved question · Department Plan {p} per department per month.", { m: d.min_per_question, p: krw(300000) })}</p>
+      <p className="muted small">{vendor ? t("Business value used in the pricing: {m} Admin minutes per resolved question · Department Plan {p} per department per month.", { m: d.min_per_question, p: krw(300000) })
+        : t("Value used in these numbers: {m} Admin minutes saved per resolved question.", { m: d.min_per_question })}</p>
     </>
   );
 }

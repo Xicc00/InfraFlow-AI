@@ -24,7 +24,13 @@ import jwt
 from . import config, db
 from .config import SECRET_KEY, TOKEN_HOURS
 
-ROLES = ("employee", "manager", "admin", "executive")
+ROLES = ("employee", "manager", "admin", "executive", "finance", "auditor")
+# Who may do what with money (config.SEPARATE_DUTIES): pay = mark paid, return to the employee, pay advances, enter
+# exchange rates; finance_view = see the payment queue and export payroll/accounting files; read_all = look at settings,
+# the audit trail and every report without changing anything.
+PAY = ("finance",) if config.SEPARATE_DUTIES else ("admin", "executive", "finance")
+FINANCE_VIEW = ("finance", "executive", "auditor") + (() if config.SEPARATE_DUTIES else ("admin",))
+READ_ALL = ("admin", "executive", "auditor")
 ITER = 600_000
 _DUMMY = None
 

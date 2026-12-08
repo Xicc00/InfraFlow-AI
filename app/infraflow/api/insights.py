@@ -8,7 +8,7 @@ from ..config import COMPANY
 from .common import api, body, R
 
 
-@api("admin", "executive", "manager")
+@api("admin", "executive", "manager", "auditor", "finance")
 async def insights(request, user):
     return analytics.compute()
 

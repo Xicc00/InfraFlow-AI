@@ -21,7 +21,7 @@ export function SecurityCard() {
           <dt>{t("Last 24 h")}</dt><dd>{t("{f} failed sign-ins · {l} lockouts in 7 days", { f: s.throttle.failed_24h, l: s.throttle.lockouts_7d })}</dd>
           <dt>{t("Receipt images")}</dt><dd>{t("signed links that expire after {h} h", { h: s.files.link_hours })}</dd>
           <dt>{t("Accounts")}</dt><dd>{t("{a} active · {d} deactivated", { a: s.accounts.active, d: s.accounts.deactivated })}</dd>
-          <dt>{t("Two-step sign-in")}</dt><dd>{t("{n} people use it", { n: s.mfa.on })}{s.mfa.required_roles.length > 0
+          <dt>{t("Two-step sign-in")}</dt><dd>{t("on for {n} of {total} active accounts", { n: s.mfa.on, total: s.accounts.active })}{s.mfa.required_roles.length > 0
             && <div className="muted small">{t("required for: {roles}", { roles: s.mfa.required_roles.map((r) => t(ROLE_NAMES[r] || r)).join(", ") })}</div>}</dd>
           <dt>{t("Requests")}</dt><dd>{t("{u} per person and {a} per public address per minute", { u: s.requests.per_user_min, a: s.requests.per_address_min })}</dd>
         </dl>
@@ -80,7 +80,7 @@ export function PlanCard() {
           </div>
           <p className="muted small">{t("AI calls in the last months: {list}. Estimated model cost: {a} per answer, {b} per receipt read (AI_COST_TEXT_KRW, AI_COST_VISION_KRW).", {
             list: p.usage.history.map((h) => `${h.month} ${num(h.ai_text + h.ai_vision)}`).join(" · "), a: krw(p.cost.text_krw), b: krw(p.cost.vision_krw) })}
-            {" "}{t("{n} people signed in this month.", { n: p.usage.active_people })}</p>
+            {" "}{t("Signed in this month: {n}.", { n: p.usage.active_people })}</p>
         </>
       )}
     </Card>

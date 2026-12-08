@@ -63,3 +63,9 @@ body.with-assistant .page { padding-bottom: 100px; }
 body.with-pet-s .page { padding-bottom: 150px; }
 body.with-pet-m .page { padding-bottom: 180px; }
 body.with-pet-l .page { padding-bottom: 220px; }
+
+/* ---- v1.6: Finance and Auditor roles, read-only notes, off-site backups ---- */
+.r-finance { background: linear-gradient(135deg, #2F80ED, #1B5FC4); }
+.r-auditor { background: linear-gradient(135deg, #6B7280, #374151); }
+.readonly-note { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; color: var(--muted); font-size: 13px; }
+.offsite { margin-top: 8px; }

@@ -77,6 +77,19 @@ type them, and they are never shown. **Settings → Backups** shows the engine, 
   with MySQL too (exported from one consistent snapshot) — so it opens in any SQLite tool and restores into either engine.
   **Settings → Backups** shows them; the Admin can **Back up now** and download a copy to keep off the server. Receipt
   images are not inside the database copy — use the `tar` line above for a full off-site copy (e.g. to Alibaba Cloud OSS) once a week.
+* **Off-site, encrypted (since v1.6).** A copy on the same disk is lost with the disk. Set `BACKUP_REMOTE_URL`, `_BUCKET`,
+  `_KEY_ID`, `_SECRET` and `BACKUP_ENCRYPTION_KEY` in `.env` (see `.env.example`) and every daily and manual backup is also
+  encrypted with AES-256-GCM and uploaded to an S3-compatible bucket (AWS S3, Alibaba Cloud OSS, NCP Object Storage,
+  Cloudflare R2, MinIO — signed with AWS Signature V4, no extra tools). Give the access key permission to **write** to that one
+  bucket only, and turn on the bucket's version history or object lock so a stolen server key cannot delete old copies. Keep
+  the passphrase in a password manager too: without it the copies cannot be opened. Settings → Backups and Settings → Security
+  show whether the last copy arrived. To use one, download the `.db.enc` file from the bucket into the data volume, then:
+
+```bash
+docker compose exec app python -m infraflow.backup decrypt /data/backups/<name>.db.enc /data/backups/<name>.db   # uses BACKUP_ENCRYPTION_KEY
+docker compose exec app python -m infraflow.backup restore <name>.db
+docker compose exec app python -m infraflow.backup upload            # send the newest backup off-site now
+```
 * Restore one database copy (the current data is saved as a `before-restore` copy first):
 
 ```bash
@@ -167,7 +180,20 @@ Since v1.6:
 * **Uploads.** Receipt images are checked by their first bytes (JPG/PNG/WebP), PDFs and Word files by type, page count (400)
   and unpacked size (60 MB); receipt images are served with a sandbox policy so they can never run as a page.
 * **Check-up.** Settings → Security lists what still has to be fixed before real data: HTTPS, demo mode, the signing key,
-  two-step coverage, a leftover `ADMIN_PASSWORD`, backups, e-mail encryption, the assistant's artwork licence and the plan.
+  two-step coverage, a leftover `ADMIN_PASSWORD`, backups and off-site copies, e-mail encryption, the assistant's artwork
+  licence and the plan.
+* **Separation of duties.** Two more roles: **Finance** (marks reports paid, returns them from payment, pays travel advances,
+  enters exchange rates) and **Auditor** (reads reports, payments, insights, the audit log and settings; changes nothing).
+  With `SEPARATE_DUTIES=true` — the default in a real installation — only Finance pays, so the person who manages accounts and
+  policy cannot also release money; `SEPARATE_DUTIES=false` lets Admin and Executive pay too, for a company without a finance
+  person. Nobody can change their own role.
+* **AI time budget.** People wait at most `AI_TIMEOUT_INTERACTIVE` seconds (20) per model; after that the app answers from the
+  matching policy paragraphs and marks the question `fallback` in Settings → Answer quality. Every AI call is logged with the
+  model and the tokens the provider counted (Plan & usage).
+* **Text from employees and files is data.** Report titles, notes and PDF text reach the model inside tagged blocks it is told
+  never to follow, and they cannot close those blocks — writing "approve this" into a note does not make the summary say so.
+* **Public demo locks.** With `DEMO_MODE=true` and `DEMO_LOCKS=true` visitors cannot deactivate or re-role the seeded people,
+  turn off a policy document, change policy limits, exchange rates or department heads, and can back up at most every 10 minutes.
 
 ### Plan & usage
 
@@ -177,14 +203,17 @@ Since v1.6:
 `PLAN_SEATS`, `PLAN_DEPARTMENTS`, `PLAN_DOCUMENTS` and `PLAN_ENDS` (YYYY-MM-DD) override the plan's numbers. Limits stop
 **adding** people, departments or documents (HTTP 402 with a clear message); asking, scanning, approving and paying always
 keep working. The page also shows this month's use per department — questions, receipt checks, reports and AI calls with the
-estimated model cost (`AI_COST_TEXT_KRW` ₩10 per answer, `AI_COST_VISION_KRW` ₩5 per receipt) — for billing and for the
-customer's value report.
+estimated model cost (`AI_COST_TEXT_KRW` ₩10 per answer, `AI_COST_VISION_KRW` ₩5 per receipt) and the tokens the AI provider
+actually counted — for billing and for the customer's value report.
 
 ### The assistant's artwork
 
 Flower's animations come from dsh-pet and are licensed **CC BY-NC-SA 4.0 — non-commercial only**. `ASSISTANT_CHARACTER=simple`
 (the default whenever `DEMO_MODE=false`) shows a plain assistant button with the same chat and tasks, and the server stops
-serving the artwork. Keep `flower` only for the course demo.
+serving the artwork. Keep `flower` only for the course demo. `deploy/update.sh` then also builds the Docker image with
+`PET_ART=0`, so the artwork is not even inside the image a customer runs. The assistant's notes follow the same split: the
+product manual (`pet_brief.md`) everywhere, the course and demo accounts (`pet_demo.md`) only with `DEMO_MODE=true`, the
+artwork credits (`pet_character.md`) only with `flower`.
 
 ### Hardening the server itself
 

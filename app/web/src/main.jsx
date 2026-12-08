@@ -28,16 +28,18 @@ const NAV = [
   { group: "Workspace", items: [
     ["home", "Home", LuHouse], ["ask", "Ask AI", LuMessagesSquare], ["receipts", "Receipts", LuReceipt, "inbox"],
     ["reports", "Reports", LuFileText, "decisions"], ["requests", "My requests", LuInbox, "answers"]] },
-  { group: "Approve", roles: ["manager", "executive", "admin"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
+  { group: "Approve", roles: ["manager", "executive", "admin", "finance"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
   { group: "Admin desk", roles: ["admin"], items: [["desk", "Tickets", LuInbox, "tickets"], ["knowledge", "Knowledge base", LuBookOpen],
     ["quality", "Answer quality", LuShieldCheck, "review"]] },
-  { group: "Management", roles: ["admin", "executive", "manager"], items: [["insights", "Insights", LuChartColumn],
-    ["payments", "Payments", LuBanknote, "payments", ["admin", "executive"]], ["settings", "Settings", LuSettings, null, ["admin", "executive"]]] },
+  { group: "Management", roles: ["admin", "executive", "manager", "finance", "auditor"], items: [["insights", "Insights", LuChartColumn],
+    ["payments", "Payments", LuBanknote, "payments", "finance_view"], ["settings", "Settings", LuSettings, null, ["admin", "executive", "auditor"]]] },
 ];
-const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights" };
+const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights" };
+/* Who sees Payments follows the server's separation of duties (config.duties.finance_view). */
+const roleOk = (allowed, role, duties) => !allowed || (allowed === "finance_view" ? (duties?.finance_view || ["admin", "executive", "finance", "auditor"]) : allowed).includes(role);
 /* Pages a role may open: the same list the sidebar shows. A typed URL for any other page goes to the role's start page. */
-const pagesFor = (role) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
-  .flatMap((g) => g.items.filter((it) => !it[4] || it[4].includes(role)).map((it) => it[0]))]);
+const pagesFor = (role, duties) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
+  .flatMap((g) => g.items.filter((it) => roleOk(it[4], role, duties)).map((it) => it[0]))]);
 function Redirect({ to }) { useEffect(() => { go(to); }, [to]); return null; }
 
 /* A page that fails to render shows a message in its own area; the menu and the rest of the app keep working. */
@@ -170,7 +172,7 @@ function Login({ config, onLogin, lang, onLang }) {
 }
 
 function Sidebar({ open, onClose }) {
-  const { me, page, logout, lang, changeLang } = useApp();
+  const { me, page, logout, lang, changeLang, config } = useApp();
   const u = me.user;
   const nav = useRef(null);
   const [ind, setInd] = useState(null);
@@ -195,7 +197,7 @@ function Sidebar({ open, onClose }) {
           {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
             <div key={g.group} className="nav-g">
               <div className="nav-h">{t(g.group)}</div>
-              {g.items.filter((it) => !it[4] || it[4].includes(u.role)).map(([k, label, I, badge]) => (
+              {g.items.filter((it) => roleOk(it[4], u.role, config.duties)).map(([k, label, I, badge]) => (
                 <a key={k} href={`#/${k}`} className={page === k ? "on" : ""} onClick={onClose}>
                   <I /><span>{t(label)}</span>{badge && me.badges[badge] ? <span className="badge">{me.badges[badge]}</span> : null}
                 </a>
@@ -256,7 +258,7 @@ function App() {
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
   const Page = PAGES[route.page] || Home;
-  const allowed = pagesFor(me.user.role).has(route.page);
+  const allowed = pagesFor(me.user.role, config.duties).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
   // REQUIRE_2FA: this role signs in with a code from an authenticator app — set it up before anything else
   const blocked = me.user.mfa_setup_required;          // nothing else opens until it is set up (the server refuses it too)

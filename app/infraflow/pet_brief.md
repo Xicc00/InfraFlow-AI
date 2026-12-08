@@ -23,6 +23,9 @@ the policy section, and when the documents don't cover a question the AI says so
   exchange rates, notifications, jobs, security, backups, HTTPS certificate).
 - Executive: "Insights" (KPIs, department insights), approvals above ₩5 million, "Payments".
 - Department Head: second approval step for ₩1–5 million reports.
+- Finance (when duties are separated): "Payments" — checks approved reports, returns them or marks them paid with the
+  payroll run, pays travel advances, exports payroll and accounting files, enters exchange rates.
+- Auditor: reads every report, the payment queue, "Insights" and "Settings" (with the audit trail), and changes nothing.
 The app speaks English, Korean and Chinese (switch at the bottom left).
 Forgotten password: an Admin uses "Reset password" in "Settings". Two-step sign-in: "My account" (key icon next to Sign out).
 

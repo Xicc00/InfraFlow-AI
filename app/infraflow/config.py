@@ -79,6 +79,16 @@ BACKUPS = env_bool("BACKUPS", True)
 BACKUP_DIR = DATA_DIR / "backups"
 BACKUP_HOUR = env_int("BACKUP_HOUR", 3)                  # business time (KST)
 BACKUP_KEEP = env_int("BACKUP_KEEP", 14)
+# Encrypted off-site copies (offsite.py): any S3-compatible bucket (AWS S3, Alibaba Cloud OSS, MinIO …). Nothing is
+# uploaded without BACKUP_ENCRYPTION_KEY (AES-256-GCM; keep the passphrase somewhere other than this server).
+BACKUP_ENCRYPTION_KEY = env("BACKUP_ENCRYPTION_KEY")
+BACKUP_REMOTE_URL = env("BACKUP_REMOTE_URL")            # e.g. https://oss-ap-northeast-2.aliyuncs.com
+BACKUP_REMOTE_BUCKET = env("BACKUP_REMOTE_BUCKET")
+BACKUP_REMOTE_REGION = env("BACKUP_REMOTE_REGION", "ap-northeast-2")
+BACKUP_REMOTE_KEY_ID = env("BACKUP_REMOTE_KEY_ID")
+BACKUP_REMOTE_SECRET = env("BACKUP_REMOTE_SECRET")
+BACKUP_REMOTE_PREFIX = env("BACKUP_REMOTE_PREFIX", "infraflow/")
+BACKUP_REMOTE_PATH_STYLE = env_bool("BACKUP_REMOTE_PATH_STYLE", False)   # true for MinIO-style https://host/bucket/key
 # Approvals (§3.1): escalate to the approver's manager after this many business days; remind one day before
 AUTO_ESCALATE = env_bool("AUTO_ESCALATE", True)
 ESCALATE_AFTER_DAYS = env_int("ESCALATE_AFTER_DAYS", 3)

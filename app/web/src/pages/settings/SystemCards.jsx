@@ -69,22 +69,34 @@ export function PlanCard() {
           <div className="tbl-scroll">
             <table className="tbl compact usage-tbl">
               <thead><tr><th>{t("Department")}</th><th className="r">{t("People")}</th><th className="r">{t("Questions")}</th><th className="r">{t("Receipt checks")}</th>
-                <th className="r">{t("Reports")}</th><th className="r">{t("AI calls")}</th><th className="r">{t("AI cost (est.)")}</th></tr></thead>
+                <th className="r">{t("Reports")}</th><th className="r">{t("AI calls")}</th><th className="r">{t("Tokens")}</th><th className="r">{t("AI cost (est.)")}</th></tr></thead>
               <tbody>{p.usage.departments.map((d) => (
                 <tr key={d.department}><td>{t(d.department)}</td><td className="r">{num(d.people)}</td><td className="r">{num(d.questions)}</td><td className="r">{num(d.receipts)}</td>
-                  <td className="r">{num(d.reports)}</td><td className="r">{num(d.ai_text + d.ai_vision)}</td><td className="r">{krw(d.ai_cost_krw)}</td></tr>))}</tbody>
+                  <td className="r">{num(d.reports)}</td><td className="r">{num(d.ai_text + d.ai_vision)}</td><td className="r">{num(d.tokens)}</td><td className="r">{krw(d.ai_cost_krw)}</td></tr>))}</tbody>
               <tfoot><tr><td><b>{t("This month")}</b> <span className="muted small">{p.usage.month}</span></td><td className="r">{num(p.items.seats.used)}</td>
                 <td className="r">{num(p.usage.total.questions)}</td><td className="r">{num(p.usage.total.receipts)}</td><td className="r">{num(p.usage.total.reports)}</td>
-                <td className="r">{num(p.usage.total.ai_text + p.usage.total.ai_vision)}</td><td className="r"><b>{krw(p.usage.total.ai_cost_krw)}</b></td></tr></tfoot>
+                <td className="r">{num(p.usage.total.ai_text + p.usage.total.ai_vision)}</td><td className="r">{num(p.usage.total.tokens)}</td><td className="r"><b>{krw(p.usage.total.ai_cost_krw)}</b></td></tr></tfoot>
             </table>
           </div>
-          <p className="muted small">{t("AI calls in the last months: {list}. Estimated model cost: {a} per answer, {b} per receipt read (AI_COST_TEXT_KRW, AI_COST_VISION_KRW).", {
-            list: p.usage.history.map((h) => `${h.month} ${num(h.ai_text + h.ai_vision)}`).join(" · "), a: krw(p.cost.text_krw), b: krw(p.cost.vision_krw) })}
+          <p className="muted small">{t("AI calls in the last months: {list}. Tokens are counted by the AI provider; the cost is estimated at {a} per answer and {b} per receipt read (AI_COST_TEXT_KRW, AI_COST_VISION_KRW).", {
+            list: p.usage.history.map((h) => `${h.month} ${num(h.ai_text + h.ai_vision)} (${num(h.tokens_in + h.tokens_out)} ${t("tokens")})`).join(" · "), a: krw(p.cost.text_krw), b: krw(p.cost.vision_krw) })}
             {" "}{t("Signed in this month: {n}.", { n: p.usage.active_people })}</p>
         </>
       )}
     </Card>
   );
+}
+
+/* Encrypted copies off the server (offsite.py): where they go and whether the last one arrived. */
+function OffsiteLine({ o }) {
+  if (!o) return null;
+  const last = o.last;
+  if (!o.configured) return <p className="small warn-c offsite">{o.partly ? t("Off-site copies: the settings are incomplete — BACKUP_REMOTE_URL, _BUCKET, _KEY_ID, _SECRET and BACKUP_ENCRYPTION_KEY are all needed.")
+    : t("Off-site copies: not set up — backups stay on this server (BACKUP_REMOTE_*, BACKUP_ENCRYPTION_KEY).")}</p>;
+  return (
+    <p className="small offsite">{t("Off-site, encrypted (AES-256):")} <b>{o.target}</b>{" · "}
+      {!last ? t("no copy yet") : last.ok ? <>{t("last copy")} {ago(last.at)} <Pill kind="ok">{t("uploaded")}</Pill></>
+        : <><Pill kind="bad">{t("failed")}</Pill> <span className="bad-c">{last.error}</span></>}</p>);
 }
 
 export function BackupsCard({ admin }) {
@@ -107,6 +119,7 @@ export function BackupsCard({ admin }) {
                 {admin && b.download && <button className="icon-btn" onClick={() => download(x.name)} title={t("Download")} aria-label={t("Download")}><LuDownload /></button>}</li>))}
           </ul>
           {admin && !b.download && <p className="muted small">{t("Downloading a backup is switched off in the public demo: it would contain every visitor's data.")}</p>}
+          <OffsiteLine o={b.offsite} />
           {!b.enabled && <p className="warn-c small">{t("Daily backups are switched off (BACKUPS=false).")}</p>}
         </>)}
     </Card>

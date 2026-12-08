@@ -14,6 +14,7 @@ TEXTS = {
     "mfa": ("Two-step sign-in", "{on} of {total} Admins and executives use two-step sign-in.", "{on} of {total} Admins and executives use two-step sign-in. Ask the others to turn it on under My account (REQUIRE_2FA=admin,executive makes it compulsory)."),
     "admin_password": ("First admin password", "No admin password is kept in .env.", "ADMIN_PASSWORD is still in .env. Sign in, change the password under My account, then remove it from .env."),
     "backups": ("Backups", "The last backup is {hours} h old.", "No backup in the last 30 hours. Check BACKUPS=true and Settings → Backups, and copy backups off the server regularly."),
+    "offsite": ("Off-site backups", "An encrypted copy went to {target} {hours} h ago.", "Backups stay on this server only: a lost disk or server takes them along. Set BACKUP_REMOTE_* and BACKUP_ENCRYPTION_KEY (docs/DEPLOY.md, Backups)."),
     "smtp": ("E-mail", "Notification e-mails are sent encrypted ({mode}).", "Notification e-mails are sent without encryption (SMTP_SECURITY=none). Use starttls or ssl."),
     "assistant": ("Assistant artwork", "The assistant uses the plain button (no third-party artwork).", "The assistant's animations are licensed for non-commercial use only (CC BY-NC-SA 4.0). Set ASSISTANT_CHARACTER=simple for a paying customer."),
     "plan": ("Plan", "{name}: within its limits.", "{name}: a limit is reached or the plan has ended — see Plan & usage."),
@@ -44,6 +45,12 @@ def checklist(request=None):
     last = st["last"]["created_at"] if st["last"] else None
     age = (db.now() - dt.datetime.fromisoformat(last.replace("Z", ""))).total_seconds() / 3600 if last else None
     out.append(_item("backups", "ok" if st["enabled"] and age is not None and age <= 30 else "warn", hours=round(age) if age is not None else "—"))
+    from . import offsite
+    off = offsite.status()
+    last_off = off["last"] or {}
+    off_age = ((db.now() - dt.datetime.fromisoformat(last_off["at"])).total_seconds() / 3600) if last_off.get("ok") and last_off.get("at") else None
+    out.append(_item("offsite", "ok" if off["configured"] and off_age is not None and off_age <= 30 else ("info" if config.DEMO_MODE else "warn"),
+                     target=off["target"] or "—", hours=round(off_age) if off_age is not None else "—"))
     if config.SMTP_HOST:
         out.append(_item("smtp", "bad" if config.SMTP_SECURITY == "none" else "ok", mode=config.SMTP_SECURITY))
     out.append(_item("assistant", "ok" if config.ASSISTANT_CHARACTER != "flower" else ("info" if config.DEMO_MODE else "bad")))

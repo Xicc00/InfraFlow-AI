@@ -63,7 +63,7 @@ export default function Insights() {
     <>
       <PageHead title={t("Insights")} sub={vendor ? t("Pilot {a} – {b} · {n} users in 4 departments (simulated pilot data) + live use since", { a: fdate(start), b: fdate(end, true), n: d.pilot_users })
         : t("Pilot {a} – {b} · {n} pilot users, then everyday use", { a: fdate(start), b: fdate(end, true), n: d.pilot_users })}
-        actions={<><Btn icon={LuRefreshCw} onClick={reload}>{t("Refresh")}</Btn>{role !== "manager" && <Btn kind="primary" icon={LuSparkles} loading={aiBusy} onClick={runAI}>{t("AI recommendations")}</Btn>}</>} />
+        actions={<><Btn icon={LuRefreshCw} onClick={reload}>{t("Refresh")}</Btn>{(role === "admin" || role === "executive") && <Btn kind="primary" icon={LuSparkles} loading={aiBusy} onClick={runAI}>{t("AI recommendations")}</Btn>}</>} />
       {ai && <Card className="ai-reco" title={<><LuLightbulb /> {t("Recommendations")}</>} sub={t(ai.mode === "rules" ? "rule-based summary (AI offline)" : "written by the AI from the numbers below")}><Answer text={ai.text} /></Card>}
 
       <div className={`gonogo ${d.go ? "go" : "nogo"}`}>

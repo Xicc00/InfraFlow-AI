@@ -12,8 +12,9 @@ const auditDetail = (d) => {
 };
 
 export default function Settings() {
-  const { me, refresh } = useApp();
+  const { me, refresh, config } = useApp();
   const admin = me.user.role === "admin";
+  const canRates = (config.duties?.pay || ["admin", "executive", "finance"]).includes(me.user.role);   // with separated duties: Finance only
   const ai = useApi("/api/admin/ai");
   const users = useApi("/api/admin/users");
   const audit = useApi("/api/admin/audit");
@@ -140,7 +141,7 @@ export default function Settings() {
       </Card>
       <LimitsCard admin={admin} />
       <div className="grid2">
-        <RatesCard admin={admin} />
+        <RatesCard admin={canRates} />
         <div className="stack"><NotificationsCard admin={admin} /><JobsCard admin={admin} /></div>
       </div>
       <div className="grid2">

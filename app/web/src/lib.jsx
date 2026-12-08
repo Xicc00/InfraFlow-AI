@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { getLang, t as tr } from "./i18n.js";
+import { getLang, t as tr, tm } from "./i18n.js";
 
 /* ---------------- API ----------------
    The session lives in an HttpOnly cookie the server sets at sign-in: no script (and so no injected script) can read it.
@@ -106,7 +106,7 @@ export function ago(s) {
   const d = Math.round(h / 24);
   return d < 14 ? tr("{n}d ago", { n: d }) : fdate(s);
 }
-export const ROLE_LABEL = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
+export const ROLE_LABEL = { employee: tm("Employee"), manager: tm("Manager"), admin: tm("Admin desk"), executive: tm("Executive"), finance: tm("Finance"), auditor: tm("Auditor") };
 export const REC = {
   approve: { label: "Approve", cls: "ok", text: "All lines pass the policy checks." },
   review: { label: "Review", cls: "warn", text: "Within policy except the warnings below." },

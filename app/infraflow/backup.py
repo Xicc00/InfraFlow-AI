@@ -17,7 +17,7 @@ import os
 import re
 import sqlite3
 
-from . import config, db
+from . import config, db, offsite
 
 log = logging.getLogger("infraflow.backup")
 NAME_RE = re.compile(r"^infraflow-(\d{8}-\d{6})-([a-z0-9-]{1,40})\.db$")
@@ -43,6 +43,8 @@ def create(label="manual"):
     os.replace(tmp, path)
     prune()
     log.info("backup written: %s (%.1f kB)", name, path.stat().st_size / 1024)
+    if label in ("daily", "manual") and offsite.configured():
+        offsite.upload(path)                  # encrypted copy off the server; a failure is shown in Settings, the local copy stays
     return info(path)
 
 
@@ -106,7 +108,7 @@ def status():
     last = items[0] if items else None
     return {"enabled": config.BACKUPS, "hour": config.BACKUP_HOUR, "keep": config.BACKUP_KEEP, "last": last, "items": items[:20],
             "count": len(items), "total_size": sum(b["size"] for b in items), "schema_version": db.version(), "database": _db_info(),
-            "download": not config.DEMO_LOCKS}
+            "download": not config.DEMO_LOCKS, "offsite": offsite.status()}
 
 
 def restore(name_or_path):
@@ -144,8 +146,21 @@ def main(argv=None):
     elif args[:1] == ["restore"] and len(args) == 2:
         counts = restore(args[1])
         print(f"Restored {sum(counts.values())} rows in {len(counts)} tables. Restart the app: docker compose restart app")
+    elif args[:1] == ["decrypt"] and len(args) == 3:          # an off-site copy back into a SQLite file you can restore
+        import pathlib
+        if not config.BACKUP_ENCRYPTION_KEY:
+            print("Set BACKUP_ENCRYPTION_KEY (the passphrase the copy was made with).")
+            return 2
+        pathlib.Path(args[2]).write_bytes(offsite.decrypt(pathlib.Path(args[1]).read_bytes(), config.BACKUP_ENCRYPTION_KEY))
+        print(f"Decrypted to {args[2]} — restore it with: python -m infraflow.backup restore {args[2]}")
+    elif args[:1] == ["upload"]:                              # send the newest backup off-site now
+        items = listing()
+        if not items or not offsite.configured():
+            print("No backup yet, or the off-site settings (BACKUP_REMOTE_*, BACKUP_ENCRYPTION_KEY) are incomplete.")
+            return 2
+        print(offsite.upload(config.BACKUP_DIR / items[0]["name"]))
     else:
-        print("usage: python -m infraflow.backup [list | create [label] | restore <backup name or file>]")
+        print("usage: python -m infraflow.backup [list | create [label] | restore <backup name or file> | upload | decrypt <file.enc> <out.db>]")
         return 2
     return 0
 

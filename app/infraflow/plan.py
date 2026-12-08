@@ -99,35 +99,39 @@ def usage(months: int = 3) -> dict:
     today = db.today()
     start = month_start(today)
     since = start.isoformat()
-    depts = {d["id"]: {"department": d["name"], "people": 0, "ai_text": 0, "ai_vision": 0, "questions": 0, "receipts": 0, "reports": 0}
-             for d in db.q("SELECT id, name FROM departments ORDER BY id")}
-    other = {"department": "No department", "people": 0, "ai_text": 0, "ai_vision": 0, "questions": 0, "receipts": 0, "reports": 0}
+    blank = {"people": 0, "ai_text": 0, "ai_vision": 0, "tokens": 0, "questions": 0, "receipts": 0, "reports": 0}
+    depts = {d["id"]: {"department": d["name"], **blank} for d in db.q("SELECT id, name FROM departments ORDER BY id")}
+    other = {"department": "No department", **blank}
 
     def row(did):
         return depts.get(did, other)
     for r in db.q("SELECT department_id AS d, COUNT(*) AS n FROM users WHERE active=1 GROUP BY department_id"):
         row(r["d"])["people"] = r["n"]
-    for r in db.q("SELECT department_id AS d, kind, COUNT(*) AS n FROM ai_usage WHERE created_at>=? GROUP BY department_id, kind", since):
+    for r in db.q("""SELECT department_id AS d, kind, COUNT(*) AS n, COALESCE(SUM(tokens_in),0) + COALESCE(SUM(tokens_out),0) AS t
+                     FROM ai_usage WHERE created_at>=? GROUP BY department_id, kind""", since):
         row(r["d"])["ai_vision" if r["kind"] == "vision" else "ai_text"] += r["n"]
+        row(r["d"])["tokens"] += int(r["t"] or 0)
     for r in db.q("SELECT department_id AS d, COUNT(*) AS n FROM questions WHERE created_at>=? AND provider!='pilot' GROUP BY department_id", since):
         row(r["d"])["questions"] = r["n"]
     for r in db.q("SELECT department_id AS d, COUNT(*) AS n FROM checks_log WHERE created_at>=? GROUP BY department_id", since):
         row(r["d"])["receipts"] = r["n"]
     for r in db.q("SELECT department_id AS d, COUNT(*) AS n FROM reports WHERE submitted_at>=? GROUP BY department_id", since):
         row(r["d"])["reports"] = r["n"]
-    rows = list(depts.values()) + ([other] if any(other[k] for k in ("people", "ai_text", "ai_vision", "questions", "receipts", "reports")) else [])
+    rows = list(depts.values()) + ([other] if any(other[k] for k in blank) else [])
     for r in rows:
         r["ai_cost_krw"] = r["ai_text"] * config.AI_COST_TEXT_KRW + r["ai_vision"] * config.AI_COST_VISION_KRW
     history = []
     m = start
     for _ in range(months):
         nxt = (m + dt.timedelta(days=32)).replace(day=1)
-        n = {r["kind"]: r["n"] for r in db.q("SELECT kind, COUNT(*) AS n FROM ai_usage WHERE created_at>=? AND created_at<? GROUP BY kind",
-                                               m.isoformat(), nxt.isoformat())}
+        rows_m = db.q("""SELECT kind, COUNT(*) AS n, COALESCE(SUM(tokens_in),0) AS ti, COALESCE(SUM(tokens_out),0) AS tout
+                         FROM ai_usage WHERE created_at>=? AND created_at<? GROUP BY kind""", m.isoformat(), nxt.isoformat())
+        n = {r["kind"]: r["n"] for r in rows_m}
         history.append({"month": m.strftime("%Y-%m"), "ai_text": n.get("text", 0), "ai_vision": n.get("vision", 0),
+                        "tokens_in": sum(int(r["ti"] or 0) for r in rows_m), "tokens_out": sum(int(r["tout"] or 0) for r in rows_m),
                         "ai_cost_krw": n.get("text", 0) * config.AI_COST_TEXT_KRW + n.get("vision", 0) * config.AI_COST_VISION_KRW})
         m = (m - dt.timedelta(days=1)).replace(day=1)
-    total = {k: sum(r[k] for r in rows) for k in ("ai_text", "ai_vision", "questions", "receipts", "reports", "ai_cost_krw")}
+    total = {k: sum(r[k] for r in rows) for k in ("ai_text", "ai_vision", "tokens", "questions", "receipts", "reports", "ai_cost_krw")}
     active_month = db.val("SELECT COUNT(DISTINCT user_id) FROM audit WHERE action='login' AND created_at>=?", since) or 0
     return {"month": start.strftime("%Y-%m"), "departments": rows, "total": total, "history": history, "active_people": active_month}
 

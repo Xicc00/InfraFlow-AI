@@ -3,11 +3,13 @@ import { useState } from "react";
 import { LuBanknote, LuDownload, LuUndo2, LuHandCoins, LuCheck } from "react-icons/lu";
 import { api, downloadFile, fdate, go, krw, num, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Stat, Tabs } from "../ui.jsx";
+import { RatesCard } from "./settings/SystemCards.jsx";
 
 /* Finance: after the last approval, Finance checks receipts and amounts and pays with payroll on the 25th (§3.5, §12).
    Nothing is "paid" until Finance confirms it here. */
 export default function Payments() {
-  const { refresh, config } = useApp();
+  const { refresh, config, me } = useApp();
+  const canPay = (config.duties?.pay || ["admin", "executive", "finance"]).includes(me.user.role);   // Auditors and, with separated duties, the Admin desk only look
   const { data, error, setData, reload } = useApi("/api/payments");
   const [tab, setTab] = useState("pay");
   const [sel, setSel] = useState([]);
@@ -33,6 +35,7 @@ export default function Payments() {
   return (
     <>
       <PageHead title={t("Payments")} sub={t("Approved reports are checked by Finance and paid with payroll on the 25th; corporate-card lines and travel advances are deducted (§3.5, §12, §14).")} />
+      {!canPay && <p className="readonly-note"><Pill kind="info">{t("read-only")}</Pill> {t("Only Finance marks reports paid, returns them or pays advances (separation of duties). You can look and export.")}</p>}
       <div className="stats3">
         <Stat icon={LuBanknote} label={t("Ready to pay")} value={all.length} sub={t("{amt} in total", { amt: krw(due) })} />
         <Stat icon={LuHandCoins} label={t("Advance requests")} value={open} sub={t("paid, not settled yet: {n}", { n: data.advances.filter((a) => a.advance_status === "paid").length })} />
@@ -47,26 +50,27 @@ export default function Payments() {
             action={<div className="row gap wrap">
               <Btn size="sm" icon={LuDownload} onClick={() => csv("payroll", `date=${g.pay_date}`)}>{t("Payroll file")}</Btn>
               <Btn size="sm" icon={LuDownload} onClick={() => csv("lines", `date=${g.pay_date}`)}>{t("Accounting lines")}</Btn>
-              <Btn size="sm" kind="primary" loading={busy} disabled={!chosen.length} onClick={() => pay(chosen, g.pay_date)}>{chosen.length ? t("Mark {n} as paid", { n: chosen.length }) : t("Select reports to pay")}</Btn>
+              {canPay && <Btn size="sm" kind="primary" loading={busy} disabled={!chosen.length} onClick={() => pay(chosen, g.pay_date)}>{chosen.length ? t("Mark {n} as paid", { n: chosen.length }) : t("Select reports to pay")}</Btn>}
             </div>}>
             <div className="tbl-scroll">
               <table className="tbl compact">
-                <thead><tr><th><input type="checkbox" aria-label={t("Select all")} checked={chosen.length === ids.length} onChange={(e) => setSel((x) => (e.target.checked ? [...new Set([...x, ...ids])] : x.filter((y) => !ids.includes(y))))} /></th>
+                <thead><tr><th>{canPay && <input type="checkbox" aria-label={t("Select all")} checked={chosen.length === ids.length} onChange={(e) => setSel((x) => (e.target.checked ? [...new Set([...x, ...ids])] : x.filter((y) => !ids.includes(y))))} />}</th>
                   <th>{t("Report")}</th><th>{t("Employee")}</th><th className="r">{t("Total claim")}</th><th className="r">{t("Corporate card")}</th><th className="r">{t("Advance")}</th><th className="r">{t("To pay")}</th><th /></tr></thead>
                 <tbody>{g.items.map((x) => (
                   <tr key={x.id}>
-                    <td><input type="checkbox" checked={sel.includes(x.id)} onChange={() => toggle(x.id)} aria-label={x.code} /></td>
+                    <td>{canPay && <input type="checkbox" checked={sel.includes(x.id)} onChange={() => toggle(x.id)} aria-label={x.code} />}</td>
                     <td><a href={`#/reports/${x.id}`} onClick={(e) => { e.preventDefault(); go(`/reports/${x.id}`); }}><b>{x.code}</b></a><div className="muted small">{x.title}</div></td>
                     <td>{x.employee}<div className="muted small">{t(x.department)} · {x.cost_center}</div></td>
                     <td className="r">{krw(x.total_krw)}</td><td className="r muted">{x.corporate_krw ? `−${krw(x.corporate_krw)}` : "—"}</td>
                     <td className="r muted">{x.advance_krw ? `−${krw(x.advance_krw)}` : "—"}</td>
                     <td className="r"><b className={x.payout_krw < 0 ? "bad-c" : ""}>{krw(x.payout_krw)}</b>{x.payout_krw < 0 && <div className="small bad-c">{t("employee repays")}</div>}</td>
-                    <td className="r"><button className="icon-btn" title={t("Return to the employee")} aria-label={t("Return to the employee")} onClick={() => setRet(x)}><LuUndo2 /></button></td>
+                    <td className="r">{canPay && <button className="icon-btn" title={t("Return to the employee")} aria-label={t("Return to the employee")} onClick={() => setRet(x)}><LuUndo2 /></button>}</td>
                   </tr>))}</tbody>
               </table>
             </div>
           </Card>);
       }))}
+      {me.user.role === "finance" && tab === "pay" && <RatesCard admin />}
       {tab === "advances" && (!data.advances.length ? <Card><Empty icon={LuHandCoins} title={t("No open travel advances")} /></Card> : (
         <Card pad={false} sub={t("§14: up to {apct}% of the estimated cost for overseas trips of 5+ days or estimates over {amin} KRW; settled in the trip's report, deducted from payroll if not settled 30 days after the trip.", { apct: config.limits.advance_pct, amin: num(config.limits.advance_min_estimate) })}>
           <table className="tbl compact">
@@ -76,7 +80,7 @@ export default function Payments() {
                 <td><b>{a.code}</b><div className="muted small">{a.title} · {fdate(a.start_date)}–{fdate(a.end_date)}</div></td>
                 <td>{a.employee}</td><td className="r">{krw(a.estimate_krw)}</td><td className="r"><b>{krw(a.advance_requested)}</b></td>
                 <td>{a.advance_status === "requested" ? <Pill kind="warn">{t("requested")}</Pill> : <Pill kind={a.overdue ? "bad" : "ok"}>{t(a.overdue ? "not settled after 30 days — deduct (§14.4)" : "paid · settle in report")}</Pill>}</td>
-                <td className="r">{a.advance_status === "requested" && <Btn size="sm" kind="primary" onClick={() => payAdvance(a)}>{t("Mark advance paid")}</Btn>}</td>
+                <td className="r">{canPay && a.advance_status === "requested" && <Btn size="sm" kind="primary" onClick={() => payAdvance(a)}>{t("Mark advance paid")}</Btn>}</td>
               </tr>))}</tbody>
           </table>
         </Card>))}

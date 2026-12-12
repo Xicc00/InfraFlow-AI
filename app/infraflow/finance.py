@@ -47,8 +47,13 @@ def mark_paid(ids, user, paid_on=None):
         if not r:
             continue
         payout = services.payout_of(r)
-        db.update("reports", r["id"], status="paid", paid_at=f"{paid_on}T10:00:00", paid_by=user["id"], payout_krw=payout, seen=0,
-                  advance_status="settled" if r["advance_status"] == "paid" else r["advance_status"])
+        with db.tx() as c:          # only if still approved: two Finance clicks at once pay (and notify) once
+            n = c.execute("UPDATE reports SET status='paid', paid_at=?, paid_by=?, payout_krw=?, seen=0, advance_status=? "
+                          "WHERE id=? AND status='approved'",
+                          (f"{paid_on}T10:00:00", user["id"], payout, "settled" if r["advance_status"] == "paid" else r["advance_status"],
+                           r["id"])).rowcount
+        if not n:
+            continue
         db.audit(user["id"], "paid", "report", r["id"], f"{rules.fmt(payout)} KRW on {paid_on}")
         vals = services.report_vals(r)
         if payout >= 0:
@@ -61,7 +66,11 @@ def mark_paid(ids, user, paid_on=None):
 
 def finance_return(r, user, comment):
     """§3.5: Finance checks receipts and amounts before payment and can return the report with a comment."""
-    db.update("reports", r["id"], status="returned", finance_comment=comment, decided_at=db.now_s(), seen=0)
+    with db.tx() as c:              # a report paid a moment ago by a colleague is not returned afterwards
+        n = c.execute("UPDATE reports SET status='returned', finance_comment=?, decided_at=?, seen=0 WHERE id=? AND status='approved'",
+                      (comment, db.now_s(), r["id"])).rowcount
+    if not n:
+        raise ValueError("Only approved, unpaid reports can be returned.")
     db.insert("approvals", report_id=r["id"], step=99, label="Finance check", approver_id=user["id"], decision="return", comment=comment,
               created_at=db.now_s(), decided_at=db.now_s())
     db.audit(user["id"], "finance_return", "report", r["id"], comment)
@@ -107,7 +116,11 @@ def request_advance(r, user, estimate, amount):
 def pay_advance(r, user):
     if r["advance_status"] != "requested":
         raise ValueError("No advance request is waiting on this report.")
-    db.update("reports", r["id"], advance_status="paid", advance_paid_at=db.now_s())
+    with db.tx() as c:              # the same advance is never marked paid (and transferred) twice
+        n = c.execute("UPDATE reports SET advance_status='paid', advance_paid_at=? WHERE id=? AND advance_status='requested'",
+                      (db.now_s(), r["id"])).rowcount
+    if not n:
+        raise ValueError("No advance request is waiting on this report.")
     db.audit(user["id"], "advance_paid", "report", r["id"], f"{rules.fmt(r['advance_krw'])} KRW")
     notify.send(r["user_id"], "advance_paid", link=f"/reports/{r['id']}", **{**services.report_vals(r), "amount": rules.fmt(r["advance_krw"])})
 

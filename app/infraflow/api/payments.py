@@ -29,7 +29,10 @@ async def finance_return(request, user):
     comment = ((await body(request)).get("comment") or "").strip()[:1000]
     if len(comment) < 3:
         raise HTTPError(400, "Please tell the employee why.")
-    finance.finance_return(r, user, comment)
+    try:
+        finance.finance_return(r, user, comment)
+    except ValueError as e:
+        raise HTTPError(400, str(e))
     return finance.queue()
 
 

@@ -738,10 +738,23 @@ def ex(sql: str, *p) -> int:
         cur.close()
 
 
+def _insert_sql(table: str, keys) -> str:
+    return f'INSERT INTO {table}({",".join(f"{chr(34)}{k}{chr(34)}" for k in keys)}) VALUES({",".join("?" * len(keys))})'
+
+
 def insert(table: str, **cols) -> int:
     keys = list(cols)
-    return ex(f'INSERT INTO {table}({",".join(f"{chr(34)}{k}{chr(34)}" for k in keys)}) VALUES({",".join("?" * len(keys))})',
-              *[cols[k] for k in keys])
+    return ex(_insert_sql(table, keys), *[cols[k] for k in keys])
+
+
+def insert_on(c, table: str, **cols) -> int:
+    """insert() on a transaction's own connection (inside `with tx() as c`); returns the new id."""
+    keys = list(cols)
+    cur = c.execute(_insert_sql(table, keys), tuple(cols[k] for k in keys))
+    try:
+        return cur.lastrowid
+    finally:
+        cur.close()
 
 
 def update(table: str, row_id: int, **cols):
@@ -762,7 +775,10 @@ def tx():
     try:
         if MYSQL:
             if not c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 30) AS got").fetchone()["got"]:
-                log.warning("write lock busy for 30 s; going ahead (InnoDB still keeps every row consistent)")
+                # Never go ahead unprotected: a number read here could be issued twice. Transactions take milliseconds, and
+                # MySQL frees the lock when a connection dies, so 30 s busy means something is wrong — fail this one request.
+                log.error("write lock busy for 30 s; this change was not saved")
+                raise RuntimeError("database write lock busy for 30 s")
             c.execute("START TRANSACTION")
         else:
             c.execute("BEGIN IMMEDIATE")

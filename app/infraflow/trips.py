@@ -178,7 +178,7 @@ def start_report(t, user):
     if have:
         return have["id"]
     title = f"{t['destination']} — {t['purpose']}"[:120]
-    return db.insert("reports", code=services.next_code(), user_id=user["id"], department_id=user["department_id"], title=title,
+    return services.new_report(user_id=user["id"], department_id=user["department_id"], title=title,
                      purpose=t["purpose"], destination=t["destination"], overseas=t["overseas"], start_date=t["start_date"],
                      end_date=t["end_date"], cost_center=t["cost_center"], preapproval=t["code"], meals_provided=0, status="draft",
                      created_at=db.now_s(), seen=1)

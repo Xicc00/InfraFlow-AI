@@ -180,6 +180,63 @@ print("reconnected")
     print("✓ MySQL: a killed connection is reconnected on the next statement (reads run again)")
 
 
+def concurrency():
+    """Numbers and money move once, even when several people (or workers) click at the same moment."""
+    code = """
+import threading
+from infraflow import db, seed, services, finance
+db.init()
+seed.seed_if_empty()
+u = db.q1("SELECT * FROM users WHERE email='minji@infraflow.demo'")
+fin = db.q1("SELECT * FROM users WHERE role='admin' ORDER BY id LIMIT 1")
+
+def race(fn, n):
+    go, out = threading.Barrier(n), []
+    def run():
+        go.wait()
+        try:
+            out.append(("ok", fn()))
+        except Exception as e:  # noqa: BLE001
+            out.append(("err", repr(e)))
+    ts = [threading.Thread(target=run) for _ in range(n)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    return out
+
+made = race(lambda: services.new_report(user_id=u["id"], department_id=u["department_id"], status="draft", created_at=db.now_s(), title="race"), 12)
+assert all(k == "ok" for k, _ in made), made
+codes = [db.val("SELECT code FROM reports WHERE id=?", i) for _, i in made]
+assert len(set(codes)) == 12, codes
+
+rid = db.val("SELECT id FROM reports WHERE status='approved' ORDER BY id LIMIT 1")
+paid = race(lambda: finance.mark_paid([rid], fin), 6)
+assert sum(len(v) for _, v in paid) == 1, paid
+assert db.val("SELECT COUNT(*) FROM audit WHERE action='paid' AND entity_id=?", rid) == 1
+
+other = db.q1("SELECT * FROM reports WHERE status='approved' ORDER BY id LIMIT 1")
+finance.mark_paid([other["id"]], fin)
+try:
+    finance.finance_return(other, fin, "late return")            # a colleague paid it a moment ago
+    raise AssertionError("a paid report must not be returned")
+except ValueError:
+    pass
+assert db.val("SELECT status FROM reports WHERE id=?", other["id"]) == "paid"
+
+r = db.q1("SELECT * FROM reports WHERE advance_status='requested' ORDER BY id LIMIT 1")
+if not r:
+    db.update("reports", rid, advance_status="requested", advance_krw=500000)
+    r = db.q1("SELECT * FROM reports WHERE id=?", rid)
+adv = race(lambda: finance.pay_advance(r, fin), 6)
+assert [k for k, _ in adv].count("ok") == 1, adv
+print("races ok", codes[0], codes[-1])
+"""
+    out = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True,
+                         env={**ENV, "DATA_DIR": tempfile.mkdtemp(), "DEMO_MODE": "true", "AI_PROVIDER": "offline"})
+    assert out.returncode == 0 and "races ok" in out.stdout, out.stdout + out.stderr[-3000:]
+    print("✓ at the same moment: 12 new reports get 12 numbers; 6 Finance clicks pay a report once; a just-paid report cannot be "
+          "returned; an advance is marked paid once")
+
+
 # ---------------------------------------------------------------------------------------------------- the demo company
 def demo_checks(tmp):
     minji, jiwoo, soyeon, hana = login("minji@infraflow.demo"), login("jiwoo@infraflow.demo"), login("soyeon@infraflow.demo"), login("hana@infraflow.demo")
@@ -313,6 +370,7 @@ def separated_duties(tmp):
 def main():
     unit_checks()
     mysql_reconnect()
+    concurrency()
     ai, s3 = serve(FakeAI, AI_PORT), serve(FakeS3, S3_PORT)
     tmp = tempfile.mkdtemp()
     srv = start(tmp, DEMO_MODE="true", AI_PROVIDER="openai", OPENAI_BASE_URL=f"http://127.0.0.1:{AI_PORT}/v1", OPENAI_MODEL="mock-vl",

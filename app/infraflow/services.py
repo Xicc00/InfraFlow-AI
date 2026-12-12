@@ -97,14 +97,31 @@ def precheck(report, today=None, submitted_on=None):
                               trip=trips.by_code(report.get("preapproval")))
 
 
-def next_code():
-    n = db.val("SELECT COUNT(*) FROM reports") or 0
+def next_code(conn=None):
+    """The next report number (TR-YYYY-NNN). new_report passes its transaction's connection, so two people starting a
+    report at the same moment cannot read the same free number."""
+    def first(sql, *p):
+        if conn is None:
+            return db.q1(sql, *p)
+        cur = conn.execute(sql, p)
+        try:
+            r = cur.fetchone()
+        finally:
+            cur.close()
+        return dict(r) if r else None
+    n = first("SELECT COUNT(*) AS n FROM reports")["n"] or 0
     year = db.today().year
     while True:
         code = f"TR-{year}-{101 + n}"
-        if not db.q1("SELECT id FROM reports WHERE code=?", code):
+        if not first("SELECT id FROM reports WHERE code=?", code):
             return code
         n += 1
+
+
+def new_report(**cols) -> int:
+    """Insert a report with the next number; numbering and insert are one write transaction (one at a time)."""
+    with db.tx() as c:
+        return db.insert_on(c, "reports", code=next_code(c), **cols)
 
 
 def approver_for(role, dept_id, submitter_id):

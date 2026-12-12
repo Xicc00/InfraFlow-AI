@@ -344,7 +344,7 @@ def demo_checks(data):
     assert ret["ok"] and ret["result"]["receipt_images"] >= 1 and not f.exists(), ret
     assert seeded_img.exists() == bool(call("GET", "/api/reports", tok["jiwoo"]) is not None), "images used by an expense stay"
     jobs = {j["name"]: j for j in call("GET", "/api/admin/jobs", adm)}
-    assert set(jobs) == {"backup", "approvals", "exchange_rates", "advances", "retention", "email_retry", "demo_reset", "demo_uploads"} and not jobs["backup"]["enabled"]
+    assert set(jobs) == {"backup", "approvals", "exchange_rates", "advances", "retention", "email_retry", "demo_reset", "demo_uploads", "health"} and not jobs["backup"]["enabled"]
     print("✓ notifications (bell + read), privacy notice (ko, no AI in offline mode), my-data export, retention removes unused receipt images, jobs")
 
     # ---- ECB rates (mock Frankfurter) ----

@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { getLang, t } from "./i18n.js";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LuCircleCheck, LuTriangleAlert, LuCircleX, LuInfo, LuX, LuLoaderCircle } from "react-icons/lu";
@@ -269,13 +269,22 @@ export function useTypewriter(text, on) {
   return [(text || "").slice(0, n), done];
 }
 
-/* The approval seal (인주 stamp). `fresh` plays the stamping motion — used right after a decision. */
-export function Seal({ kind = "approve", name = "", date = "", fresh }) {
+const SEAL_WORD = { ko: { approve: "승인", return: "반려", reject: "부결", submit: "제출" }, zh: { approve: "批准", return: "退回", reject: "驳回", submit: "提交" },
+  en: { approve: "OK", return: "BACK", reject: "NO", submit: "SENT" } };
+const SEAL_SAY = { approve: "Approved by {name} on {date}", return: "Returned by {name} on {date}", reject: "Rejected by {name} on {date}", submit: "Submitted by {name} on {date}" };
+
+/* The approval seal (인주 stamp). SEAL_STYLE=korean (default) keeps 승인 / 반려 on every seal, as on a Korean paper form;
+   local puts the reader's language on it. The screen-reader label is always in the reader's language. */
+export function Seal({ kind = "approve", name = "", date = "", fresh, style = "korean" }) {
   const id = useRef(`ink${Math.random().toString(36).slice(2, 8)}`).current;
-  const word = { approve: "승인", return: "반려", reject: "부결", submit: "제출" }[kind];
+  const lang = getLang();
+  const local = style === "local" && lang !== "ko";
+  const word = (local ? SEAL_WORD[lang] || SEAL_WORD.en : SEAL_WORD.ko)[kind];
   const ring = { approve: "APPROVED", return: "RETURNED", reject: "REJECTED", submit: "SUBMITTED" }[kind];
+  const big = local && lang === "en" ? 17 : 22;
   return (
-    <svg className={`seal ${kind} ${fresh && !reduced() ? "fresh" : ""}`} viewBox="0 0 100 100" role="img" aria-label={`${ring} by ${name} ${date}`}>
+    <svg className={`seal ${kind} ${fresh && !reduced() ? "fresh" : ""}`} viewBox="0 0 100 100" role="img" aria-label={t(SEAL_SAY[kind], { name, date })}>
+      <title>{t(SEAL_SAY[kind], { name, date })}</title>
       <defs>
         <filter id={id}><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="2.2" /></filter>
         <path id={`${id}p`} d="M 50,50 m -34,0 a 34,34 0 1,1 68,0" />
@@ -284,7 +293,7 @@ export function Seal({ kind = "approve", name = "", date = "", fresh }) {
         <circle cx="50" cy="50" r="45" fill="none" strokeWidth="4" />
         <circle cx="50" cy="50" r="38" fill="none" strokeWidth="1.2" />
         <text fontSize="9" fontWeight="700" letterSpacing="2.4"><textPath href={`#${id}p`} startOffset="50%" textAnchor="middle">{ring}</textPath></text>
-        <text x="50" y="60" fontSize="22" fontWeight="800" textAnchor="middle">{word}</text>
+        <text x="50" y="60" fontSize={big} fontWeight="800" textAnchor="middle">{word}</text>
         <text x="50" y="76" fontSize="8.5" fontWeight="700" textAnchor="middle">{name}</text>
         <text x="50" y="86" fontSize="7.5" textAnchor="middle">{date}</text>
       </g>

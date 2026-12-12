@@ -180,6 +180,9 @@ MSG = {
     "dup_same": {"en": "Same merchant, date and amount as expense #{id} — possible duplicate.", "ko": "경비 #{id}와 가맹점·날짜·금액이 같습니다 — 중복 가능성이 있습니다.", "zh": "与费用 #{id} 的商户、日期、金额相同——可能重复报销。"},
     "fields": {"en": "Fill in: {fields}.", "ko": "입력하세요: {fields}.", "zh": "请填写：{fields}。"},
     "cc_ok": {"en": "Cost Center Code {cc}.", "ko": "코스트 센터 코드 {cc}.", "zh": "成本中心代码 {cc}。"},
+    "cc_cosign": {"en": "{cc} belongs to {unit}, not to the employee's department: {owner} co-signs as the cost center owner.",
+                  "ko": "{cc}는 직원 소속 부서가 아닌 {unit}의 코스트 센터입니다: 코스트 센터 책임자 {owner}님이 협조 결재합니다.",
+                  "zh": "{cc} 属于 {unit}，不是员工所在部门的成本中心：由成本中心负责人 {owner} 会签。"},
     "cost_center": {"en": "Cost Center Code must be CC- plus 4 digits (Marketing may call it a budget code, IT a project code).",
                     "ko": "코스트 센터 코드는 CC- 뒤에 숫자 4자리입니다 (마케팅팀은 '예산 코드', IT팀은 '프로젝트 코드'라고도 부릅니다).",
                     "zh": "成本中心代码是 CC- 加 4 位数字（市场部可能叫“预算代码”，IT 部叫“项目代码”）。"},
@@ -480,8 +483,9 @@ def chain_for(total_krw: int, late=False):
     return steps
 
 
-def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None, trip=None):
-    """Report-level pre-check (what the approver will see). Returns items, totals and the approval chain."""
+def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None, trip=None, cosign=None):
+    """Report-level pre-check (what the approver will see). Returns items, totals and the approval chain.
+    cosign: the owner of another department's or a project's cost center the report is charged to (services.cost_center_owner)."""
     items = []
     def add(i, sev, key, ref, **vals):
         items.append(_item(i, sev, key, ref, None, **vals))
@@ -491,6 +495,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
         add("FIELDS", "error", "fields", "§11", fields=missing)
     if re.match(r"^CC-\d{4}$", (report.get("cost_center") or "").strip()):
         add("CC_OK", "ok", "cc_ok", "§11", cc=report["cost_center"])
+        if cosign and cosign.get("owner_id") != report.get("user_id"):
+            add("CC_COSIGN", "info", "cc_cosign", "§11", cc=cosign["code"], unit=cosign["unit"], owner=cosign["owner"])
     else:
         add("COST_CENTER", "error", "cost_center", "§11, §13")
     pdiem = per_diem(report)
@@ -549,6 +555,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
                 prefix = f"{e.get('merchant') or e.get('category')}: "
                 items.append({**c, "expense_id": e["id"], "prefix": prefix, "text": prefix + c["text"]})
     chain = chain_for(total, late)
+    if cosign and cosign.get("owner_id") != report.get("user_id"):
+        chain.insert(1, ("Cost Center Owner", "cc_owner"))      # charged to someone else's budget: its owner co-signs
     v, errs, warns = verdict(items)
     return {"items": items, "verdict": v, "errors": errs, "warnings": warns, "per_diem": pdiem, "expenses_krw": exp_total,
             "total_krw": total, "corporate_krw": corporate, "advance_krw": advance, "payout_krw": payout,

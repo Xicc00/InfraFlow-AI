@@ -94,7 +94,27 @@ def report_expenses(rid):
 def precheck(report, today=None, submitted_on=None):
     from . import trips                                    # local import: trips uses services
     return rules.check_report(report, report_expenses(report["id"]), today or db.today(), submitted_on=submitted_on,
-                              trip=trips.by_code(report.get("preapproval")))
+                              trip=trips.by_code(report.get("preapproval")), cosign=cost_center_owner(report))
+
+
+def cost_center_owner(report):
+    """A report charged to another department's cost center, or to a project's (Settings → Cost centers), is co-signed by
+    that cost center's owner: the project owner, or the other department's head (its manager when it has no head)."""
+    cc = (report.get("cost_center") or "").strip().upper()
+    if not cc:
+        return None
+    own = db.q1("SELECT cost_center FROM departments WHERE id=?", report.get("department_id")) or {}
+    if cc == (own.get("cost_center") or "").strip().upper():
+        return None
+    p = db.q1("""SELECT c.code, c.name, c.owner_id, u.name AS owner FROM cost_centers c JOIN users u ON u.id=c.owner_id AND u.active=1
+                 WHERE c.code=? AND c.active=1""", cc)
+    if p:
+        return {"code": cc, "unit": p["name"] or cc, "owner_id": p["owner_id"], "owner": p["owner"]}
+    d = db.q1("""SELECT d.name, u.id AS uid, u.name AS owner FROM departments d JOIN users u ON u.id=COALESCE(d.head_id, d.manager_id) AND u.active=1
+                 WHERE UPPER(d.cost_center)=?""", cc)
+    if d:
+        return {"code": cc, "unit": d["name"], "owner_id": d["uid"], "owner": d["owner"]}
+    return None
 
 
 def next_code(conn=None):
@@ -124,9 +144,13 @@ def new_report(**cols) -> int:
         return db.insert_on(c, "reports", code=next_code(c), **cols)
 
 
-def approver_for(role, dept_id, submitter_id):
-    d = db.q1("SELECT * FROM departments WHERE id=?", dept_id) or {}
-    uid = {"manager": d.get("manager_id"), "head": d.get("head_id"), "finance": db.get_setting("finance_director_id")}.get(role)
+def approver_for(role, dept_id, submitter_id, cost_center=None):
+    if role == "cc_owner":
+        o = cost_center_owner({"cost_center": cost_center, "department_id": dept_id})
+        uid = o["owner_id"] if o else None
+    else:
+        d = db.q1("SELECT * FROM departments WHERE id=?", dept_id) or {}
+        uid = {"manager": d.get("manager_id"), "head": d.get("head_id"), "finance": db.get_setting("finance_director_id")}.get(role)
     return uid if uid and uid != submitter_id else None
 
 
@@ -243,7 +267,9 @@ def open_next_step(rid, after_step, at):
     done = {a["approver_id"] for a in rows}
     covering = {a["approver_id"] for a in rows if a["escalated_from"]}
     for i in range(after_step, len(roles)):
-        uid = approver_for(roles[i], r["department_id"], r["user_id"])
+        uid = approver_for(roles[i], r["department_id"], r["user_id"], r.get("cost_center"))
+        if roles[i] == "cc_owner" and (not uid or uid in done):
+            continue                  # the owner already signed (e.g. as manager), or the cost center has no owner any more
         if uid and uid in covering:   # §3.1: the escalated step was decided by the person who owns this step — one decision covers both
             db.insert("approvals", report_id=rid, step=i + 1, label=labels[i], approver_id=uid, decision="approve",
                       comment="Covered by the decision on the escalated step (§3.1)", created_at=at.isoformat(), decided_at=at.isoformat())

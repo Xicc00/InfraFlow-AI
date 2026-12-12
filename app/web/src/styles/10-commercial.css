@@ -69,3 +69,9 @@ body.with-pet-l .page { padding-bottom: 220px; }
 .r-auditor { background: linear-gradient(135deg, #6B7280, #374151); }
 .readonly-note { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; color: var(--muted); font-size: 13px; }
 .offsite { margin-top: 8px; }
+
+/* ---- v1.7: organisation, audit chain ---- */
+.audit-chain { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.audit-chain svg { flex: none; }
+.import-scroll { max-height: 320px; margin-top: 8px; }
+textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }

@@ -28,6 +28,7 @@ services:
       - infraflow-data:/data
       - ./well-known:/well-known:ro      # certificate validation files (/.well-known/pki-validation/...)
       - ./certs:/certs:ro                # only read for Settings → HTTPS certificate (issuer, expiry)
+      - ./deploy/sites:/sites:ro         # only read: Settings → Security names other websites this server also serves
     depends_on:
       mysql:
         condition: service_healthy       # first start: MySQL needs ~30–60 s to set itself up
@@ -46,6 +47,7 @@ services:
       - --performance-schema=OFF
       - --max-connections=120
       - --skip-name-resolve
+      - --log-bin-trust-function-creators=1   # lets the app's own user create the audit log's append-only triggers
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_as_ci
     volumes:

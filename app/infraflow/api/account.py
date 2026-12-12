@@ -28,7 +28,8 @@ async def get_config(request, user):
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
-            "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)}}
+            "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)},
+            "seal_style": config.SEAL_STYLE}
 
 
 @api()
@@ -287,7 +288,17 @@ async def home(request, user):
 
 
 async def health(request):
-    return JSONResponse({"ok": True, "version": config.VERSION, "schema": db.version(), "ai": ai.active()})
+    """Liveness for load balancers; with ?detail=1 and X-Health-Token: HEALTH_TOKEN, every health check (uptime monitors)."""
+    import hmac
+    from starlette.concurrency import run_in_threadpool
+    from .. import health as hc
+    out = {"ok": True, "version": config.VERSION, "schema": db.version(), "ai": ai.active()}
+    if request.query_params.get("detail") and config.HEALTH_TOKEN and \
+            hmac.compare_digest(request.headers.get("x-health-token", ""), config.HEALTH_TOKEN):
+        items = await run_in_threadpool(hc.checks)
+        out.update(ok=all(i["ok"] for i in items), checks=[{"check": i["key"], "ok": i["ok"], "text": i["text"].format(**i["vars"])} for i in items])
+        return JSONResponse(out, status_code=200 if out["ok"] else 503)
+    return JSONResponse(out)
 
 
 routes = [

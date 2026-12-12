@@ -18,6 +18,10 @@ TEXTS = {
     "smtp": ("E-mail", "Notification e-mails are sent encrypted ({mode}).", "Notification e-mails are sent without encryption (SMTP_SECURITY=none). Use starttls or ssl."),
     "assistant": ("Assistant artwork", "The assistant uses the plain button (no third-party artwork).", "The assistant's animations are licensed for non-commercial use only (CC BY-NC-SA 4.0). Set ASSISTANT_CHARACTER=simple for a paying customer."),
     "plan": ("Plan", "{name}: within its limits.", "{name}: a limit is reached or the plan has ended — see Plan & usage."),
+    "audit": ("Audit log", "{rows} entries, hash chain intact; changes and deletions are refused by the database.",
+              "The audit log's hash chain is broken at entry #{id}, or the database refuses the append-only guard ({error}). Compare with an off-site backup."),
+    "cohost": ("Server shared", "This server runs InfraFlow only.",
+               "This server also serves {sites}. A customer's data should be on a server of its own (or move the other websites elsewhere)."),
     "requests": ("Request limits", "{user} requests per minute per person, {addr} per public address; sign-ins and AI calls have their own limits.", "Request limits are switched off (API_RATE_PER_MIN=0)."),
 }
 LABELS = {"ok": "ok", "warn": "to check", "bad": "fix before real data", "info": "note"}
@@ -57,4 +61,24 @@ def checklist(request=None):
     ps = plan.status()
     out.append(_item("plan", "warn" if ps["ended"] or any(v["state"] == "over" for v in ps["items"].values()) else "ok", name=ps["name"]))
     out.append(_item("requests", "ok" if config.API_RATE_PER_MIN > 0 else "warn", user=config.API_RATE_PER_MIN, addr=config.API_RATE_ANON_PER_MIN))
+    v, guard = db.verify_audit(), db.audit_guard_state()
+    out.append(_item("audit", "ok" if v["ok"] and guard["on"] else ("bad" if not v["ok"] else "warn"),
+                     rows=v["rows"], id=v.get("broken_at") or "—", error=guard["error"] or "—"))
+    sites = other_sites()
+    out.append(_item("cohost", "ok" if not sites else ("info" if config.DEMO_MODE else "warn"), sites=", ".join(sites)))
+    return out
+
+
+def other_sites() -> list:
+    """Domains in deploy/sites/*.caddy (deploy/add-site.sh), mounted read-only at SITES_DIR."""
+    import pathlib
+    import re
+    d = pathlib.Path(config.SITES_DIR)
+    out = []
+    try:
+        for f in sorted(d.glob("*.caddy")):
+            m = re.search(r"^\s*([a-z0-9.-]+\.[a-z]{2,})(?:[\s,{])", f.read_text(errors="replace"), re.M)
+            out.append(m.group(1) if m else f.stem)
+    except OSError:
+        pass
     return out

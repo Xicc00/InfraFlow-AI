@@ -181,4 +181,12 @@ if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists(
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.6.0"
+VERSION = "1.7.0"
+
+# ---- v1.7: alerts, seals, servers shared with other websites
+ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")               # Slack / Teams / Discord / any JSON endpoint: told when a health check changes
+ALERT_WEBHOOK_KIND = env("ALERT_WEBHOOK_KIND").lower()      # slack | teams | discord | json — empty: guessed from the URL
+ALERT_DISK_FREE_PCT = env_int("ALERT_DISK_FREE_PCT", 10)
+HEALTH_TOKEN = env("HEALTH_TOKEN")                          # GET /api/health?detail=1 with X-Health-Token: … (uptime monitors)
+SEAL_STYLE = (env("SEAL_STYLE") or "korean").lower()        # korean: 승인 / 반려 on every seal | local: the seal speaks the reader's language
+SITES_DIR = env("SITES_DIR") or "/sites"                    # deploy/sites, read-only: other websites served by this server's Caddy

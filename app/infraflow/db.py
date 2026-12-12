@@ -21,6 +21,7 @@ import contextlib
 import datetime as dt
 import decimal
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -181,6 +182,14 @@ def _m6_commercial(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_ai_usage_at ON ai_usage(created_at)")
 
 
+def _m7_controls(c):
+    """Internal controls: a tamper-evident audit log (hash chain) and project cost centers with an owner who co-signs."""
+    add_column(c, "audit", "prev_hash", "TEXT")
+    add_column(c, "audit", "hash", "TEXT")
+    c.execute("""CREATE TABLE IF NOT EXISTS cost_centers(id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT, owner_id INTEGER,
+                 department_id INTEGER, active INTEGER DEFAULT 1, created_at TEXT)""")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -188,6 +197,7 @@ MIGRATIONS = [
     (4, "notifications: shown in the reader's language", _m4_notification_values),
     (5, "trip pre-approval: requests, estimates and system-issued PA numbers", _m5_trips),
     (6, "two-step sign-in and an AI usage log for plan reports", _m6_commercial),
+    (7, "internal controls: tamper-evident audit log, project cost centers", _m7_controls),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -574,6 +584,8 @@ def import_sqlite(path, conn=None, replace=False):
                     log.warning("not importing %s: MySQL already has data in %s", path, ", ".join(busy))
                     return None
                 c.execute("SET FOREIGN_KEY_CHECKS=0")          # this session only: tables are filled in any order
+                if "audit" in busy:
+                    audit_guard(False, c)                      # a restore replaces the audit log too (DROP TRIGGER commits: before the transaction)
                 c.execute("START TRANSACTION")
                 try:
                     for t in busy:
@@ -587,6 +599,9 @@ def import_sqlite(path, conn=None, replace=False):
                 except Exception:
                     c.execute("ROLLBACK")
                     raise
+                finally:
+                    if "audit" in busy:
+                        audit_guard(True, c)
             finally:
                 with contextlib.suppress(Exception):
                     c.execute("SET FOREIGN_KEY_CHECKS=1")
@@ -702,11 +717,14 @@ def migrate() -> list:
 def init():
     if MYSQL:
         _mysql_init()
-        return
-    with contextlib.closing(sqlite_connect()) as c:
-        c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(SCHEMA)
-    migrate()
+    else:
+        with contextlib.closing(sqlite_connect()) as c:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.executescript(SCHEMA)
+        migrate()
+    with tx() as c:
+        seal_audit(c)
+    audit_guard(True)
 
 
 def q(sql: str, *p) -> list:
@@ -817,9 +835,154 @@ def set_setting(key: str, value):
        key, json.dumps(value))
 
 
+# ================================================================== the audit log: append-only, hash-chained
+# Every row carries prev_hash (the hash of the row before it) and hash = SHA-256 over prev_hash and the row's own fields.
+# Changing, deleting or inserting a row in the middle breaks the chain from that row on (verify_audit, Settings → Security).
+# Triggers refuse UPDATE and DELETE on the table, so neither the app nor a stray SQL statement can rewrite history; the only
+# deletions are retention (oldest rows first, the last deleted hash kept as the anchor), a demo reset and a restore.
+AUDIT_FIELDS = ("id", "user_id", "action", "entity", "entity_id", "detail", "created_at")
+_SQLITE_GUARD = [
+    """CREATE TRIGGER IF NOT EXISTS audit_append_only_u BEFORE UPDATE ON audit
+       WHEN OLD.hash IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.user_id IS NOT OLD.user_id OR NEW.action IS NOT OLD.action
+         OR NEW.entity IS NOT OLD.entity OR NEW.entity_id IS NOT OLD.entity_id OR NEW.detail IS NOT OLD.detail OR NEW.created_at IS NOT OLD.created_at
+       BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_append_only_d BEFORE DELETE ON audit
+       BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END""",
+]
+_MYSQL_GUARD = [
+    ("audit_append_only_u", """CREATE TRIGGER audit_append_only_u BEFORE UPDATE ON audit FOR EACH ROW BEGIN
+       IF OLD.hash IS NOT NULL OR NOT (NEW.id <=> OLD.id AND NEW.user_id <=> OLD.user_id AND NEW.action <=> OLD.action AND NEW.entity <=> OLD.entity
+         AND NEW.entity_id <=> OLD.entity_id AND NEW.detail <=> OLD.detail AND NEW.created_at <=> OLD.created_at) THEN
+         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the audit log is append-only'; END IF; END"""),
+    ("audit_append_only_d", """CREATE TRIGGER audit_append_only_d BEFORE DELETE ON audit FOR EACH ROW BEGIN
+       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the audit log is append-only'; END"""),
+]
+
+
+def audit_hash(prev, row) -> str:
+    body = json.dumps([prev or ""] + [row.get(k) for k in AUDIT_FIELDS], ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _rows(c, sql, p=()):
+    cur = c.execute(sql, p)
+    try:
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close()
+
+
+def _head(c):
+    r = _rows(c, "SELECT hash FROM audit WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1")
+    if r:
+        return r[0]["hash"]
+    anchor = _rows(c, 'SELECT value FROM settings WHERE "key"=\'audit_anchor\'')
+    return (jload(anchor[0]["value"], {}) or {}).get("hash", "") if anchor else ""
+
+
+def seal_audit(c) -> int:
+    """Chain the rows written without a hash (migrations, a database move) — inside a write transaction."""
+    rows = _rows(c, "SELECT * FROM audit WHERE hash IS NULL ORDER BY id")
+    if not rows:
+        return 0
+    prev = _head(c)
+    for r in rows:
+        h = audit_hash(prev, r)
+        c.execute("UPDATE audit SET prev_hash=?, hash=? WHERE id=?", (prev, h, r["id"]))
+        prev = h
+    return len(rows)
+
+
 def audit(user_id, action, entity="", entity_id=None, detail=""):
-    insert("audit", user_id=user_id, action=action, entity=entity, entity_id=entity_id,
-           detail=detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False), created_at=now_s())
+    detail = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
+    with tx() as c:                                     # one writer at a time: the chain never forks
+        seal_audit(c)
+        prev = _head(c)
+        top = _rows(c, "SELECT MAX(id) AS m FROM audit")[0]["m"] or 0
+        anchor_id = (get_setting("audit_anchor", {}) or {}).get("id") or 0
+        row = {"id": max(top, anchor_id) + 1, "user_id": user_id, "action": action, "entity": entity, "entity_id": entity_id,
+               "detail": detail, "created_at": now_s()}
+        insert_on(c, "audit", **row, prev_hash=prev, hash=audit_hash(prev, row))
+
+
+def verify_audit(batch=5000) -> dict:
+    """Walk the whole chain. {ok, rows, head, broken_at, reason}."""
+    anchor = get_setting("audit_anchor", {}) or {}
+    prev, n, last_id = anchor.get("hash", ""), 0, 0
+    while True:
+        rows = q("SELECT * FROM audit WHERE id > ? ORDER BY id LIMIT ?", last_id, batch)
+        for r in rows:
+            if r["hash"] is None:
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "unsealed"}
+            if (r["prev_hash"] or "") != (prev or ""):
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "missing_or_reordered"}
+            if audit_hash(r["prev_hash"], r) != r["hash"]:
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "changed"}
+            prev, n, last_id = r["hash"], n + 1, r["id"]
+        if len(rows) < batch:
+            return {"ok": True, "rows": n, "head": prev, "broken_at": None, "reason": "", "anchor": anchor or None}
+
+
+def audit_guard(on=True, c=None) -> bool:
+    """Switch the append-only triggers on (normal) or off (retention, demo reset, restore). False when the database
+    user may not create triggers (recorded for Settings → Security)."""
+    own = c is None
+    c = c or connect()
+    try:
+        if MYSQL:
+            have = {r["n"] for r in _rows(c, "SELECT trigger_name AS n FROM information_schema.triggers WHERE trigger_schema=DATABASE() "
+                                             "AND event_object_table='audit'")}
+            for name, sql in _MYSQL_GUARD:
+                if on and name not in have:
+                    c.execute(sql)
+                elif not on and name in have:
+                    c.execute(f"DROP TRIGGER {name}")
+        else:
+            for sql in _SQLITE_GUARD:
+                if on:
+                    c.execute(sql)
+            if not on:
+                c.execute("DROP TRIGGER IF EXISTS audit_append_only_u")
+                c.execute("DROP TRIGGER IF EXISTS audit_append_only_d")
+        _guard_state.update(on=on, error="")
+        return True
+    except Exception as e:  # noqa: BLE001 — e.g. MySQL without the TRIGGER privilege: the hash chain still shows any change
+        log.warning("audit log guard not %s: %s", "set" if on else "lifted", e)
+        _guard_state.update(on=False, error=str(e)[:200])
+        return False
+    finally:
+        if own:
+            c.close()
+
+
+_guard_state = {"on": False, "error": ""}
+
+
+def audit_guard_state() -> dict:
+    return dict(_guard_state)
+
+
+@contextlib.contextmanager
+def audit_unguarded():
+    """Retention, a demo reset or a restore may delete audit rows; the triggers come back afterwards, whatever happens."""
+    audit_guard(False)
+    try:
+        yield
+    finally:
+        audit_guard(True)
+
+
+def audit_prune(before: str) -> int:
+    """Retention: delete audit rows older than `before`, oldest first, and keep the last deleted row's hash as the anchor
+    the remaining chain starts from."""
+    last = q1("SELECT id, hash FROM audit WHERE created_at < ? ORDER BY id DESC LIMIT 1", before)
+    if not last:
+        return 0
+    with audit_unguarded(), tx() as c:
+        n = c.execute("DELETE FROM audit WHERE id <= ?", (last["id"],)).rowcount
+        c.execute('INSERT OR REPLACE INTO settings("key", value) VALUES(\'audit_anchor\', ?)',
+                  (json.dumps({"id": last["id"], "hash": last["hash"], "at": now_s()}),))
+    return n
 
 
 def jload(s, default=None):

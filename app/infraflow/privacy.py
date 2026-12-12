@@ -191,10 +191,11 @@ def retention(now=None):
         db.ex("DELETE FROM expenses WHERE report_id=?", r["id"])
         db.ex("DELETE FROM reports WHERE id=?", r["id"])
     out["reports"] = len(old)
-    for table, days in (("notifications", config.NOTIFICATION_RETENTION_DAYS), ("audit", config.AUDIT_RETENTION_DAYS)):
-        cut = (now - _days(days)).isoformat()
-        out[table] = db.val(f"SELECT COUNT(*) FROM {table} WHERE created_at < ?", cut) or 0
-        db.ex(f"DELETE FROM {table} WHERE created_at < ?", cut)
+    cut = (now - _days(config.NOTIFICATION_RETENTION_DAYS)).isoformat()
+    out["notifications"] = db.val("SELECT COUNT(*) FROM notifications WHERE created_at < ?", cut) or 0
+    db.ex("DELETE FROM notifications WHERE created_at < ?", cut)
+    # the audit log is append-only: retention removes the oldest rows and keeps the last removed hash as the chain's anchor
+    out["audit"] = db.audit_prune((now - _days(config.AUDIT_RETENTION_DAYS)).isoformat())
     backup.prune()
     return out
 

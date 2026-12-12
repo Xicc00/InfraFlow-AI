@@ -9,13 +9,14 @@
 | email_retry    | hourly                       | send failed e-mails again                                            |
 | demo_reset     | daily at DEMO_RESET_HOUR     | public demo only: back to the demo data every night                  |
 | demo_uploads   | hourly                       | public demo only: documents visitors uploaded are removed after 2 h  |
+| health         | every 10 minutes             | health checks; alerts the Admins and ALERT_WEBHOOK_URL on a change   |
 """
 import asyncio
 import datetime as dt
 import logging
 import threading
 
-from . import backup, config, db, finance, fx, notify, privacy, seed, services
+from . import backup, config, db, finance, fx, health, notify, privacy, seed, services
 
 log = logging.getLogger("infraflow.jobs")
 _run_lock = threading.Lock()
@@ -57,6 +58,7 @@ JOBS = {
     "demo_reset": {"every": "daily", "hour": max(config.DEMO_RESET_HOUR, 0), "fn": _demo_reset, "first": "skip",
                    "on": lambda: config.DEMO_MODE and config.DEMO_RESET_HOUR >= 0},
     "demo_uploads": {"every": "hourly", "fn": _demo_uploads, "on": lambda: config.DEMO_MODE},
+    "health": {"every": "minutes", "minutes": 10, "fn": health.run, "on": lambda: True},
 }
 
 
@@ -74,8 +76,10 @@ def due(name, now):
             st[name] = {"last_run": db.now_s(), "ok": True, "result": "scheduled"}
             db.set_setting("jobs", st)
             return False
-        return j["every"] == "hourly" or now.hour >= j["hour"]
+        return j["every"] in ("hourly", "minutes") or now.hour >= j["hour"]
     last = dt.datetime.fromisoformat(last)
+    if j["every"] == "minutes":
+        return (now - last).total_seconds() >= j["minutes"] * 60
     if j["every"] == "hourly":
         return (now - last).total_seconds() >= 3600
     return last.date() < now.date() and now.hour >= j["hour"]
@@ -97,7 +101,8 @@ def run(name):
 
 def status():
     st = state()
-    return [{"name": n, "every": j["every"], "hour": j.get("hour"), "enabled": bool(j["on"]()), **st.get(n, {})} for n, j in JOBS.items()]
+    return [{"name": n, "every": j["every"], "hour": j.get("hour"), "minutes": j.get("minutes"), "enabled": bool(j["on"]()), **st.get(n, {})}
+            for n, j in JOBS.items()]
 
 
 async def scheduler(first_delay=30):

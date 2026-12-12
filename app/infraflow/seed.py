@@ -19,6 +19,8 @@ SAMPLES = {
 }
 
 DEPTS = [("Sales", "CC-1102", 1), ("Marketing", "CC-3107", 1), ("IT", "CC-2041", 1), ("Operations", "CC-4420", 1), ("Finance & General Affairs", "CC-9001", 0)]
+# A cross-department project with its own budget: a report charged to it is co-signed by the project owner (§11)
+DEMO_COST_CENTERS = {"CC-7310": ("Smart Factory project", "dohyun", "IT")}
 USERS = [  # email, name, role, department, title, pilot
     ("minji", "Kim Minji", "employee", "Marketing", "Marketing Specialist", 1),
     ("yuna", "Seo Yuna", "employee", "Marketing", "Brand Manager", 1),
@@ -112,8 +114,9 @@ def sim_receipts():
 def reset():
     """Back to the demo data. Server settings (AI engine, company, scheduled-job history) are kept; exchange rates that
     visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
-    with db.tx() as c:
-        for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+    with db.audit_unguarded(), db.tx() as c:
+        c.execute('DELETE FROM settings WHERE "key"=\'audit_anchor\'')         # the demo's audit log starts afresh
+        for t in ("cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
@@ -190,6 +193,8 @@ def _seed():
                     ("Finance & General Affairs", "hana", "hana")):
         db.update("departments", dept[d], manager_id=uid[m], head_id=uid[h])
     db.set_setting("finance_director_id", uid["hana"])
+    for code, (name, owner, d) in DEMO_COST_CENTERS.items():
+        db.insert("cost_centers", code=code, name=name, owner_id=uid[owner], department_id=dept[d], active=1, created_at=at(1, 0).isoformat())
     users = {k: auth.load_user(v) for k, v in uid.items()}
 
     # knowledge base

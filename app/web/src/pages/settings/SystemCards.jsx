@@ -210,7 +210,8 @@ export function NotificationsCard({ admin }) {
 
 const JOB = { backup: "Database backup", approvals: "Approval reminders & escalation (§3.1)", exchange_rates: "ECB exchange rates (§9.2)",
   advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails",
-  demo_reset: "Restore the demo data (public demo)", demo_uploads: "Remove visitors' uploads after 2 h (public demo)" };
+  demo_reset: "Restore the demo data (public demo)", demo_uploads: "Remove visitors' uploads after 2 h (public demo)",
+  health: "Health checks and alerts" };
 
 /* §1.3: business days skip Korean public holidays — the approval clock, card checks and payday use this calendar. */
 function HolidayLine() {
@@ -237,7 +238,7 @@ export function JobsCard({ admin }) {
         <table className="tbl compact">
           <tbody>{data.map((j) => (
             <tr key={j.name} className={j.enabled ? "" : "dim"}>
-              <td><b>{t(JOB[j.name] || j.name)}</b><div className="muted small">{j.every === "hourly" ? t("every hour") : t("daily at {h}:00", { h: String(j.hour).padStart(2, "0") })}{j.enabled ? "" : ` · ${t("off")}`}</div></td>
+              <td><b>{t(JOB[j.name] || j.name)}</b><div className="muted small">{j.every === "minutes" ? t("every {n} minutes", { n: j.minutes || 10 }) : j.every === "hourly" ? t("every hour") : t("daily at {h}:00", { h: String(j.hour).padStart(2, "0") })}{j.enabled ? "" : ` · ${t("off")}`}</div></td>
               <td className="small">{j.last_run ? <>{ago(j.last_run)} {j.ok === false ? <Pill kind="bad">{t("failed")}</Pill> : null}</> : <span className="muted">{t("not run yet")}</span>}</td>
               <td className="r">{admin && j.enabled && <button className="icon-btn" title={t("Run now")} aria-label={t("Run now")} disabled={busy === j.name} onClick={() => run(j.name)}><LuPlay /></button>}</td>
             </tr>))}</tbody>

@@ -39,6 +39,8 @@ jobs:
         run: python tests/commercial_test.py
       - name: Audit fixes (PDF receipts, PA numbers, approver wording, AI budget, off-site backups, separation of duties)
         run: python tests/audit_fixes_test.py
+      - name: Internal controls (cost-center co-sign, hash-chained audit log, CSV import, health alerts)
+        run: python tests/controls_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -82,6 +84,8 @@ jobs:
         run: python tests/commercial_test.py
       - name: Audit fixes, including reconnecting a killed connection (MySQL)
         run: python tests/audit_fixes_test.py
+      - name: Internal controls, audit triggers on MySQL
+        run: python tests/controls_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 

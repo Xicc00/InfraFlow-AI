@@ -96,6 +96,10 @@ T = {
                   {"en": "{name} is away until {until}. Their approvals come to you (대결, §3.3); {n} are waiting now.",
                    "ko": "{name}님이 {until}까지 부재 중입니다. 결재가 귀하에게 옵니다 (대결, §3.3). 현재 {n}건 대기 중입니다.",
                    "zh": "{name} 在 {until} 前不在岗，其审批将转给你（代批，§3.3）；目前有 {n} 件待批。"}),
+    "system_alert": ({"en": "System alert: {check}", "ko": "시스템 경고: {check}", "zh": "系统警报：{check}"},
+                     {"en": "{detail} Settings → Security and Scheduled jobs show the details.",
+                      "ko": "{detail} 설정 → 보안 및 예약 작업에서 자세한 내용을 확인하세요.",
+                      "zh": "{detail} 详情见 设置 → 安全 和 定时任务。"}),
     "test": ({"en": "InfraFlow AI test e-mail", "ko": "InfraFlow AI 테스트 메일", "zh": "InfraFlow AI 测试邮件"},
              {"en": "E-mail notifications work.", "ko": "메일 알림이 작동합니다.", "zh": "邮件通知工作正常。"}),
 }

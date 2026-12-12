@@ -1,9 +1,10 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { AuditIntegrity, CostCentersCard, ImportPeople } from "./settings/OrgCards.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -20,6 +21,7 @@ export default function Settings() {
   const audit = useApi("/api/admin/audit");
   const depts = useApi("/api/admin/departments");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const setDept = async (d, k, v) => { try { await api(`/api/admin/departments/${d.id}`, { method: "PATCH", body: { [k]: v ? Number(v) : null } }); depts.reload(); toast(t("Approval route updated")); } catch (e) { toast(e.message, "bad"); } };
   const [testing, setTesting] = useState(null);
   const [result, setResult] = useState({});
@@ -85,7 +87,9 @@ export default function Settings() {
       </Card>
       <PlanCard />
       <div className="grid2">
-        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn>}
+        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <span className="row gap">
+          <Btn size="sm" kind="ghost" icon={LuFileUp} onClick={() => setImporting(true)}>{t("Import CSV")}</Btn>
+          <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn></span>}
           sub={t("Deactivate people who leave: they are signed out at once. Permissions are checked on every click, so a role change applies immediately.")}>
           {users.loading ? <div className="card-b"><Spinner /></div> : (
             <div className="tbl-scroll people-scroll">
@@ -117,6 +121,7 @@ export default function Settings() {
           )}
         </Card>
         <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
+          <AuditIntegrity />
           {audit.loading ? <div className="card-b"><Spinner /></div> : (
             <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {auditDetail(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
           )}
@@ -139,6 +144,7 @@ export default function Settings() {
           </table>
         )}
       </Card>
+      <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
       <LimitsCard admin={admin} />
       <div className="grid2">
         <RatesCard admin={canRates} />
@@ -159,6 +165,7 @@ export default function Settings() {
           <p>{t("Shown only once. Give it to the person privately; they should change it under My account after signing in. Their other sessions were signed out.")}</p>
           <p className="temp-pw">{temp.pw}</p>
         </Modal>)}
+      {importing && <ImportPeople onClose={() => setImporting(false)} onDone={() => { users.reload(); depts.reload(); audit.reload(); }} />}
       {adding && depts.data && <AddPerson depts={depts.data} onClose={() => setAdding(false)} onDone={() => { setAdding(false); users.reload(); }} />}
     </>
   );

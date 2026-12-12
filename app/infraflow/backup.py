@@ -128,6 +128,7 @@ def restore(name_or_path):
         with contextlib.closing(sqlite3.connect(src)) as s, contextlib.closing(sqlite3.connect(config.DB_PATH, timeout=30)) as live:
             s.backup(live)                     # online: page by page into the live file, under its write lock
         db.migrate()
+        db.audit_guard(True)                   # a backup from before v1.7 has no append-only triggers yet
         counts = {t: db.val(f'SELECT COUNT(*) FROM "{t}"') for t in db.model_schema()}
     db.audit(None, "restore", "system", detail=f"restored {src.name} ({sum(counts.values())} rows); previous data kept as {safety['name']}")
     log.info("restored %s; the data before it is in %s", src.name, safety["name"])

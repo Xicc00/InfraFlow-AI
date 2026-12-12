@@ -169,7 +169,8 @@ def msg_lang(text):
 
 def chat_prompt(user, message, history, page, st, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text'][:1500]}" for c in chunks) or "(none matched)"
-    convo = "\n".join(f"{'User' if h['role'] == 'user' else PET_NAME}: {h['text'][:700]}" for h in history)
+    convo = "\n".join(f"{'User' if h['role'] == 'user' else PET_NAME}: {ai.mask(h['text'][:700]) if h['role'] == 'user' else h['text'][:700]}"
+                      for h in history)
     who = ("the little blue-haired whale maid who lives in the corner of the InfraFlow AI app" if config.ASSISTANT_CHARACTER == "flower"
            else f"the assistant of {COMPANY}'s InfraFlow AI app")
     return f"""You are {PET_NAME}, {who} (your name is written "{PET_NAME}" in every language).
@@ -197,7 +198,7 @@ POLICY SECTIONS (retrieved for this message; may be unrelated):
 
 Conversation so far:
 {convo or '(none)'}
-User: {message}
+User: {ai.mask(message)}
 {PET_NAME}:"""
 
 

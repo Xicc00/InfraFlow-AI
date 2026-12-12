@@ -5,7 +5,7 @@ import re
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import db, embed, kb, lexicon, plan, quality
+from .. import db, embed, golden, kb, lexicon, plan, quality
 from .common import HTTPError, api, body, pid, must, no_demo, R
 
 
@@ -54,6 +54,7 @@ async def kb_upload(request, user):
         raise HTTPError(400, f"Could not read this file: {str(e)[:120]}")
     db.audit(user["id"], "upload", "document", did, filename)
     quality.run_regression_async(f"Document uploaded: {filename}", user["id"])
+    golden.run_async(f"Document uploaded: {filename}", user["id"])
     return db.q1("SELECT * FROM documents WHERE id=?", did)
 
 
@@ -77,6 +78,7 @@ async def kb_update(request, user):
     db.audit(user["id"], "update", "document", d["id"], cols)
     if "status" in cols:
         quality.run_regression_async(f"Document {'switched on' if cols['status'] == 'active' else 'switched off'}: {d['title']}", user["id"])
+        golden.run_async(f"Document {'switched on' if cols['status'] == 'active' else 'switched off'}: {d['title']}", user["id"])
     return db.q1("SELECT * FROM documents WHERE id=?", d["id"])
 
 

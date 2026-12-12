@@ -36,6 +36,8 @@ async def admin_ai_set(request, user):
         raise HTTPError(400, "This provider is not configured in the server's .env file.")
     db.set_setting("ai_provider", None if p == "auto" else p)
     db.audit(user["id"], "ai_provider", "settings", None, p)
+    from .. import golden
+    golden.run_async(f"AI engine changed: {p}", user["id"])       # does the new engine still give the right numbers?
     return ai.status()
 
 

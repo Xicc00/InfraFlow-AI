@@ -7,7 +7,7 @@ import re
 import time
 import urllib.parse
 
-from . import ai, auth, backup, config, db, notify
+from . import ai, auth, backup, config, db, notify, redact
 from .config import UPLOAD_DIR
 
 REMOVED = "[removed after the retention period]"
@@ -25,6 +25,13 @@ def ai_recipient():
         return {"name": "Google LLC (Gemini API)", "where": "United States / Google data centres outside Korea", "overseas": True}
     if active == "claude":
         return {"name": "Anthropic PBC (Claude API)", "where": "United States", "overseas": True}
+    korea = ("koreacentral", "koreasouth", "asia-northeast3", "ap-northeast-2")       # Azure, Google Cloud, AWS regions in Korea
+    if active == "azure":
+        return {"name": "Microsoft (Azure OpenAI Service)", "where": config.AZURE_OPENAI_REGION, "overseas": config.AZURE_OPENAI_REGION not in korea}
+    if active == "vertex":
+        return {"name": "Google Cloud (Vertex AI)", "where": config.VERTEX_LOCATION, "overseas": config.VERTEX_LOCATION not in korea}
+    if active == "bedrock":
+        return {"name": "Amazon Web Services (Bedrock)", "where": config.BEDROCK_REGION, "overseas": config.BEDROCK_REGION not in korea}
     if active == "openai":
         host = urllib.parse.urlparse(config.OPENAI_BASE_URL).hostname or ""
         local = host in ("localhost", "ollama") or bool(re.match(r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", host))
@@ -47,6 +54,7 @@ TEXT = {
         "ai_h": "Processing by an AI service",
         "ai_on": "To answer questions and read receipts, the text of questions (including chat messages to Flower, with a summary of your open tasks) and receipt images are sent to {name} ({where}).{overseas}",
         "ai_overseas": " This is a transfer of personal information outside Korea.",
+        "ai_masked": " Resident registration, card, phone, passport and bank account numbers in what you type are masked before it is sent.",
         "ai_off": "No outside AI service is used: answers quote the documents and receipts are typed in.",
         "mail": "E-mail notifications are sent through the company's mail server ({host}).",
         "keep_h": "How long it is kept",
@@ -75,6 +83,7 @@ TEXT = {
         "ai_h": "AI 서비스를 통한 처리",
         "ai_on": "질문에 답하고 영수증을 읽기 위해 질문 내용(Flower와의 대화와 남은 할 일 요약 포함)과 영수증 이미지가 {name}({where})에 전송됩니다.{overseas}",
         "ai_overseas": " 이는 개인정보의 국외 이전에 해당합니다.",
+        "ai_masked": " 입력한 내용 속 주민등록번호, 카드·전화·여권·계좌 번호는 전송 전에 가려집니다.",
         "ai_off": "외부 AI 서비스를 사용하지 않습니다. 답변은 문서를 인용하고 영수증은 직접 입력합니다.",
         "mail": "메일 알림은 회사 메일 서버({host})를 통해 발송됩니다.",
         "keep_h": "보유 기간",
@@ -103,6 +112,7 @@ TEXT = {
         "ai_h": "通过 AI 服务处理",
         "ai_on": "为回答问题和识别收据，问题文本（包括与 Flower 的聊天和你的待办摘要）和收据图片会发送给 {name}（{where}）。{overseas}",
         "ai_overseas": "这属于个人信息的境外传输。",
+        "ai_masked": "你输入内容中的身份证号（居民登录号）、银行卡、电话、护照和银行账号在发送前会被遮盖。",
         "ai_off": "不使用外部 AI 服务：回答直接引用文档，收据由本人录入。",
         "mail": "邮件通知通过公司邮件服务器（{host}）发送。",
         "keep_h": "保存期限",
@@ -128,6 +138,8 @@ def notice(lang="en"):
             "ndays": config.NOTIFICATION_RETENTION_DAYS, "adays": config.AUDIT_RETENTION_DAYS, "bkeep": config.BACKUP_KEEP}
     where = WHERE.get(r["where"], {}).get(lang, r["where"])          # a host name stays as it is
     ai_text = (L["ai_on"].format(name=r["name"], where=where, overseas=L["ai_overseas"] if r["overseas"] else "") if r["name"] else L["ai_off"])
+    if r["name"] and redact.kinds() and (ai.kind_of(ai.active()) == "cloud" or config.AI_REDACT_LOCAL):
+        ai_text += L["ai_masked"]
     if notify.smtp_ready():
         ai_text += " " + L["mail"].format(host=config.SMTP_HOST)
     sections = [

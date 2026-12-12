@@ -23,6 +23,38 @@ export async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
+/* A server-sent event stream from a POST (Ask AI): onEvent(kind, data) for each event. Resolves with the "done" data;
+   rejects when the stream breaks, so the caller can fall back to the one-piece endpoint. */
+export async function apiStream(path, body, onEvent) {
+  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "text/event-stream",
+    "X-Lang": getLang(), ...HEADERS }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body || !(r.headers.get("content-type") || "").startsWith("text/event-stream")) {
+    let data = null;
+    try { data = await r.json(); } catch { /* not JSON */ }
+    throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data, http: true });
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", done = null;
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const kind = (block.match(/^event: (.*)$/m) || [])[1] || "message";
+      const raw = (block.match(/^data: (.*)$/m) || [])[1];
+      const data = raw ? JSON.parse(raw) : null;
+      if (kind === "error") throw new Error(data?.error || "stream error");
+      if (kind === "done") done = data;
+      onEvent(kind, data);
+    }
+  }
+  if (!done) throw new Error("stream ended early");
+  return done;
+}
+
 /* Download a file from an authenticated endpoint (CSV exports, backups, my data). */
 export async function downloadFile(path, filename) {
   const r = await fetch(path, { credentials: "same-origin", headers: { "X-Lang": getLang(), ...HEADERS } });

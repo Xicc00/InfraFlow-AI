@@ -29,7 +29,7 @@ async def get_config(request, user):
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
             "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)},
-            "seal_style": config.SEAL_STYLE}
+            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM}
 
 
 @api()

@@ -12,6 +12,9 @@ const auditDetail = (d) => {
   return m ? t("database schema v{n}: {desc}", { n: m[1], desc: t(m[2]) }) : t(d);
 };
 
+const MASK_LABEL = { rrn: "resident registration numbers", card: "card numbers", phone: "phone numbers", passport: "passport numbers",
+  account: "bank account numbers", email: "e-mail addresses" };
+
 export default function Settings() {
   const { me, refresh, config } = useApp();
   const admin = me.user.role === "admin";
@@ -64,7 +67,7 @@ export default function Settings() {
               {ai.data.providers.map((p) => (
                 <div key={p.id} className={`engine ${ai.data.active === p.id ? "on" : ""}`}>
                   <div className="row between"><b>{p.kind === "on-premise" ? <LuServer /> : <LuCloud />} {t(p.name)}</b><Pill kind={p.configured ? "ok" : ""}>{t(p.configured ? "configured" : "not configured")}</Pill></div>
-                  <div className="muted small">{p.model} · {t(p.kind === "on-premise" ? "runs inside the company network — data never leaves" : "cloud API")}</div>
+                  <div className="muted small">{p.model ? `${p.model} · ` : ""}{p.region ? t("your contract, region {r}", { r: p.region }) : t(p.kind === "on-premise" ? "runs inside the company network — data never leaves" : "cloud API")}</div>
                   {result[p.id] && <p className={`small ${result[p.id].ok ? "ok-c" : "bad-c"}`}>{result[p.id].message}</p>}
                   {admin && p.configured && (
                     <div className="row gap mt">
@@ -81,7 +84,9 @@ export default function Settings() {
               </div>
             </div>
             {ai.data.demo_locks && <p className="small"><Pill>{t("Public demo")}</Pill> {t("The engine stays as set on the server for every visitor; testing it is allowed.")}</p>}
-            <p className="muted small">{t("Limits per server: {a} AI calls per user per hour, {b} per day. Set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_BASE_URL (Ollama / LM Studio) in .env — see docs/DEPLOY.md.", { a: ai.data.limits.user_hourly, b: ai.data.limits.daily })}</p>
+            <p className="small">{ai.data.redact?.length ? t("Masked before text goes to a cloud model: {list}.", { list: ai.data.redact.map((k) => t(MASK_LABEL[k] || k)).join(", ") }) : t("Personal numbers are not masked (AI_REDACT=off).")}
+              {ai.data.vision && ai.data.vision !== ai.data.active ? " " + t("Receipt images are read by {name}.", { name: t(ai.data.providers.find((p) => p.id === ai.data.vision)?.name || ai.data.vision) }) : ""}</p>
+            <p className="muted small">{t("Limits per server: {a} AI calls per user per hour, {b} per day. Set ANTHROPIC_API_KEY, GEMINI_API_KEY, Azure OpenAI, Vertex AI, AWS Bedrock or OPENAI_BASE_URL (Ollama / LM Studio) in .env — see docs/DEPLOY.md.", { a: ai.data.limits.user_hourly, b: ai.data.limits.daily })}</p>
           </>
         )}
       </Card>

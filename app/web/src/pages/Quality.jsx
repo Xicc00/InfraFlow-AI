@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
-import { useState } from "react";
-import { LuCheck, LuX, LuShieldCheck, LuWrench, LuRefreshCw, LuScanLine, LuFlaskConical, LuTarget } from "react-icons/lu";
+import { Fragment, useState } from "react";
+import { LuCheck, LuX, LuShieldCheck, LuWrench, LuRefreshCw, LuScanLine, LuFlaskConical, LuTarget, LuGavel, LuPlus } from "react-icons/lu";
 import { api, ago, toast, useApi, useApp } from "../lib.jsx";
 import { BarChart, CHART_COLORS as C, HBars } from "../charts.jsx";
 import { Answer, Btn, Card, Empty, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Stat, Tabs } from "../ui.jsx";
@@ -47,7 +47,7 @@ export default function Quality() {
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[
         ...(admin ? [["review", "To review", queue.data?.queue.length]] : []),
-        ["wrong", "Wrong answers", open], ["trends", "Trends"], ["regression", "Regression check"], ["ocr", "Receipt reading"]]} />
+        ["wrong", "Wrong answers", open], ["trends", "Trends"], ["regression", "Regression check"], ["golden", "Golden answers"], ["ocr", "Receipt reading"]]} />
 
       {tab === "review" && (queue.loading && !queue.data ? <Spinner /> : !queue.data.queue.length
         ? <Card><Empty icon={LuShieldCheck} title={t("All answers reviewed")} /></Card>
@@ -85,6 +85,7 @@ export default function Quality() {
       {tab === "trends" && <Trends d={d} />}
       {tab === "regression" && <Regression d={d} admin={admin} onRun={reload} />}
       {tab === "ocr" && <Ocr d={d} admin={admin} onRun={reload} />}
+      {tab === "golden" && <Golden admin={admin} />}
       {wrong && <WrongModal q={wrong} reasons={d.reason_options} onClose={() => setWrong(null)} onDone={() => { setWrong(null); reload(); }} />}
       {fix && <FixModal w={fix} reasons={d.reason_options} onClose={() => setFix(null)} onDone={() => { setFix(null); reload(); setTab("regression"); }} />}
     </>
@@ -155,6 +156,55 @@ function Regression({ d, admin, onRun }) {
               <td className="r"><Pill kind={h.passed === h.total ? "ok" : "bad"}>{h.passed}/{h.total}</Pill></td></tr>))}</tbody>
         </table>
       </Card>
+    </>
+  );
+}
+
+/* Golden answers: the AI is asked like an employee would ask; the answer must contain the values the policy sets and cite
+   the section, and a second AI call judges whether it is correct and supported. Runs after an AI engine or policy change. */
+function Golden({ admin }) {
+  const g = useApi("/api/quality/golden");
+  const [busy, setBusy] = useState(false);
+  const [add, setAdd] = useState(null);
+  const [open, setOpen] = useState(null);
+  if (g.error) return <ErrorBox error={g.error} retry={g.reload} />;
+  if (!g.data) return <Spinner />;
+  const L = g.data.last;
+  const run = async () => { setBusy(true); try { const x = await api("/api/quality/golden", { method: "POST" }); toast(t("{p}/{n} golden answers right", { p: x.passed, n: x.total }), x.passed === x.total ? "ok" : "bad"); g.reload(); } catch (e) { toast(e.message, "bad"); } setBusy(false); };
+  const save = async () => {
+    try { await api("/api/quality/golden/cases", { method: "POST", body: { question: add.question, expect: add.expect.split(";").map((x) => x.trim()).filter(Boolean), refs: add.refs.split(/[;,\s]+/).filter(Boolean) } });
+      setAdd(null); g.reload(); toast(t("Golden question added")); } catch (e) { toast(e.message, "bad"); }
+  };
+  const mark = (ok) => ok ? <Pill kind="ok"><LuCheck /></Pill> : <Pill kind="bad"><LuX /></Pill>;
+  return (
+    <>
+      <Card title={<><LuGavel /> {t("Golden answers")}</>} action={admin && <span className="row gap">
+          <Btn size="sm" kind="ghost" icon={LuPlus} onClick={() => setAdd({ question: "", expect: "", refs: "" })}>{t("Add a question")}</Btn>
+          <Btn size="sm" icon={LuRefreshCw} loading={busy} onClick={run}>{t("Run now")}</Btn></span>}
+        sub={t("The AI answers {n} questions whose right answer is known: the amounts the rules enforce and the questions the Admin added. An answer passes when it contains the right values, cites the section, and a second AI call judges it correct and supported by the policy. Runs by itself after the AI engine or a policy document changes.", { n: g.data.cases.length })}>
+        {!L ? <p className="muted">{t("Not run yet.")}</p> : (
+          <p><b className={L.passed === L.total ? "ok-c" : "bad-c"}>{L.passed}/{L.total}</b> {t("right")} · {t(L.trigger)} · {L.provider} · {ago(L.created_at)}</p>)}
+      </Card>
+      {L && (
+        <Card pad={false}>
+          <table className="tbl compact golden-tbl">
+            <thead><tr><th>{t("Question")}</th><th>{t("Must contain")}</th><th>{t("Values")}</th><th>{t("Section")}</th><th>{t("Judge")}</th></tr></thead>
+            <tbody>{L.results.map((x) => (<Fragment key={x.id}>
+              <tr className="click" onClick={() => setOpen(open === x.id ? null : x.id)}>
+                <td><b>{x.question}</b><div className="muted small">{t(x.source)}{x.mode !== "ai" ? ` · ${t(x.mode)}` : ""}</div></td>
+                <td>{[...x.expect, ...x.refs].join(" · ")}</td><td>{mark(x.facts)}</td><td>{mark(x.refs)}</td>
+                <td>{!x.judge ? "—" : x.judge.error ? <Pill>{x.judge.error}</Pill> : <span title={x.judge.reason}>{mark(x.judge.correct && x.judge.supported)}</span>}</td>
+              </tr>
+              {open === x.id && <tr><td colSpan={5}><Answer text={x.answer} />{x.judge?.reason && <p className="muted small">{t("Judge:")} {x.judge.reason}</p>}</td></tr>}
+            </Fragment>))}</tbody>
+          </table>
+        </Card>)}
+      {add && (
+        <Modal title={t("Add a golden question")} onClose={() => setAdd(null)} footer={<><Btn onClick={() => setAdd(null)}>{t("Cancel")}</Btn><Btn kind="primary" onClick={save}>{t("Add")}</Btn></>}>
+          <Field label={t("Question, as an employee would ask it")}><input value={add.question} onChange={(e) => setAdd({ ...add, question: e.target.value })} /></Field>
+          <Field label={t("Values the answer must contain")} hint={t("separate with ; — e.g. 30 days; Department Head")}><input value={add.expect} onChange={(e) => setAdd({ ...add, expect: e.target.value })} /></Field>
+          <Field label={t("Section it must cite")} hint="§10"><input value={add.refs} onChange={(e) => setAdd({ ...add, refs: e.target.value })} /></Field>
+        </Modal>)}
     </>
   );
 }

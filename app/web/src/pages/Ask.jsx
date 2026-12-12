@@ -1,7 +1,7 @@
 import { t, tj } from "../i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles } from "react-icons/lu";
-import { api, toast, useApi, useApp } from "../lib.jsx";
+import { api, apiStream, toast, useApi, useApp } from "../lib.jsx";
 import { Answer, Btn, CsatButtons, Field, Modal, PageHead, Pill, SourceText, Typing, useTypewriter } from "../ui.jsx";
 
 function Typed({ text, fresh, onCite, onGrow, children }) {
@@ -32,7 +32,7 @@ function SourcePanel({ msg, active, setActive }) {
 }
 
 export default function Ask() {
-  const { me } = useApp();
+  const { me, config } = useApp();
   const sug = useApi("/api/ask/suggestions");
   const [msgs, setMsgs] = useState([]);
   const [q, setQ] = useState("");
@@ -55,14 +55,26 @@ export default function Ask() {
     const question = (text ?? q).trim();
     if (!question || busy) return;
     setQ(""); setBusy(true);
-    setMsgs((m) => [...m, { role: "user", text: question }]);
+    const sid = Date.now();
+    setMsgs((m) => [...m, { role: "user", text: question }, ...(config.ai_stream ? [{ role: "bot", sid, streaming: true, answer: "" }] : [])]);
+    let got = false;
     try {
-      const r = await api("/api/ask", { method: "POST", body: { question } });
-      const msg = { role: "bot", ...r, fresh: true };
-      setMsgs((m) => [...m, msg]); setSel(msg); setActive(null);
+      let r;
+      if (config.ai_stream) {
+        try {        // the answer appears as the model writes it; the final text (citations checked) replaces it at the end
+          r = await apiStream("/api/ask/stream", { question }, (kind, piece) => {
+            if (kind === "delta") { got = true; setMsgs((ms) => ms.map((x) => (x.sid === sid ? { ...x, answer: x.answer + piece } : x))); }
+          });
+        } catch (e) {
+          if (e.http || got) throw e;
+          r = await api("/api/ask", { method: "POST", body: { question } });     // a proxy that cannot stream: one piece
+        }
+      } else r = await api("/api/ask", { method: "POST", body: { question } });
+      const msg = { role: "bot", ...r, fresh: !got };
+      setMsgs((m) => (config.ai_stream ? m.map((x) => (x.sid === sid ? msg : x)) : [...m, msg])); setSel(msg); setActive(null);
       if (r.warning) toast(r.warning, "warn");
     } catch (e) {
-      setMsgs((m) => [...m, { role: "bot", error: e.message }]); setQ(question);
+      setMsgs((m) => [...m.filter((x) => x.sid !== sid), { role: "bot", error: e.message }]); setQ(question);
     }
     setBusy(false);
   };
@@ -92,7 +104,9 @@ export default function Ask() {
               <div key={i} className={`msg bot ${sel === m ? "sel" : ""} ${m.old ? "old" : ""}`} onClick={() => !m.error && setSel(m)}>
                 <span className="bot-av"><LuBot /></span>
                 <div>
-                  {m.error ? <p className="bad-c"><LuTriangleAlert /> {m.error}</p> : (
+                  {m.error ? <p className="bad-c"><LuTriangleAlert /> {m.error}</p> : m.streaming ? (
+                    m.answer ? <><Answer text={m.answer} onCite={() => {}} /><span className="caret" aria-hidden="true" /></>
+                      : <><Typing /> <span className="muted small">{t("Searching the policy and writing an answer…")}</span></>) : (
                   <Typed text={m.answer} fresh={m.fresh} onGrow={() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }} onCite={(ref) => { setSel(m); setActive(ref); }}>
                     <div className="msg-meta">
                       {!m.old && <span className="muted small">{m.mode === "ai" ? <><LuSparkles /> {m.provider} · {(m.latency_ms / 1000).toFixed(1)}s</> : t(m.provider)}</span>}
@@ -110,7 +124,7 @@ export default function Ask() {
                 </div>
               </div>
             ))}
-            {busy && <div className="msg bot"><span className="bot-av"><LuBot /></span><div><Typing /> <span className="muted small">{t("Searching the policy and writing an answer…")}</span></div></div>}
+            {busy && !config.ai_stream && <div className="msg bot"><span className="bot-av"><LuBot /></span><div><Typing /> <span className="muted small">{t("Searching the policy and writing an answer…")}</span></div></div>}
           </div>
           <div className="composer">
             <div className="chips">

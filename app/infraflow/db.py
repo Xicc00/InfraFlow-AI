@@ -190,6 +190,12 @@ def _m7_controls(c):
                  department_id INTEGER, active INTEGER DEFAULT 1, created_at TEXT)""")
 
 
+def _m8_golden(c):
+    """Golden answers the Admin adds: a question and the values a correct answer must contain."""
+    c.execute("""CREATE TABLE IF NOT EXISTS golden_qa(id INTEGER PRIMARY KEY, question TEXT NOT NULL, expect TEXT, refs TEXT,
+                 active INTEGER DEFAULT 1, created_by INTEGER, created_at TEXT)""")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -198,6 +204,7 @@ MIGRATIONS = [
     (5, "trip pre-approval: requests, estimates and system-issued PA numbers", _m5_trips),
     (6, "two-step sign-in and an AI usage log for plan reports", _m6_commercial),
     (7, "internal controls: tamper-evident audit log, project cost centers", _m7_controls),
+    (8, "golden answers: questions with the values a correct answer must contain", _m8_golden),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

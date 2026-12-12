@@ -1,10 +1,11 @@
 """Answer quality: spot-check queue, why answers were wrong and how they were fixed, regression check, OCR accuracy."""
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, config, db, kb, quality, rules, seed
+from .. import ai, config, db, golden, kb, quality, rules, seed
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .receipts import ai_read
 
@@ -115,6 +116,48 @@ async def ocr_benchmark(request, user):
     return run
 
 
+# ---------------- golden answers: the AI's written answer, graded ----------------
+_golden_at = {"t": 0.0}
+
+
+@api("admin", "executive", "auditor")
+async def golden_overview(request, user):
+    return {"last": golden.last(), "cases": golden.cases(), "custom": db.q("SELECT * FROM golden_qa ORDER BY id"),
+            "auto": config.GOLDEN_AUTO, "ai": ai.active()}
+
+
+@api("admin")
+async def golden_run(request, user):
+    if config.DEMO_LOCKS and time.time() - _golden_at["t"] < 600:
+        raise HTTPError(429, "The golden answers ran a few minutes ago. Try again later.")
+    _golden_at["t"] = time.time()
+    out = await run_in_threadpool(golden.run, "Manual run", user["id"])
+    db.audit(user["id"], "golden_run", "quality", out["id"], f"{out['passed']}/{out['total']}")
+    return out
+
+
+@api("admin")
+async def golden_add(request, user):
+    b = await body(request)
+    q = (b.get("question") or "").strip()[:300]
+    expect = [str(x).strip()[:60] for x in (b.get("expect") or []) if str(x).strip()][:6]
+    refs = [str(x).strip()[:20] for x in (b.get("refs") or []) if str(x).strip()][:4]
+    if len(q) < 8 or not (expect or refs):
+        raise HTTPError(400, "Write the question and at least one value or section the answer must contain.")
+    gid = db.insert("golden_qa", question=q, expect=json.dumps(expect, ensure_ascii=False), refs=json.dumps(refs), active=1,
+                    created_by=user["id"], created_at=db.now_s())
+    db.audit(user["id"], "create", "golden_qa", gid, q)
+    return db.q1("SELECT * FROM golden_qa WHERE id=?", gid)
+
+
+@api("admin")
+async def golden_toggle(request, user):
+    g = must(db.q1("SELECT * FROM golden_qa WHERE id=?", pid(request)))
+    b = await body(request)
+    db.update("golden_qa", g["id"], active=1 if b.get("active") else 0)
+    return {"ok": True}
+
+
 routes = [
     R("/api/questions/{id}/review", review_question, ["POST"]),
     R("/api/questions/{id}/fix", fix_question, ["POST"]),
@@ -123,4 +166,8 @@ routes = [
     R("/api/quality/regression", last_regression),
     R("/api/quality/regression", run_regression, ["POST"]),
     R("/api/quality/ocr-benchmark", ocr_benchmark, ["POST"]),
+    R("/api/quality/golden", golden_overview),
+    R("/api/quality/golden", golden_run, ["POST"]),
+    R("/api/quality/golden/cases", golden_add, ["POST"]),
+    R("/api/quality/golden/cases/{id}", golden_toggle, ["PATCH"]),
 ]

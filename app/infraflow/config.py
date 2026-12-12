@@ -125,6 +125,7 @@ PUBLIC_HOST = DOMAIN if HTTPS_MODE == "domain" and DOMAIN else (env("PUBLIC_IP")
 AI_PROVIDER = env("AI_PROVIDER", "auto").lower()   # auto | claude | gemini | openai | offline
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-haiku-5-5")
+CLAUDE_BASE_URL = env("CLAUDE_BASE_URL", "https://api.anthropic.com").rstrip("/")   # a company gateway / proxy, or tests
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-4-hydrogen")
 GEMINI_THINKING = env("GEMINI_THINKING", "low")      # low | medium | high (Gemini 3+); "low" keeps answers fast
@@ -182,6 +183,29 @@ if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists(
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
 VERSION = "1.7.0"
+
+# ---- v1.7: enterprise AI endpoints (own contract, own region), masking, streaming, golden answers
+AZURE_OPENAI_ENDPOINT = env("AZURE_OPENAI_ENDPOINT")             # https://<resource>.openai.azure.com
+AZURE_OPENAI_API_KEY = env("AZURE_OPENAI_API_KEY")
+AZURE_OPENAI_DEPLOYMENT = env("AZURE_OPENAI_DEPLOYMENT")         # the deployment name, e.g. gpt-4o-mini
+AZURE_OPENAI_API_VERSION = env("AZURE_OPENAI_API_VERSION", "2024-10-21")
+AZURE_OPENAI_REGION = env("AZURE_OPENAI_REGION", "koreacentral")  # for the privacy notice (where the data is processed)
+VERTEX_PROJECT = env("VERTEX_PROJECT")
+VERTEX_LOCATION = env("VERTEX_LOCATION", "asia-northeast3")      # Seoul
+VERTEX_MODEL = env("VERTEX_MODEL", "gemini-2.5-flash")
+VERTEX_CREDENTIALS = env("VERTEX_CREDENTIALS")                   # path to (or the JSON of) a service-account key; empty on Google Cloud
+VERTEX_BASE_URL = env("VERTEX_BASE_URL")                         # tests / private endpoints only
+BEDROCK_REGION = env("BEDROCK_REGION", "ap-northeast-2")         # Seoul
+BEDROCK_MODEL = env("BEDROCK_MODEL")                             # e.g. an inference profile of Claude Haiku in that region
+BEDROCK_BASE_URL = env("BEDROCK_BASE_URL")                       # tests / VPC endpoints only
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
+AWS_SESSION_TOKEN = env("AWS_SESSION_TOKEN")
+AI_REDACT = env("AI_REDACT", "rrn,card,phone,passport,account")  # masked before text goes to a cloud model; "off" = nothing
+AI_REDACT_LOCAL = env_bool("AI_REDACT_LOCAL", False)
+AI_VISION_PROVIDER = env("AI_VISION_PROVIDER").lower()           # e.g. openai: receipt images go to the on-premise model only
+AI_STREAM = env_bool("AI_STREAM", True)                          # Ask AI shows the answer as it is written
+GOLDEN_AUTO = env_bool("GOLDEN_AUTO", True)                      # run the golden answers after an AI or policy change
 
 # ---- v1.7: alerts, seals, servers shared with other websites
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")               # Slack / Teams / Discord / any JSON endpoint: told when a health check changes

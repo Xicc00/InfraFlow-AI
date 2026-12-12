@@ -213,6 +213,12 @@ def _m9_finance_links(c):
     add_column(c, "expenses", "card_tx_id", "INTEGER")
 
 
+def _m10_identity(c):
+    """Single sign-on (the provider's subject id) and organisation sync (SCIM externalId)."""
+    add_column(c, "users", "sso_sub", "TEXT")
+    add_column(c, "users", "external_id", "TEXT")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -223,6 +229,7 @@ MIGRATIONS = [
     (7, "internal controls: tamper-evident audit log, project cost centers", _m7_controls),
     (8, "golden answers: questions with the values a correct answer must contain", _m8_golden),
     (9, "finance links: corporate cards and statements, business numbers, accounting mapping", _m9_finance_links),
+    (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

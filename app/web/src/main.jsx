@@ -85,6 +85,11 @@ function Logo({ light }) {
   return <div className={`logo ${light ? "light" : ""}`}><Mark /><span>InfraFlow</span><i className="ai-tag">AI</i></div>;
 }
 
+const SSO_ERROR = { no_account: "There is no InfraFlow account for this address yet. Ask the Admin desk to add you.",
+  domain: "This sign-in is only for the company's own e-mail addresses.", inactive: "This account is deactivated. Ask the Admin desk.",
+  expired: "The sign-in took too long. Try again.", denied: "The sign-in was cancelled.", plan: "The plan's limit of people is reached. Ask the Admin desk.",
+  other: "Single sign-on did not work. Try again, or ask the Admin desk." };
+
 function Login({ config, onLogin, lang, onLang }) {
   const [privacy, setPrivacy] = useState(false);
   const [email, setEmail] = useState("");
@@ -93,6 +98,7 @@ function Login({ config, onLogin, lang, onLang }) {
   const [busy, setBusy] = useState(null);
   const [mfa, setMfa] = useState(null);                  // { ticket } after a right password, when two-step sign-in is on
   const [code, setCode] = useState("");
+  const ssoErr = new URLSearchParams(window.location.search).get("sso_error");   // the identity provider sent the browser back with a problem
   const submit = async (e, em = email, p = pw) => {
     e && e.preventDefault();
     setBusy(em || "form"); setErr(null);
@@ -146,6 +152,10 @@ function Login({ config, onLogin, lang, onLang }) {
         ) : (
         <form onSubmit={submit} className="card card-b">
           <h2>{t("Sign in")}</h2>
+          {config.sso?.enabled && <>
+            <a className="btn primary sso-btn" href="/api/auth/sso/start"><LuKeyRound /> {t("Sign in with {name}", { name: t(config.sso.label) })}</a>
+            {ssoErr && <p className="bad-c small">{t(SSO_ERROR[ssoErr] || SSO_ERROR.other)}</p>}
+            <div className="or"><span>{t(config.sso.sso_only ? "Admins only:" : "or")}</span></div></>}
           <label className="field"><span className="lbl">{t("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
           <label className="field"><span className="lbl">{t("Password")}</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
           <ErrorBox error={err} />

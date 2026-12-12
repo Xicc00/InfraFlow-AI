@@ -207,6 +207,14 @@ AI_VISION_PROVIDER = env("AI_VISION_PROVIDER").lower()           # e.g. openai: 
 AI_STREAM = env_bool("AI_STREAM", True)                          # Ask AI shows the answer as it is written
 GOLDEN_AUTO = env_bool("GOLDEN_AUTO", True)                      # run the golden answers after an AI or policy change
 
+OIDC_ISSUER = env("OIDC_ISSUER")            # e.g. https://accounts.google.com · https://login.microsoftonline.com/<tenant>/v2.0
+OIDC_CLIENT_ID = env("OIDC_CLIENT_ID")
+OIDC_CLIENT_SECRET = env("OIDC_CLIENT_SECRET")
+OIDC_DOMAINS = env("OIDC_DOMAINS")          # e.g. acme.co.kr,acme.com — only these e-mail domains may sign in this way
+OIDC_LABEL = env("OIDC_LABEL")              # the button: "Sign in with Microsoft"
+OIDC_AUTO_CREATE = env_bool("OIDC_AUTO_CREATE", False)
+OIDC_SSO_ONLY = env_bool("OIDC_SSO_ONLY", False)
+SSO_SATISFIES_2FA = env_bool("SSO_SATISFIES_2FA", True)   # the identity provider's own multi-factor sign-in counts as two-step
 NTS_API_KEY = env("NTS_API_KEY")                                 # data.go.kr service key: business numbers checked with the tax office
 NTS_API_URL = env("NTS_API_URL", "https://api.odcloud.kr/api/nts-businessman/v1/status")
 

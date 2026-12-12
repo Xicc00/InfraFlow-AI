@@ -75,9 +75,11 @@ def password_problem(pw: str):
 
 
 # ---------------- sessions ----------------
-def make_token(user_id: int, tv: int = 0) -> str:
+def make_token(user_id: int, tv: int = 0, amr: str = "") -> str:
+    """amr: how the person proved who they are — "sso" for a sign-in through the company's identity provider."""
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=TOKEN_HOURS)
-    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv}, SECRET_KEY, algorithm="HS256")
+    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv, **({"amr": amr} if amr else {})},
+                      SECRET_KEY, algorithm="HS256")
 
 
 def decode(token: str):
@@ -96,6 +98,7 @@ def user_from_token(token: str):
     u = load_user(int(data["sub"]))
     if not u or not u.get("active", 1) or int(data.get("tv", 0)) != int(u.get("tv") or 0):
         return None
+    u["amr"] = data.get("amr") or ""
     return u
 
 
@@ -119,7 +122,7 @@ def load_user(user_id: int):
 
 
 def public_user(u):
-    return {k: v for k, v in (u or {}).items() if k not in ("tv",)}
+    return {k: v for k, v in (u or {}).items() if k not in ("tv", "amr")}
 
 
 def is_demo_account(u) -> bool:
@@ -128,7 +131,8 @@ def is_demo_account(u) -> bool:
 
 def must_set_up_2fa(u) -> bool:
     """This role must use two-step sign-in (REQUIRE_2FA) and the person has not set it up yet."""
-    return bool(u) and u.get("role") in config.REQUIRE_2FA and not u.get("totp_enabled") and not is_demo_account(u)
+    return bool(u) and u.get("role") in config.REQUIRE_2FA and not u.get("totp_enabled") and not is_demo_account(u) \
+        and not (u.get("amr") == "sso" and config.SSO_SATISFIES_2FA)
 
 
 # ---------------- two-step sign-in ----------------

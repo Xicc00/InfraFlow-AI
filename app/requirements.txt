@@ -5,4 +5,5 @@ PyJWT==2.15.0
 pypdf==6.17.0
 python-docx==1.2.0
 PyMySQL==1.1.2                 # MySQL driver (pure Python; TLS to the database, so no extra crypto package)
-cryptography==50.0.1           # AES-256-GCM for the encrypted off-site backups (offsite.py)
+cryptography==50.0.1           # AES-256-GCM (off-site backups, SSO secret), RS256 (Vertex AI sign-in, SSO tokens)
+openpyxl==3.1.5                # corporate-card statements exported as Excel (cards.py)

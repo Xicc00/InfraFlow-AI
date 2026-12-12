@@ -3,9 +3,9 @@ import base64
 import json
 
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services
+from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services, sso
 from ..config import COMPANY, DEMO_MODE
 from .common import HTTPError, api, bearer, body, clear_session, client_ip, set_session, R
 
@@ -29,7 +29,7 @@ async def get_config(request, user):
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
             "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)},
-            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM}
+            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public()}
 
 
 @api()
@@ -39,7 +39,9 @@ async def login(request, user):
     wait = auth.throttled(email, ip)
     if wait:
         raise HTTPError(429, i18n.fmt(TOO_MANY, n=auth.minutes(wait)), retry_after=wait)
-    u = db.q1("SELECT id, pw_hash, active, tv, totp_enabled FROM users WHERE email=?", email)
+    u = db.q1("SELECT id, pw_hash, active, tv, totp_enabled, role FROM users WHERE email=?", email)
+    if "@" in email and not sso.password_allowed(email, (u or {}).get("role", "")):
+        raise HTTPError(403, "Your company signs in with single sign-on. Use the button above.", sso_only=True)
     ok = await run_in_threadpool(auth.check_pw, pw, u["pw_hash"]) if u else await run_in_threadpool(auth.burn_time, pw)
     if not u or not ok:
         auth.record_failure(email, ip)
@@ -62,6 +64,46 @@ def _session(request, uid, ip, how=""):
     u = auth.load_user(uid)
     token = auth.make_token(u["id"], u["tv"] or 0)
     return set_session(JSONResponse({"token": token, "user": auth.public_user(u)}), request, token)
+
+
+SSO_COOKIE = "infraflow_sso"
+
+
+def _redirect_uri(request) -> str:
+    base = config.APP_URL.rstrip("/") if config.APP_URL else f"{request.url.scheme}://{request.headers.get('host')}"
+    return base + "/api/auth/sso/callback"
+
+
+async def sso_start(request):
+    """GET: off to the company's identity provider (a full-page navigation, not an API call)."""
+    if not sso.enabled():
+        return RedirectResponse("/?sso_error=off", 302)
+    try:
+        url, cookie = await run_in_threadpool(sso.start, _redirect_uri(request))
+    except Exception:  # noqa: BLE001 — the provider's discovery document could not be read
+        return RedirectResponse("/?sso_error=provider", 302)
+    r = RedirectResponse(url, 302)
+    # SameSite=Lax: the provider sends the browser back with a top-level GET, which Lax cookies come along with
+    r.set_cookie(SSO_COOKIE, cookie, max_age=600, path="/api/auth/sso", httponly=True, secure=request.url.scheme == "https", samesite="lax")
+    return r
+
+
+async def sso_callback(request):
+    q = request.query_params
+    if q.get("error"):
+        return RedirectResponse("/?sso_error=denied", 302)
+    try:
+        u = await run_in_threadpool(sso.finish, q.get("code") or "", q.get("state") or "", request.cookies.get(SSO_COOKIE) or "")
+    except sso.SSOError as e:
+        db.audit(None, "sso_failed", "user", None, f"{e.code}: {str(e)[:150]}")
+        r = RedirectResponse(f"/?sso_error={e.code}", 302)
+        r.delete_cookie(SSO_COOKIE, path="/api/auth/sso")
+        return r
+    db.audit(u["id"], "login", "user", u["id"], auth.mask_ips(client_ip(request)) + " · single sign-on")
+    token = auth.make_token(u["id"], u["tv"] or 0, amr="sso")
+    r = set_session(RedirectResponse("/#/", 302), request, token)
+    r.delete_cookie(SSO_COOKIE, path="/api/auth/sso")
+    return r
 
 
 WRONG_CODE = "That code is not right. Use the newest code from your authenticator app, or a recovery code."
@@ -305,6 +347,8 @@ routes = [
     R("/api/health", health),
     R("/api/config", get_config),
     R("/api/auth/login", login, ["POST"]),
+    R("/api/auth/sso/start", sso_start),
+    R("/api/auth/sso/callback", sso_callback),
     R("/api/auth/mfa", login_mfa, ["POST"]),
     R("/api/auth/2fa", mfa_status),
     R("/api/auth/2fa/setup", mfa_setup, ["POST"]),

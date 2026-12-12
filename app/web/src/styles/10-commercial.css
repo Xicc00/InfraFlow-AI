@@ -79,3 +79,6 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 input.acct { width: 90px; }
 .chip.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 .btn.disabled { opacity: .55; pointer-events: none; }
+.sso-btn { width: 100%; text-decoration: none; margin-bottom: 6px; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 8px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }

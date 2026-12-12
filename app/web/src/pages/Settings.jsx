@@ -4,7 +4,7 @@ import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPl
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
-import { AuditIntegrity, CostCentersCard, ImportPeople } from "./settings/OrgCards.jsx";
+import { AuditIntegrity, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
 import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
@@ -160,6 +160,7 @@ export default function Settings() {
         <RatesCard admin={canRates} />
         <div className="stack"><NotificationsCard admin={admin} /><JobsCard admin={admin} /></div>
       </div>
+      {admin && <SsoCard edit={admin} />}
       <div className="grid2">
         <SecurityCard />
         <div className="stack"><BackupsCard admin={admin} /><HttpsCard /></div>

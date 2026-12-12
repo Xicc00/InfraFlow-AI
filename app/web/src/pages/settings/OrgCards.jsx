@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload } from "react-icons/lu";
+import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound } from "react-icons/lu";
 import { t } from "../../i18n.js";
 import { api, ROLE_LABEL, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, Pill, Spinner } from "../../ui.jsx";
@@ -127,4 +127,41 @@ export function AuditIntegrity() {
         : t("The hash chain breaks at entry #{id}: an entry was changed, removed or inserted.", { id: d.broken_at })}
       {d.ok && !d.guard?.on && <> {t("The append-only guard is not active ({error}).", { error: d.guard?.error || "—" })}</>}
     </p>);
+}
+
+/* Settings → Single sign-on (OpenID Connect) and SCIM provisioning from the company directory. */
+export function SsoCard({ edit }) {
+  const s = useApi("/api/admin/sso");
+  const [d, setD] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [token, setToken] = useState(null);
+  if (!s.data) return <Card title={<><LuKeyRound /> {t("Single sign-on")}</>}><Spinner /></Card>;
+  const v = d || { ...s.data, client_secret: "", domains: (s.data.domains || []).join(", ") };
+  const set = (k) => (e) => setD({ ...v, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const save = async () => { try { const r = await api("/api/admin/sso", { method: "PUT", body: v }); setD(null); s.reload(); toast(t(r.enabled ? "Single sign-on is on" : "Saved — single sign-on needs the issuer, client ID and secret")); } catch (e) { toast(e.message, "bad"); } };
+  const test = async () => { try { setMsg(await api("/api/admin/sso/test", { method: "POST" })); } catch (e) { setMsg({ ok: false, message: e.message }); } };
+  const newToken = async () => { try { setToken((await api("/api/admin/scim-token", { method: "POST" })).token); s.reload(); } catch (e) { toast(e.message, "bad"); } };
+  return (
+    <Card title={<><LuKeyRound /> {t("Single sign-on")}</>} action={s.data.enabled ? <Pill kind="ok">{t("on")}</Pill> : <Pill>{t("off")}</Pill>}
+      sub={t("People sign in with their company account (Google Workspace, Microsoft Entra ID, Okta … — any OpenID Connect provider). Register this app there with the redirect address below.")}>
+      <p className="small"><b>{t("Redirect URI")}</b> <code>{s.data.redirect_uri}</code></p>
+      <div className="fields">
+        <Field label={t("Issuer")} hint="https://login.microsoftonline.com/<tenant>/v2.0"><input value={v.issuer || ""} disabled={!edit} onChange={set("issuer")} /></Field>
+        <Field label={t("Client ID")}><input value={v.client_id || ""} disabled={!edit} onChange={set("client_id")} /></Field>
+        <Field label={t("Client secret")} hint={s.data.client_secret_set ? t("set — type to replace") : ""}><input type="password" autoComplete="new-password" value={v.client_secret || ""} disabled={!edit} onChange={set("client_secret")} /></Field>
+        <Field label={t("Company e-mail domains")} hint="acme.co.kr, acme.com"><input value={v.domains || ""} disabled={!edit} onChange={set("domains")} /></Field>
+        <Field label={t("Button text")} hint={t("e.g. Microsoft")}><input value={v.label || ""} disabled={!edit} onChange={set("label")} /></Field>
+        <Field label={t("New colleagues join")}><select value={v.default_department_id || ""} disabled={!edit} onChange={set("default_department_id")}>
+          {(s.data.departments || []).map((x) => <option key={x.id} value={x.id}>{t(x.name)}</option>)}</select></Field>
+      </div>
+      <label className="check-inline"><input type="checkbox" checked={!!v.auto_create} disabled={!edit} onChange={set("auto_create")} /> {t("Create an employee account at the first sign-in")}</label>
+      <label className="check-inline"><input type="checkbox" checked={!!v.sso_only} disabled={!edit} onChange={set("sso_only")} /> {t("Single sign-on only (passwords keep working for Admins, as a way in if the provider is down)")}</label>
+      {edit && <div className="row gap mt"><Btn kind="primary" onClick={save} disabled={!d}>{t("Save")}</Btn><Btn onClick={test}>{t("Test the issuer")}</Btn></div>}
+      {msg && <p className={`small ${msg.ok ? "ok-c" : "bad-c"}`}>{msg.message}</p>}
+      <hr />
+      <p className="small"><b>{t("Directory sync (SCIM 2.0)")}</b> — {t("Entra ID or Okta create, update and deactivate people here by themselves.")} {t("URL:")} <code>{s.data.scim_url}</code></p>
+      {edit && <Btn size="sm" onClick={newToken}>{t(s.data.scim_token_set ? "Replace the SCIM token" : "Create a SCIM token")}</Btn>}
+      {token && <p className="small warn-c">{t("Shown only once — paste it into the directory's provisioning settings:")} <code className="temp-pw">{token}</code></p>}
+    </Card>
+  );
 }

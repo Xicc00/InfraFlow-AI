@@ -49,10 +49,38 @@ def receipt_read(receipt_hash):
 
 def compute_checks(fields, extra, user_id, receipt, receipt_hash, report=None, exclude_id=None, today=None, payment="personal"):
     others = db.q("SELECT id,merchant,date,amount,receipt_hash FROM expenses WHERE user_id=? AND id IS NOT ?", user_id, exclude_id)
-    return rules.check_expense(fields, extra or {}, today or db.today(),
-                               has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
-                               others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment),
-                               read=receipt_read(receipt_hash))
+    out = rules.check_expense(fields, extra or {}, today or db.today(),
+                              has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
+                              others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment),
+                              read=receipt_read(receipt_hash))
+    return out + finance_checks(fields, extra or {}, user_id, clean_payment(payment), exclude_id)
+
+
+def finance_checks(f, extra, user_id, payment, expense_id=None):
+    """The card statement match (cards.py) and the receipt's business registration number and VAT (biz.py, ledger.py)."""
+    from . import biz, cards, ledger
+    out = []
+    if db.val("SELECT COUNT(*) FROM corporate_cards WHERE active=1"):
+        try:
+            nf = {"date": f.get("date"), "total": float(f.get("total") or 0), "currency": (f.get("currency") or "KRW").upper(), "merchant": f.get("merchant")}
+            kind, tx = cards.match(user_id, nf, payment, expense_id)
+            item = rules.card_item(kind, tx, nf)
+            if item:
+                out.append(item)
+        except (TypeError, ValueError):
+            pass
+    no = biz.digits(extra.get("bizNo"))
+    if no and (f.get("currency") or "KRW").upper() == "KRW":
+        ok = biz.valid(no)
+        st = biz.status(no) if ok else None
+        vat = None
+        if ok and not (st and (st["status"] != "open" or st["tax"] not in biz.VAT_SPLIT_TAX)):
+            u = db.q1("SELECT d.kind FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?", user_id) or {}
+            m = ledger.mapping().get((f.get("category") or "Other", u.get("kind") or "sga")) or {}
+            krw = rules.to_krw(f.get("total") or 0, "KRW", f.get("date")) or 0
+            vat = biz.vat_split(krw, extra.get("vat")) if m.get("vat") else None
+        out += rules.biz_items(no, ok, st, vat)
+    return out
 
 
 def save_expense(user, fields, extra, receipt=None, receipt_hash=None, source="Manual entry", report=None, created_at=None, log=True, csat=None,

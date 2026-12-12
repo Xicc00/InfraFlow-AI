@@ -82,13 +82,23 @@ Rules:
 - Use "Meal" for restaurant receipts — the employee decides if it was client entertainment.
 - 24-hour times. If a value is not on the receipt, use null. Do not guess.
 - "excluded": list of {"item": string, "amount": number} for charges on the bill that a company does not reimburse — minibar,
-  in-room movies, spa / fitness, laundry, room upgrades (hotel bills); else []."""
+  in-room movies, spa / fitness, laundry, room upgrades (hotel bills); else [].
+- "biz_no": the merchant's business registration number if printed (Korea: 사업자등록번호 / 사업자번호, XXX-XX-XXXXX), else null.
+- "vat": the VAT amount printed on the receipt (부가세 / 부가가치세 / VAT), digits only, else null."""
 PDF_PROMPT = OCR_PROMPT.replace("Read this receipt image (OCR).", "Read this receipt — the text of a PDF e-receipt (hotel folio, e-ticket or invoice) follows the rules below.")
 
 
 def _read(raw):
     fields = rules.normalize(raw, db.today())
     extra = rules.used_on(raw, fields)
+    bno = re.sub(r"\D", "", str(raw.get("biz_no") or ""))
+    if len(bno) == 10:
+        extra["bizNo"] = bno
+    try:
+        if raw.get("vat") not in (None, "", 0):
+            extra["vat"] = float(re.sub(r"[^\d.]", "", str(raw["vat"])))
+    except ValueError:
+        pass
     excl = pdfreceipt.clean_excluded(raw.get("excluded"))
     if excl:
         extra["excluded"] = excl

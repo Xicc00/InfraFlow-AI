@@ -76,3 +76,6 @@ body.with-pet-l .page { padding-bottom: 220px; }
 .import-scroll { max-height: 320px; margin-top: 8px; }
 textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .golden-tbl td:nth-child(n+3) { width: 64px; text-align: center; }
+input.acct { width: 90px; }
+.chip.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.btn.disabled { opacity: .55; pointer-events: none; }

@@ -4,6 +4,7 @@ import { LuBanknote, LuDownload, LuUndo2, LuHandCoins, LuCheck } from "react-ico
 import { api, downloadFile, fdate, go, krw, num, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, Empty, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Stat, Tabs } from "../ui.jsx";
 import { RatesCard } from "./settings/SystemCards.jsx";
+import { CardStatement, JournalExport } from "./settings/FinanceCards.jsx";
 
 /* Finance: after the last approval, Finance checks receipts and amounts and pays with payroll on the 25th (§3.5, §12).
    Nothing is "paid" until Finance confirms it here. */
@@ -41,7 +42,7 @@ export default function Payments() {
         <Stat icon={LuHandCoins} label={t("Advance requests")} value={open} sub={t("paid, not settled yet: {n}", { n: data.advances.filter((a) => a.advance_status === "paid").length })} />
         <Stat icon={LuCheck} label={t("Paid recently")} value={data.paid.length} sub={data.paid[0] ? t("last on {date}", { date: fdate(data.paid[0].paid_at, true) }) : "—"} />
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={[["pay", "To check & pay", all.length], ["advances", "Travel advances", open], ["paid", "Paid"]]} />
+      <Tabs value={tab} onChange={setTab} tabs={[["pay", "To check & pay", all.length], ["advances", "Travel advances", open], ["paid", "Paid"], ["cards", "Card statement"]]} />
       {tab === "pay" && (!data.groups.length ? <Card><Empty icon={LuCheck} title={t("Nothing waiting for payment")} /></Card> : data.groups.map((g) => {
         const ids = g.items.map((x) => x.id);
         const chosen = sel.filter((x) => ids.includes(x));
@@ -50,6 +51,7 @@ export default function Payments() {
             action={<div className="row gap wrap">
               <Btn size="sm" icon={LuDownload} onClick={() => csv("payroll", `date=${g.pay_date}`)}>{t("Payroll file")}</Btn>
               <Btn size="sm" icon={LuDownload} onClick={() => csv("lines", `date=${g.pay_date}`)}>{t("Accounting lines")}</Btn>
+              <JournalExport status="approved" />
               {canPay && <Btn size="sm" kind="primary" loading={busy} disabled={!chosen.length} onClick={() => pay(chosen, g.pay_date)}>{chosen.length ? t("Mark {n} as paid", { n: chosen.length }) : t("Select reports to pay")}</Btn>}
             </div>}>
             <div className="tbl-scroll">
@@ -71,6 +73,7 @@ export default function Payments() {
           </Card>);
       }))}
       {me.user.role === "finance" && tab === "pay" && <RatesCard admin />}
+      {tab === "cards" && <CardStatement canPay={canPay} />}
       {tab === "advances" && (!data.advances.length ? <Card><Empty icon={LuHandCoins} title={t("No open travel advances")} /></Card> : (
         <Card pad={false} sub={t("§14: up to {apct}% of the estimated cost for overseas trips of 5+ days or estimates over {amin} KRW; settled in the trip's report, deducted from payroll if not settled 30 days after the trip.", { apct: config.limits.advance_pct, amin: num(config.limits.advance_min_estimate) })}>
           <table className="tbl compact">
@@ -85,7 +88,7 @@ export default function Payments() {
           </table>
         </Card>))}
       {tab === "paid" && (!data.paid.length ? <Card><Empty title={t("No payments yet")} /></Card> : (
-        <Card pad={false} action={<Btn size="sm" icon={LuDownload} onClick={() => csv("lines", "status=paid")}>{t("Accounting lines")}</Btn>}>
+        <Card pad={false} action={<span className="row gap"><Btn size="sm" icon={LuDownload} onClick={() => csv("lines", "status=paid")}>{t("Accounting lines")}</Btn><JournalExport status="paid" /></span>}>
           <table className="tbl compact">
             <thead><tr><th>{t("Paid on")}</th><th>{t("Report")}</th><th>{t("Employee")}</th><th className="r">{t("Paid")}</th></tr></thead>
             <tbody>{data.paid.map((x) => <tr key={x.id}><td>{fdate(x.paid_at, true)}</td><td><b>{x.code}</b> <span className="muted small">{x.title}</span></td><td>{x.employee}</td><td className="r">{krw(x.payout_krw)}</td></tr>)}</tbody>

@@ -5,6 +5,7 @@ import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 import { AuditIntegrity, CostCentersCard, ImportPeople } from "./settings/OrgCards.jsx";
+import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -150,6 +151,10 @@ export default function Settings() {
         )}
       </Card>
       <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
+      <div className="grid2">
+        <CorporateCardsCard edit={canRates} people={users.data} depts={depts.data} />
+        <AccountingCard edit={canRates} />
+      </div>
       <LimitsCard admin={admin} />
       <div className="grid2">
         <RatesCard admin={canRates} />

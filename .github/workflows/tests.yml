@@ -43,6 +43,8 @@ jobs:
         run: python tests/controls_test.py
       - name: Enterprise AI (Azure OpenAI, Vertex AI, Bedrock, streaming, masking, golden answers)
         run: python tests/enterprise_ai_test.py
+      - name: Finance links (card statements, business numbers and VAT, journal for the ERP)
+        run: python tests/finance_links_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -90,6 +92,8 @@ jobs:
         run: python tests/controls_test.py
       - name: Enterprise AI (MySQL)
         run: python tests/enterprise_ai_test.py
+      - name: Finance links (MySQL)
+        run: python tests/finance_links_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 

@@ -62,6 +62,9 @@ ISSUE_LABEL = {
     "AIR_CLASS": "Business class without approval (§4.2)", "OUTSIDE_TRIP": "Expense date outside the trip dates (§1.2)",
     "FIELDS": "Required report fields missing (§11)",
     "EDITED_UP": "Amount raised after the receipt was read (§21.2)",
+    "CARD_AMOUNT": "Amount differs from the corporate-card statement (§13)", "CARD_PERSONAL": "Corporate-card payment claimed as personal (§12.3)",
+    "CARD_MISSING": "No matching payment in the corporate-card statement (§13)", "BIZNO_INVALID": "Business number fails its check digit (§9)",
+    "BIZNO_CLOSED": "Receipt from a closed or unregistered business (§9)",
 }
 
 
@@ -180,6 +183,33 @@ MSG = {
     "dup_same": {"en": "Same merchant, date and amount as expense #{id} — possible duplicate.", "ko": "경비 #{id}와 가맹점·날짜·금액이 같습니다 — 중복 가능성이 있습니다.", "zh": "与费用 #{id} 的商户、日期、金额相同——可能重复报销。"},
     "fields": {"en": "Fill in: {fields}.", "ko": "입력하세요: {fields}.", "zh": "请填写：{fields}。"},
     "cc_ok": {"en": "Cost Center Code {cc}.", "ko": "코스트 센터 코드 {cc}.", "zh": "成本中心代码 {cc}。"},
+    "card_ok": {"en": "Matches the corporate-card payment of {date} (card …{card}, approval {appr}).",
+                "ko": "{date} 법인카드 결제와 일치합니다 (카드 …{card}, 승인번호 {appr}).",
+                "zh": "与 {date} 的公司卡付款一致（卡号 …{card}，授权号 {appr}）。"},
+    "card_amount": {"en": "The card statement shows {tx} {cur} at this merchant on {date}, not {amt} {cur}: the claim must equal the card payment (§13).",
+                    "ko": "카드 명세서에는 {date} 이 가맹점에서 {tx} {cur}로 나옵니다 ({amt} {cur} 아님): 청구액은 카드 결제액과 같아야 합니다 (§13).",
+                    "zh": "信用卡账单显示 {date} 在该商户付款 {tx} {cur}，而不是 {amt} {cur}：报销金额必须与刷卡金额一致（§13）。"},
+    "card_personal": {"en": "This matches a corporate-card payment (card …{card}, {date}, {tx} {cur}) but is claimed as paid personally: it would be paid twice (§12.3, §13).",
+                      "ko": "법인카드 결제(카드 …{card}, {date}, {tx} {cur})와 일치하는데 개인 결제로 청구되었습니다: 이중 지급이 됩니다 (§12.3, §13).",
+                      "zh": "这与一笔公司卡付款（卡号 …{card}，{date}，{tx} {cur}）一致，却按个人垫付报销：会重复支付（§12.3、§13）。"},
+    "card_missing": {"en": "The corporate-card statement for {date} has no payment that fits this line (§13): check the amount, the date or how it was paid.",
+                     "ko": "{date} 법인카드 명세서에 이 항목과 맞는 결제가 없습니다 (§13): 금액, 날짜, 결제 수단을 확인하세요.",
+                     "zh": "{date} 的公司卡账单中没有与此行相符的付款（§13）：请核对金额、日期或付款方式。"},
+    "bizno_invalid": {"en": "The business registration number {no} fails its check digit: misread, or not a genuine receipt (§9).",
+                      "ko": "사업자등록번호 {no}의 검증번호가 맞지 않습니다: 잘못 읽었거나 진짜 영수증이 아닙니다 (§9).",
+                      "zh": "营业登记号 {no} 校验位不符：可能识别错误，或不是真实收据（§9）。"},
+    "bizno_closed": {"en": "The National Tax Service lists {no} as closed{since}: check this receipt (§9).",
+                     "ko": "국세청에 {no}는 폐업자로 등록되어 있습니다{since}: 이 영수증을 확인하세요 (§9).",
+                     "zh": "国税厅登记 {no} 为已注销（停业）{since}：请核实这张收据（§9）。"},
+    "bizno_suspended": {"en": "The National Tax Service lists {no} as suspended (temporarily closed): check this receipt (§9).",
+                        "ko": "국세청에 {no}는 휴업자로 등록되어 있습니다: 이 영수증을 확인하세요 (§9).",
+                        "zh": "国税厅登记 {no} 为暂停营业：请核实这张收据（§9）。"},
+    "bizno_unregistered": {"en": "The National Tax Service has no business registered under {no}: check this receipt (§9).",
+                           "ko": "국세청에 {no}로 등록된 사업자가 없습니다: 이 영수증을 확인하세요 (§9).",
+                           "zh": "国税厅没有以 {no} 登记的企业：请核实这张收据（§9）。"},
+    "vat_split": {"en": "Business number {no}: VAT {vat} KRW is deductible input tax, booked at the supply value {supply} KRW.",
+                  "ko": "사업자번호 {no}: 부가세 {vat}원은 매입세액 공제 대상이며, 공급가액 {supply}원으로 회계 처리합니다.",
+                  "zh": "营业登记号 {no}：增值税 {vat} 韩元可抵扣进项税，按不含税金额 {supply} 韩元入账。"},
     "cc_cosign": {"en": "{cc} belongs to {unit}, not to the employee's department: {owner} co-signs as the cost center owner.",
                   "ko": "{cc}는 직원 소속 부서가 아닌 {unit}의 코스트 센터입니다: 코스트 센터 책임자 {owner}님이 협조 결재합니다.",
                   "zh": "{cc} 属于 {unit}，不是员工所在部门的成本中心：由成本中心负责人 {owner} 会签。"},
@@ -331,6 +361,34 @@ def edit_checks(f: dict, read: dict, add):
         changes.append(f"{_amount(rt, read['currency'])} {read['currency']} → {_amount(f.get('total') or 0, f.get('currency'))} {f.get('currency')}")
     if changes:
         add("EDITED_FIELDS", "info", "edited_fields", "§21.2", changes="; ".join(changes))
+
+
+def card_item(kind, tx, f):
+    """The receipt check for the card statement match (cards.match)."""
+    if not kind:
+        return None
+    vals = {"card": (tx or {}).get("last4", ""), "date": (tx or {}).get("tx_date") or f.get("date"), "appr": (tx or {}).get("approval_no") or "—",
+            "tx": fmt((tx or {}).get("amount") or 0), "amt": fmt(f.get("total") or 0), "cur": f.get("currency") or "KRW"}
+    sev, key, iid = {"ok": ("ok", "card_ok", "CARD_OK"), "amount": ("error", "card_amount", "CARD_AMOUNT"),
+                     "personal": ("error", "card_personal", "CARD_PERSONAL"), "missing": ("warn", "card_missing", "CARD_MISSING")}[kind]
+    return _item(iid, sev, key, "§13" if kind != "personal" else "§12.3, §13", "payment" if kind == "personal" else None, **vals)
+
+
+def biz_items(no, valid, status, vat):
+    """Checks for the business registration number on a KRW receipt (biz.py)."""
+    out = []
+    if not no:
+        return out
+    from . import biz as _biz
+    if not valid:
+        out.append(_item("BIZNO_INVALID", "warn", "bizno_invalid", "§9", None, no=_biz.pretty(no)))
+        return out
+    if status and status.get("status") in ("closed", "suspended", "unregistered"):
+        since = f" ({status['closed_on']})" if status.get("closed_on") else ""
+        out.append(_item("BIZNO_CLOSED", "warn", f"bizno_{status['status']}", "§9", None, no=_biz.pretty(no), since=since))
+    if vat and vat[1]:
+        out.append(_item("VAT_SPLIT", "info", "vat_split", "§9", None, no=_biz.pretty(no), vat=fmt(vat[1]), supply=fmt(vat[0])))
+    return out
 
 
 def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None, payment="personal",

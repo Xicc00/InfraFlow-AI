@@ -196,6 +196,23 @@ def _m8_golden(c):
                  active INTEGER DEFAULT 1, created_by INTEGER, created_at TEXT)""")
 
 
+def _m9_finance_links(c):
+    """Corporate cards and their statements, business numbers checked with the tax office, the accounting mapping."""
+    c.execute("""CREATE TABLE IF NOT EXISTS corporate_cards(id INTEGER PRIMARY KEY, last4 TEXT NOT NULL, holder_id INTEGER, department_id INTEGER,
+                 label TEXT, active INTEGER DEFAULT 1, created_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS card_imports(id INTEGER PRIMARY KEY, filename TEXT, period_from TEXT, period_to TEXT, rows INTEGER,
+                 matched INTEGER DEFAULT 0, created_by INTEGER, created_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS card_transactions(id INTEGER PRIMARY KEY, import_id INTEGER, card_id INTEGER, last4 TEXT, tx_date TEXT,
+                 tx_time TEXT, merchant TEXT, amount REAL, currency TEXT, amount_krw INTEGER, approval_no TEXT, biz_no TEXT,
+                 status TEXT DEFAULT 'open', expense_id INTEGER, note TEXT, created_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_card_tx ON card_transactions(card_id, tx_date)")
+    c.execute("CREATE TABLE IF NOT EXISTS biz_numbers(biz_no TEXT PRIMARY KEY, status TEXT, tax_type TEXT, checked_at TEXT, detail TEXT)")
+    c.execute("""CREATE TABLE IF NOT EXISTS gl_accounts(id INTEGER PRIMARY KEY, category TEXT NOT NULL, dept_kind TEXT NOT NULL, account_code TEXT,
+                 account_name TEXT, vat_deductible INTEGER DEFAULT 0, UNIQUE(category, dept_kind))""")
+    add_column(c, "departments", "kind", "TEXT DEFAULT 'sga'")
+    add_column(c, "expenses", "card_tx_id", "INTEGER")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -205,6 +222,7 @@ MIGRATIONS = [
     (6, "two-step sign-in and an AI usage log for plan reports", _m6_commercial),
     (7, "internal controls: tamper-evident audit log, project cost centers", _m7_controls),
     (8, "golden answers: questions with the values a correct answer must contain", _m8_golden),
+    (9, "finance links: corporate cards and statements, business numbers, accounting mapping", _m9_finance_links),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

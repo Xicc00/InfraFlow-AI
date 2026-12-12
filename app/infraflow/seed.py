@@ -116,7 +116,7 @@ def reset():
     visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
     with db.audit_unguarded(), db.tx() as c:
         c.execute('DELETE FROM settings WHERE "key"=\'audit_anchor\'')         # the demo's audit log starts afresh
-        for t in ("cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+        for t in ("card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
@@ -193,6 +193,13 @@ def _seed():
                     ("Finance & General Affairs", "hana", "hana")):
         db.update("departments", dept[d], manager_id=uid[m], head_id=uid[h])
     db.set_setting("finance_director_id", uid["hana"])
+    for key, name, role, d, *_ in USERS:              # the managers' corporate cards, registered with their last digits (§13.1)
+        if role in ("manager", "executive"):
+            db.insert("corporate_cards", last4=f"{4100 + uid[key]}"[-4:], holder_id=uid[key], label="Shinhan Corporate", active=1,
+                      created_at=at(1, 0).isoformat())
+    for i, (name, *_rest) in enumerate(DEPTS[:4]):    # and one department card each (§13.1), used by its employees
+        db.insert("corporate_cards", last4=f"{7700 + i * 11}", department_id=dept[name], label=f"{name} team card", active=1,
+                  created_at=at(1, 0).isoformat())
     for code, (name, owner, d) in DEMO_COST_CENTERS.items():
         db.insert("cost_centers", code=code, name=name, owner_id=uid[owner], department_id=dept[d], active=1, created_at=at(1, 0).isoformat())
     users = {k: auth.load_user(v) for k, v in uid.items()}

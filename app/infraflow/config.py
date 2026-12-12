@@ -207,6 +207,9 @@ AI_VISION_PROVIDER = env("AI_VISION_PROVIDER").lower()           # e.g. openai: 
 AI_STREAM = env_bool("AI_STREAM", True)                          # Ask AI shows the answer as it is written
 GOLDEN_AUTO = env_bool("GOLDEN_AUTO", True)                      # run the golden answers after an AI or policy change
 
+NTS_API_KEY = env("NTS_API_KEY")                                 # data.go.kr service key: business numbers checked with the tax office
+NTS_API_URL = env("NTS_API_URL", "https://api.odcloud.kr/api/nts-businessman/v1/status")
+
 # ---- v1.7: alerts, seals, servers shared with other websites
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")               # Slack / Teams / Discord / any JSON endpoint: told when a health check changes
 ALERT_WEBHOOK_KIND = env("ALERT_WEBHOOK_KIND").lower()      # slack | teams | discord | json — empty: guessed from the URL

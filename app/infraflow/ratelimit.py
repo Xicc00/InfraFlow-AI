@@ -1,7 +1,8 @@
 """Request limits for the API: a sliding one-minute window per signed-in user and per public address.
 
 Stops scripted scraping and runaway clients before they slow the server down for everybody (OWASP API4:2023,
-unrestricted resource consumption). The app runs as one process (docker-compose.yml), so the counters live in memory;
+unrestricted resource consumption). With one process the counters live in memory; with several workers or servers they
+live in Redis or the database (shared.py), so a client cannot spread its requests over workers to get more;
 sign-in guessing has its own, stricter, database-backed limits (auth.py) and AI calls their own (ai.py).
 """
 import collections
@@ -33,6 +34,9 @@ def hit(user_id, ip: str) -> int:
     key, limit = (f"ip:{ip}", config.API_RATE_ANON_PER_MIN) if user_id is None else (f"u:{user_id}", config.API_RATE_PER_MIN)
     if limit <= 0:
         return 0
+    from . import shared
+    if shared.backend() != "memory":                  # several workers: one count for all of them
+        return shared.window(f"rl:{key}", limit, int(WINDOW))
     now = time.monotonic()
     with _lock:
         q = _hits[key]

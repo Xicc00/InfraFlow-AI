@@ -230,6 +230,12 @@ KAKAOWORK_API_URL = env("KAKAOWORK_API_URL", "https://api.kakaowork.com")
 NTS_API_KEY = env("NTS_API_KEY")                                 # data.go.kr service key: business numbers checked with the tax office
 NTS_API_URL = env("NTS_API_URL", "https://api.odcloud.kr/api/nts-businessman/v1/status")
 
+# ---- v1.7: several workers / servers
+WORKERS = max(1, env_int("WEB_CONCURRENCY", 1))            # uvicorn worker processes (Dockerfile); >1 → shared state in the DB or Redis
+REDIS_URL = env("REDIS_URL")                                # redis://:password@redis:6379/0 — counters, cooldowns, the scheduler lease
+SHARED_STATE = env("SHARED_STATE").lower()                  # db: use the database even with one worker (several app servers)
+SCHEDULER_DELAY = env_int("SCHEDULER_DELAY", 30)            # seconds after start before the first scheduled job
+
 # ---- v1.7: alerts, seals, servers shared with other websites
 ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL")               # Slack / Teams / Discord / any JSON endpoint: told when a health check changes
 ALERT_WEBHOOK_KIND = env("ALERT_WEBHOOK_KIND").lower()      # slack | teams | discord | json — empty: guessed from the URL

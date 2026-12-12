@@ -34,6 +34,7 @@ TEXTS = {   # key: (title, problem text) — fixed texts with {placeholders}, tr
     "jobs": ("Scheduled jobs", "Failed on the last run: {detail}."),
     "ai": ("AI answers", "{n} of {total} questions in the last hour fell back to policy quotes: check the AI provider."),
     "audit": ("Audit log", "The audit log's hash chain is broken at entry #{id}."),
+    "redis": ("Redis", "Redis (shared counters, cooldowns, scheduler lease) does not answer ({detail})."),
 }
 
 
@@ -51,6 +52,13 @@ def checks(with_audit=False):
     except Exception as e:  # noqa: BLE001
         out.append(_item("db", False, detail=type(e).__name__))
         return out
+    if config.REDIS_URL:
+        from . import shared
+        try:
+            ok = shared.redis().cmd("PING") == "PONG"
+            out.append(_item("redis", ok, detail="PONG" if ok else "no answer"))
+        except Exception as e:  # noqa: BLE001
+            out.append(_item("redis", False, detail=type(e).__name__))
     du = shutil.disk_usage(config.DATA_DIR)
     pct = round(du.free * 100 / du.total, 1)
     out.append(_item("disk", pct >= config.ALERT_DISK_FREE_PCT, pct=pct, free=round(du.free / 1e9, 1)))
@@ -113,6 +121,8 @@ def post_webhook(url, payload):
 def run(now=None):
     """The scheduled job: check, compare with the last state, alert on every change. Returns a short summary."""
     items = checks(with_audit=True)
+    from . import shared
+    shared.sweep()                                         # expired counters and cooldowns of the database-backed shared state
     prev = db.get_setting("health_state", {}) or {}
     state = {i["key"]: i["ok"] for i in items}
     problems = [i for i in items if not i["ok"] and prev.get(i["key"], True)]

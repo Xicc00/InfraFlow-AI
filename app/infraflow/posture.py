@@ -22,6 +22,8 @@ TEXTS = {
               "The audit log's hash chain is broken at entry #{id}, or the database refuses the append-only guard ({error}). Compare with an off-site backup."),
     "cohost": ("Server shared", "This server runs InfraFlow only.",
                "This server also serves {sites}. A customer's data should be on a server of its own (or move the other websites elsewhere)."),
+    "workers": ("Workers", "{n} worker process(es); limits, cooldowns and the scheduler are shared through {backend}.",
+                "{n} worker processes but the shared state is {backend}: set REDIS_URL or SHARED_STATE=db."),
     "requests": ("Request limits", "{user} requests per minute per person, {addr} per public address; sign-ins and AI calls have their own limits.", "Request limits are switched off (API_RATE_PER_MIN=0)."),
 }
 LABELS = {"ok": "ok", "warn": "to check", "bad": "fix before real data", "info": "note"}
@@ -64,6 +66,10 @@ def checklist(request=None):
     v, guard = db.verify_audit(), db.audit_guard_state()
     out.append(_item("audit", "ok" if v["ok"] and guard["on"] else ("bad" if not v["ok"] else "warn"),
                      rows=v["rows"], id=v.get("broken_at") or "—", error=guard["error"] or "—"))
+    from . import shared
+    b = shared.backend()
+    out.append(_item("workers", "ok" if config.WORKERS == 1 or b != "memory" else "bad", n=config.WORKERS,
+                     backend={"memory": "memory (one process)", "db": "the database", "redis": "Redis"}[b]))
     sites = other_sites()
     out.append(_item("cohost", "ok" if not sites else ("info" if config.DEMO_MODE else "warn"), sites=", ".join(sites)))
     return out

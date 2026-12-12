@@ -107,6 +107,13 @@ _day = {"date": "", "n": 0}
 
 
 def _check_limits(user_id):
+    from . import shared
+    if shared.backend() != "memory":                  # several workers: the limits count for all of them together
+        if shared.window(f"ai:{user_id}", config.AI_USER_HOURLY_LIMIT, 3600):
+            raise AIError("rate_limited", "Hourly AI limit reached for this user. Try again later.")
+        if shared.incr(f"ai:day:{db.today().isoformat()}", 90000) > config.AI_DAILY_LIMIT:
+            raise AIError("rate_limited", "Daily AI limit for this server reached.")
+        return
     with _lock:
         t = time.time()
         hits = [h for h in _user_hits.get(user_id, []) if t - h < 3600]

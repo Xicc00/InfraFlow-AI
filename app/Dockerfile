@@ -34,4 +34,6 @@ RUN useradd --system --uid 10001 app && mkdir -p /data && chown app /data
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
-CMD ["uvicorn", "infraflow.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+# WEB_CONCURRENCY worker processes (default 1). With more than one, counters and cooldowns live in the database, or in
+# Redis with REDIS_URL (docker compose --profile scale); the scheduled jobs still run in one process only.
+CMD ["sh", "-c", "exec uvicorn infraflow.main:app --host 0.0.0.0 --port 8000 --proxy-headers --workers ${WEB_CONCURRENCY:-1}"]

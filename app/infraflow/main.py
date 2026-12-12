@@ -86,13 +86,16 @@ class SecurityHeaders:
 @contextlib.asynccontextmanager
 async def lifespan(app):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    db.init()
-    fx.ensure_defaults()
-    db.set_setting("company", COMPANY)
-    if config.SEED_DEMO:
-        seed.seed_if_empty()
-    seed.ensure_admin()
-    log.info("InfraFlow AI %s · database schema v%s · demo mode %s", config.VERSION, db.version(), config.DEMO_MODE)
+    with db.named_lock("startup"):                    # several workers start together: one migrates and seeds, the others wait
+        db.init()
+        fx.ensure_defaults()
+        db.set_setting("company", COMPANY)
+        if config.SEED_DEMO:
+            seed.seed_if_empty()
+        seed.ensure_admin()
+    from . import shared
+    log.info("InfraFlow AI %s · database schema v%s · demo mode %s · %s worker(s), shared state: %s", config.VERSION, db.version(),
+             config.DEMO_MODE, config.WORKERS, shared.backend())
     task = asyncio.create_task(jobs.scheduler())
     yield
     task.cancel()

@@ -59,6 +59,14 @@ services:
       retries: 30
       start_period: 40s
 
+  redis:             # optional, for several workers or app servers: docker compose --profile scale up -d, then in .env
+                     # WEB_CONCURRENCY=4 and REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+    image: redis:7-alpine
+    profiles: ["scale"]
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-change-me}", "--save", "", "--appendonly", "no", "--maxmemory", "64mb",
+              "--maxmemory-policy", "volatile-lru"]
+
   ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
     image: ollama/ollama:latest
     profiles: ["local-ai"]

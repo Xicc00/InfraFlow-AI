@@ -226,6 +226,11 @@ def _m11_chat(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_chat_links_user ON chat_links(user_id, platform)")
 
 
+def _m12_shared(c):
+    """State every worker sees the same when the app runs as several processes without Redis (shared.py)."""
+    c.execute("CREATE TABLE IF NOT EXISTS shared_state(k TEXT PRIMARY KEY, value TEXT, expires REAL)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -238,6 +243,7 @@ MIGRATIONS = [
     (9, "finance links: corporate cards and statements, business numbers, accounting mapping", _m9_finance_links),
     (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
     (11, "chat apps: linked Slack, Teams and KakaoWork accounts", _m11_chat),
+    (12, "several workers: shared counters, cooldowns and the scheduler lease", _m12_shared),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -752,6 +758,33 @@ def migrate() -> list:
         return []
     with contextlib.closing(sqlite_connect()) as c:
         return sqlite_migrate(c)
+
+
+@contextlib.contextmanager
+def named_lock(name: str, timeout: int = 180):
+    """One process at a time, across workers (a lock file in the data folder) and, on MySQL, across servers (GET_LOCK)."""
+    import pathlib
+    f = open(pathlib.Path(DB_PATH).parent / f".{name}.lock", "a+")
+    try:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        except ImportError:                                   # Windows laptop: one process anyway
+            pass
+        c = None
+        if MYSQL:
+            mysql_wait()
+            c = MyConn()
+            c.execute(f"SELECT GET_LOCK('infraflow_{name}', {int(timeout)}) AS got")
+        try:
+            yield
+        finally:
+            if c is not None:
+                with contextlib.suppress(Exception):
+                    c.execute(f"SELECT RELEASE_LOCK('infraflow_{name}')")
+                c.close()
+    finally:
+        f.close()                                             # closing the file releases the flock
 
 
 def init():

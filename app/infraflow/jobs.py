@@ -105,11 +105,22 @@ def status():
             for n, j in JOBS.items()]
 
 
-async def scheduler(first_delay=30):
+async def scheduler(first_delay=None):
+    """One process per server takes the file lock; across servers (one MySQL or Redis) the lease decides which one runs
+    the jobs, renewed every minute — if that process stops, another takes over within 3 minutes."""
     if not backup.take_lock():
         return
-    await asyncio.sleep(first_delay)
+    await asyncio.sleep(config.SCHEDULER_DELAY if first_delay is None else first_delay)
+    from . import shared
     while True:
+        try:
+            leader = await asyncio.to_thread(shared.lease, "scheduler", 180)
+        except Exception:  # noqa: BLE001
+            log.exception("scheduler lease")
+            leader = False
+        if not leader:
+            await asyncio.sleep(60)
+            continue
         now = db.now()
         for name in JOBS:
             try:

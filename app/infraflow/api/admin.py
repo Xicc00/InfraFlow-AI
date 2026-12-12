@@ -7,7 +7,7 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse
 
-from .. import ai, auth, backup, config, db, fx, holidays, jobs, limits, notify, plan, posture, rules, seed, tlsinfo
+from .. import ai, auth, backup, config, db, fx, holidays, jobs, limits, notify, plan, posture, rules, seed, shared, tlsinfo
 from ..config import DEMO_MODE
 from .common import HTTPError, api, body, pid, must, no_demo, R
 
@@ -241,14 +241,12 @@ async def admin_backups(request, user):
     return backup.status()
 
 
-_last_backup = {"at": 0.0}
 
 
 @api("admin")
 async def admin_backup_now(request, user):
-    if config.DEMO_LOCKS and time.time() - _last_backup["at"] < 600:    # each copy is the whole database: not on repeat
+    if config.DEMO_LOCKS and not shared.add("cd:backup", 600):          # each copy is the whole database: not on repeat (all workers)
         raise HTTPError(429, "A backup was just written. In the public demo the next one can start 10 minutes later.")
-    _last_backup["at"] = time.time()
     b = await run_in_threadpool(backup.create, "manual")
     db.audit(user["id"], "backup", "system", None, b["name"])
     return backup.status()
@@ -371,16 +369,14 @@ async def admin_limits_set(request, user):
     return {"items": limits.consistency(), "changed": changed}
 
 
-_last_reset = {"at": 0.0}
 
 
 @api("admin")
 async def admin_reset(request, user):
     if not DEMO_MODE:
         raise HTTPError(403, "Reset is only available in demo mode.")
-    if config.DEMO_LOCKS and time.time() - _last_reset["at"] < 300:   # one visitor cannot keep resetting the demo under everyone else
+    if config.DEMO_LOCKS and not shared.add("cd:reset", 300):         # one visitor cannot keep resetting the demo under everyone else
         raise HTTPError(429, "The demo was reset a moment ago. Please wait a few minutes.")
-    _last_reset["at"] = time.time()
     await run_in_threadpool(seed.reset)
     return {"ok": True}
 

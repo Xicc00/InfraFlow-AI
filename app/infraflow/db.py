@@ -219,6 +219,13 @@ def _m10_identity(c):
     add_column(c, "users", "external_id", "TEXT")
 
 
+def _m11_chat(c):
+    """Chat apps (Slack, Teams, KakaoWork): which chat account is which person, and where to reach them."""
+    c.execute("""CREATE TABLE IF NOT EXISTS chat_links(platform TEXT NOT NULL, external_id TEXT NOT NULL, user_id INTEGER NOT NULL, ref TEXT,
+                 created_at TEXT, PRIMARY KEY(platform, external_id))""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_chat_links_user ON chat_links(user_id, platform)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -230,6 +237,7 @@ MIGRATIONS = [
     (8, "golden answers: questions with the values a correct answer must contain", _m8_golden),
     (9, "finance links: corporate cards and statements, business numbers, accounting mapping", _m9_finance_links),
     (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
+    (11, "chat apps: linked Slack, Teams and KakaoWork accounts", _m11_chat),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

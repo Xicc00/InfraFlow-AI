@@ -14,7 +14,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import config, db, fx, jobs, seed
-from .api import account, accounting, admin, ask, identity, insights, knowledge, org, payments, pet, quality, receipts, reports, tickets, trips
+from .api import account, accounting, admin, ask, bots, identity, insights, knowledge, org, payments, pet, quality, receipts, reports, tickets, trips
 from .config import COMPANY, STATIC_DIR
 
 log = logging.getLogger("infraflow")
@@ -33,7 +33,7 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
-routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, tickets, knowledge, quality, insights, admin, org, pet) for r in m.routes]
+routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, bots, tickets, knowledge, quality, insights, admin, org, pet) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 PET_DIR = pathlib.Path(__file__).resolve().parent / "pet"          # the assistant's animations (one copy, not in the web build)

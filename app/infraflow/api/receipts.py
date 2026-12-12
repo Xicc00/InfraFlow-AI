@@ -212,6 +212,31 @@ async def scan(request, user):
             "receipt_url": services.receipt_url(name), "checks": checks, "amount_krw": rules.to_krw(fields["total"], fields["currency"], fields["date"])}
 
 
+def read_file(data_url: str, user):
+    """A receipt sent another way than the web app (forwarded to a chat bot): stored like an upload and read the same way.
+    Returns (fields, extra, source, receipt name, hash)."""
+    fields, extra, source = None, {}, ""
+    if data_url.startswith("data:application/pdf"):
+        name, h, raw = save_pdf(data_url)
+        try:
+            fields, extra, source, _ = read_pdf(raw, user["id"])
+            if fields:
+                quality.save_read(h, fields, extra, "pdf-ai")
+        except Exception:  # noqa: BLE001
+            fields = None
+    else:
+        name, h = save_image(data_url)
+        if ai.active() != "offline":
+            try:
+                fields, extra, source, model = ai_read(data_url, user["id"])
+                quality.save_read(h, fields, extra, model)
+            except ai.AIError:
+                fields = None
+    if not fields:
+        fields, extra, source = rules.normalize({}, db.today()), {}, "Manual entry (AI could not read it)"
+    return fields, extra or {}, source, name, h
+
+
 @api("any")
 async def recheck(request, user):
     b = await body(request)

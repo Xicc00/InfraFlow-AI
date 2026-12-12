@@ -166,6 +166,8 @@ def send(user_id, kind, link="", at=None, **vals):
                         status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
             threading.Thread(target=_deliver, args=(nid,), daemon=True).start()
+        from . import chat
+        chat.push_async(nid)                                # and to Slack / Teams / KakaoWork, when the person is there
         return nid
     except Exception:  # a notification must never break the business action
         log.exception("notification failed")

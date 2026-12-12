@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound } from "react-icons/lu";
+import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound, LuMessagesSquare } from "react-icons/lu";
 import { t } from "../../i18n.js";
 import { api, ROLE_LABEL, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, Pill, Spinner } from "../../ui.jsx";
@@ -164,4 +164,19 @@ export function SsoCard({ edit }) {
       {token && <p className="small warn-c">{t("Shown only once — paste it into the directory's provisioning settings:")} <code className="temp-pw">{token}</code></p>}
     </Card>
   );
+}
+
+/* Settings → Chat apps: Slack, Microsoft Teams, KakaoWork — ask, forward receipts, approve with one click. */
+export function ChatCard() {
+  const c = useApi("/api/admin/chat");
+  if (!c.data) return null;
+  return (
+    <Card title={<><LuMessagesSquare /> {t("Chat apps")}</>} sub={t("Employees ask the policy and forward receipts in their chat app; approvers approve with one click (returning needs a comment, so it opens the app). People are matched by the e-mail address the chat app knows for them.")}>
+      {c.data.platforms.map((p) => (
+        <div key={p.id} className="chat-platform">
+          <p><b>{p.name}</b> {p.on ? <Pill kind="ok">{t("connected")}</Pill> : <Pill>{t("not set up")}</Pill>} {p.on && <span className="muted small">{t("{n} people linked", { n: p.linked })}</span>}</p>
+          {Object.entries(p.urls).map(([k, v]) => <p key={k} className="small">{t(k)}: <code>{v}</code></p>)}
+        </div>))}
+      <p className="muted small">{t("Keys go into the server's .env file (SLACK_*, TEAMS_*, KAKAOWORK_*) — see docs/DEPLOY.md, Chat apps.")}</p>
+    </Card>);
 }

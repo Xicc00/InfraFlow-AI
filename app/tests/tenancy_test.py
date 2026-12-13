@@ -35,7 +35,7 @@ ENV = {**os.environ, "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "", "OPENAI_BASE
        "TOSS_API_URL": f"http://127.0.0.1:{FAKE}", "STRIPE_SECRET_KEY": "sk_test_123", "STRIPE_WEBHOOK_SECRET": WHSEC,
        "STRIPE_PRICE_DEPARTMENT": "price_dept", "STRIPE_PRICE_COMPANY": "price_co", "STRIPE_API_URL": f"http://127.0.0.1:{FAKE}",
        "OIDC_ISSUER": "https://login.example.com", "OIDC_CLIENT_ID": "server-wide", "OIDC_CLIENT_SECRET": "x",
-       "SLACK_BOT_TOKEN": "xoxb-1", "SLACK_SIGNING_SECRET": "s", "SCHEDULER_DELAY": "2", "ALERT_DISK_FREE_PCT": "0",
+       "SLACK_BOT_TOKEN": "xoxb-1", "SLACK_SIGNING_SECRET": "s", "SLACK_API_URL": f"http://127.0.0.1:{FAKE}/slack-api", "SCHEDULER_DELAY": "2", "ALERT_DISK_FREE_PCT": "0",
        "BILLING_HOUR": "24"}   # the test runs the billing job itself
 PASSWORD = "Tenant-pass-2026!"
 TODAY = dt.date.today()
@@ -305,6 +305,18 @@ def main():
         assert code == 200 and not any(p["on"] for p in chat["platforms"]), chat
         print("✓ isolation: a database and folder per company, sessions bound to their company, departments and tickets not shared,"
               " server-wide SSO and chat apps off")
+        # each company connects its own chat app (Settings → Chat apps)
+        code, r = call("PUT", "/api/admin/chat", host("acme"), acme, {"platform": "slack", "values": {"bot_token": "xoxb-acme", "signing_secret": "acme-slack"}})
+        assert code == 200 and next(p for p in r["platforms"] if p["id"] == "slack")["on"], r
+        form = urllib.parse.urlencode({"command": "/infraflow", "text": "hotel?", "user_id": "U1", "response_url": f"http://127.0.0.1:{FAKE}/slack"}).encode()
+        def slack(slug, secret):
+            ts = str(int(time.time()))
+            sig = "v0=" + hmac.new(secret.encode(), f"v0:{ts}:".encode() + form, hashlib.sha256).hexdigest()
+            return call("POST", "/api/bots/slack/commands", host(slug), raw=form,
+                        headers={"Content-Type": "application/x-www-form-urlencoded", "X-Slack-Request-Timestamp": ts, "X-Slack-Signature": sig})[0]
+        assert slack("acme", "acme-slack") == 200 and slack("acme", "xoxb-1") == 401
+        assert slack("globex", "acme-slack") == 401, "Acme's Slack app does not reach Globex"
+        print("✓ chat apps per company: Acme's Slack app answers on Acme's address only")
 
         # ---- plan limits from the subscription (pilot: 4 departments)
         for i in range(2, 5):

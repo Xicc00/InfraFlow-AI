@@ -227,6 +227,16 @@ TEAMS_TOKEN_URL = env("TEAMS_TOKEN_URL")
 KAKAOWORK_APP_KEY = env("KAKAOWORK_APP_KEY")
 KAKAOWORK_CALLBACK_TOKEN = env("KAKAOWORK_CALLBACK_TOKEN")  # a random secret, part of the Callback / Request URL registered for the bot
 KAKAOWORK_API_URL = env("KAKAOWORK_API_URL", "https://api.kakaowork.com")
+TEAMS_CATALOG_APP_ID = env("TEAMS_CATALOG_APP_ID")          # the app's ID in the company's Teams app catalog (install for everyone)
+TEAMS_GRAPH_URL = env("TEAMS_GRAPH_URL", "https://graph.microsoft.com/v1.0")
+NAVERWORKS_CLIENT_ID = env("NAVERWORKS_CLIENT_ID")           # NAVER WORKS Developer Console → API 2.0 → app
+NAVERWORKS_CLIENT_SECRET = env("NAVERWORKS_CLIENT_SECRET")
+NAVERWORKS_SERVICE_ACCOUNT = env("NAVERWORKS_SERVICE_ACCOUNT")   # …serviceaccount@<domain>
+NAVERWORKS_PRIVATE_KEY = env("NAVERWORKS_PRIVATE_KEY")       # the service account's private key (PEM; \n for line breaks)
+NAVERWORKS_BOT_ID = env("NAVERWORKS_BOT_ID")
+NAVERWORKS_BOT_SECRET = env("NAVERWORKS_BOT_SECRET")
+NAVERWORKS_API_URL = env("NAVERWORKS_API_URL", "https://www.worksapis.com/v1.0")
+NAVERWORKS_AUTH_URL = env("NAVERWORKS_AUTH_URL", "https://auth.worksmobile.com/oauth2/v2.0/token")
 NTS_API_KEY = env("NTS_API_KEY")                                 # data.go.kr service key: business numbers checked with the tax office
 NTS_API_URL = env("NTS_API_URL", "https://api.odcloud.kr/api/nts-businessman/v1/status")
 

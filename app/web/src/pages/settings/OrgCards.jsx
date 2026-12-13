@@ -166,17 +166,73 @@ export function SsoCard({ edit }) {
   );
 }
 
-/* Settings → Chat apps: Slack, Microsoft Teams, KakaoWork — ask, forward receipts, approve with one click. */
+/* Settings → Chat apps: Slack, Microsoft Teams, KakaoWork, NAVER WORKS — ask, forward receipts, approve with one click.
+   The Admin pastes the app's keys here (kept encrypted on the server; secrets are never shown again). */
+const FIELD_LABEL = {
+  bot_token: "Bot token (xoxb-…)", signing_secret: "Signing secret", app_id: "Microsoft App ID", app_password: "Client secret",
+  tenant_id: "Microsoft 365 tenant ID", catalog_app_id: "App ID in the Teams app catalog (to install for everyone)",
+  app_key: "App key", callback_token: "Callback token (random, at least 24 characters)", client_id: "Client ID",
+  client_secret: "Client secret", service_account: "Service account", private_key: "Private key (PEM)", bot_id: "Bot ID", bot_secret: "Bot secret",
+};
+
+function ChatSetup({ p, onClose, onSaved }) {
+  const [v, setV] = useState(() => Object.fromEntries(Object.entries(p.fields).map(([k, f]) => [k, f.value || ""])));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const send = async (body) => {
+    setBusy(true); setErr(null);
+    try { onSaved(await api("/api/admin/chat", { method: "PUT", body })); onClose(); toast(t("Saved")); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const fromSettings = Object.values(p.fields).some((f) => f.from === "settings");
+  return (
+    <Modal wide title={t("Connect {name}", { name: p.name })} onClose={onClose}
+      footer={<>{fromSettings && <Btn kind="ghost" onClick={() => send({ platform: p.id, clear: true })} disabled={busy}>{t("Remove")}</Btn>}
+        <Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" loading={busy} onClick={() => send({ platform: p.id, values: v })}>{t("Save")}</Btn></>}>
+      <p className="muted small">{t("Secrets are stored encrypted and never shown again; leave a secret empty to keep the one already saved.")}</p>
+      {Object.entries(p.fields).map(([k, f]) => {
+        const secret = p.secrets.includes(k);
+        return (
+          <Field key={k} label={t(FIELD_LABEL[k] || k)} hint={f.set ? (f.from === "env" ? t("set in the server's .env") : secret ? t("saved — type to replace") : "") : ""}>
+            {k === "private_key"
+              ? <textarea rows={4} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder={f.set ? "••••••••" : "-----BEGIN PRIVATE KEY-----"} spellCheck={false} />
+              : <input type={secret ? "password" : "text"} autoComplete="off" value={v[k]} placeholder={secret && f.set ? "••••••••" : ""}
+                  onChange={(e) => setV({ ...v, [k]: e.target.value })} spellCheck={false} />}
+          </Field>);
+      })}
+      <ErrorBox error={err} />
+    </Modal>);
+}
+
 export function ChatCard() {
   const c = useApi("/api/admin/chat");
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
   if (!c.data) return null;
+  const install = async () => {
+    setBusy(true);
+    try {
+      const r = await api("/api/admin/chat/teams/install", { method: "POST", body: {} });
+      toast(t("Teams app: {a} installed, {b} already had it, {c} not found, {d} failed.", { a: r.installed, b: r.already, c: r.not_found, d: r.error }),
+        r.error ? "bad" : "ok");
+    } catch (e) { toast(e.message, "bad"); }
+    setBusy(false);
+  };
   return (
     <Card title={<><LuMessagesSquare /> {t("Chat apps")}</>} sub={t("Employees ask the policy and forward receipts in their chat app; approvers approve with one click (returning needs a comment, so it opens the app). People are matched by the e-mail address the chat app knows for them.")}>
       {c.data.platforms.map((p) => (
         <div key={p.id} className="chat-platform">
-          <p><b>{p.name}</b> {p.on ? <Pill kind="ok">{t("connected")}</Pill> : <Pill>{t("not set up")}</Pill>} {p.on && <span className="muted small">{t("{n} people linked", { n: p.linked })}</span>}</p>
+          <div className="row between wrap gap">
+            <p><b>{p.name}</b> {p.on ? <Pill kind="ok">{t("connected")}</Pill> : <Pill>{t("not set up")}</Pill>} {p.on && <span className="muted small">{t("{n} people linked", { n: p.linked })}</span>}</p>
+            <span className="row gap">
+              {p.install && <Btn size="sm" loading={busy} onClick={install}>{t("Install for everyone")}</Btn>}
+              {c.data.editable && <Btn size="sm" kind="ghost" icon={LuKeyRound} onClick={() => setOpen(p)}>{p.on ? t("Change") : t("Connect")}</Btn>}
+            </span>
+          </div>
           {Object.entries(p.urls).map(([k, v]) => <p key={k} className="small">{t(k)}: <code>{v}</code></p>)}
         </div>))}
-      <p className="muted small">{t("Keys go into the server's .env file (SLACK_*, TEAMS_*, KAKAOWORK_*) — see docs/DEPLOY.md, Chat apps.")}</p>
+      <p className="muted small">{t("Register these addresses in each app's admin console, then paste its keys here (see docs/DEPLOY.md, Chat apps).")}</p>
+      {open && <ChatSetup p={open} onClose={() => setOpen(null)} onSaved={(d) => c.setData(d)} />}
     </Card>);
 }

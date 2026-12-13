@@ -85,7 +85,7 @@ def _slack_event(ev):
     if files:
         f = files[0]
         req = urllib.request.Request(f["url_private_download"] if f.get("url_private_download") else f["url_private"],
-                                     headers={"Authorization": f"Bearer {config.SLACK_BOT_TOKEN}"})
+                                     headers={"Authorization": f"Bearer {chat.setting('slack', 'bot_token')}"})
         with urllib.request.urlopen(req, timeout=20) as r:
             raw = r.read(12_000_000)
         rec = chat.receipt(f"data:{f['mimetype']};base64," + base64.b64encode(raw).decode(), chat.full_user(u))
@@ -133,16 +133,16 @@ async def teams_messages(request):
         return Response("unauthorized", 401)
     if activity.get("type") == "message":
         _bg(chat.teams_handle, activity)
-    elif activity.get("type") == "conversationUpdate":           # installed in a personal chat: remember where to reach the person
-        _bg(lambda: chat.teams_user(activity))
+    elif activity.get("type") in ("conversationUpdate", "installationUpdate"):   # installed (by the person or for everyone):
+        _bg(lambda: chat.teams_user(activity))                                     # remember where to reach the person
     return Response("", 200)
 
 
 # ---------------------------------------------------------------- KakaoWork
 def _kw_ok(request):
-    tok = request.query_params.get("token", "")
+    tok, want = request.query_params.get("token", ""), chat.setting("kakaowork", "callback_token")
     import hmac
-    return "kakaowork" in chat.configured() and bool(config.KAKAOWORK_CALLBACK_TOKEN) and hmac.compare_digest(tok, config.KAKAOWORK_CALLBACK_TOKEN)
+    return "kakaowork" in chat.configured() and bool(want) and hmac.compare_digest(tok, want)
 
 
 async def kakaowork_request(request):
@@ -180,30 +180,72 @@ async def kakaowork_callback(request):
     return JSONResponse({})
 
 
-from .common import api  # noqa: E402
+# ---------------------------------------------------------------- NAVER WORKS
+async def naverworks_callback(request):
+    """Callback URL of the bot: messages, files and button taps, signed with the bot secret (X-WORKS-Signature)."""
+    if "naverworks" not in chat.configured():
+        return Response("", 404)
+    body = await request.body()
+    if not chat.naverworks_verify(body, request.headers.get("x-works-signature", ""), request.headers.get("x-works-botid", "")):
+        return Response("invalid signature", 401)
+    try:
+        ev = json.loads(body or b"{}")
+    except ValueError:
+        return Response("bad request", 400)
+    if ev.get("type") in ("message", "postback"):
+        _bg(chat.naverworks_handle, ev)
+    return Response("", 200)
+
+
+from .common import HTTPError, api, body as read_body, no_demo  # noqa: E402
 
 
 @api("admin")
 async def chat_status(request, user):
     """Settings → Chat apps: which are connected and the addresses to register in each platform's admin console."""
     from .. import db
+    if request.method == "PUT":
+        no_demo()
+        b = await read_body(request)
+        if b.get("platform") not in chat.APPS:
+            raise HTTPError(400, "Unknown chat app.")
+        chat.save(b["platform"], b.get("values") or {}, clear=bool(b.get("clear")))
+        db.audit(user["id"], "settings", "chat_app", None, f"{b['platform']}: {'removed' if b.get('clear') else 'settings saved'}")
     host = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
     on = chat.configured()
     linked = {r["platform"]: r["n"] for r in db.q("SELECT platform, COUNT(*) AS n FROM chat_links GROUP BY platform")}
-    tok = "?token=…" if config.KAKAOWORK_CALLBACK_TOKEN else "?token=<KAKAOWORK_CALLBACK_TOKEN>"
-    return {"platforms": [
-        {"id": "slack", "name": "Slack", "on": "slack" in on, "linked": linked.get("slack", 0), "urls": {
-            "Slash command /infraflow": f"{host}/api/bots/slack/commands", "Event subscriptions": f"{host}/api/bots/slack/events",
-            "Interactivity": f"{host}/api/bots/slack/interactive"}},
-        {"id": "teams", "name": "Microsoft Teams", "on": "teams" in on, "linked": linked.get("teams", 0), "urls": {
-            "Messaging endpoint (Azure Bot)": f"{host}/api/bots/teams/messages"}},
-        {"id": "kakaowork", "name": "KakaoWork", "on": "kakaowork" in on, "linked": linked.get("kakaowork", 0), "urls": {
-            "Request URL": f"{host}/api/bots/kakaowork/request{tok}", "Callback URL": f"{host}/api/bots/kakaowork/callback{tok}"}},
-    ]}
+    tok = "?token=…" if chat.setting("kakaowork", "callback_token") else "?token=<callback token>"
+    urls = {
+        "slack": {"Slash command /infraflow": f"{host}/api/bots/slack/commands", "Event subscriptions": f"{host}/api/bots/slack/events",
+                  "Interactivity": f"{host}/api/bots/slack/interactive"},
+        "teams": {"Messaging endpoint (Azure Bot)": f"{host}/api/bots/teams/messages"},
+        "kakaowork": {"Request URL": f"{host}/api/bots/kakaowork/request{tok}", "Callback URL": f"{host}/api/bots/kakaowork/callback{tok}"},
+        "naverworks": {"Callback URL": f"{host}/api/bots/naverworks/callback"},
+    }
+    names = {"slack": "Slack", "teams": "Microsoft Teams", "kakaowork": "KakaoWork", "naverworks": "NAVER WORKS"}
+    return {"platforms": [{"id": p, "name": names[p], "on": p in on, "linked": linked.get(p, 0), "urls": urls[p],
+                           "fields": chat.describe(p), "secrets": [f for f, _, sec in chat.APPS[p] if sec],
+                           "install": p == "teams" and p in on and bool(chat.setting("teams", "catalog_app_id"))} for p in chat.APPS],
+            "editable": not config.DEMO_MODE}
+
+
+@api("admin")
+async def teams_install_all(request, user):
+    """Install the company's Teams app for everyone (Microsoft Graph), so approval cards reach people who never opened the bot."""
+    no_demo()
+    if "teams" not in chat.configured() or not chat.setting("teams", "catalog_app_id"):
+        raise HTTPError(400, "Set the Teams app's catalog ID first.")
+    from starlette.concurrency import run_in_threadpool
+    out = await run_in_threadpool(chat.teams_install_all)
+    from .. import db
+    db.audit(user["id"], "settings", "chat_app", None, f"Teams app installed for everyone: {out}")
+    return out
 
 
 routes = [
-    R("/api/admin/chat", chat_status),
+    R("/api/admin/chat", chat_status, ["GET", "PUT"]),
+    R("/api/admin/chat/teams/install", teams_install_all, ["POST"]),
+    R("/api/bots/naverworks/callback", naverworks_callback, ["POST"]),
     R("/api/bots/slack/commands", slack_command, ["POST"]),
     R("/api/bots/slack/events", slack_events, ["POST"]),
     R("/api/bots/slack/interactive", slack_interactive, ["POST"]),

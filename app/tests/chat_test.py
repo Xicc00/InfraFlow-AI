@@ -36,6 +36,11 @@ ENV = {**os.environ, "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "", "OPENAI_BASE
 SLACK_USERS = {"U-MINJI": "minji@infraflow.demo", "U-JIWOO": "jiwoo@infraflow.demo", "U-STRANGER": "nobody@elsewhere.example"}
 KW_USERS = {"9001": "jiwoo@infraflow.demo", "9002": "minji@infraflow.demo"}
 BF_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+NW_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+NW = {"client_id": "nw-client", "client_secret": "nw-client-secret", "service_account": "abcd.serviceaccount@infraflow.example",
+      "bot_id": "2000001", "bot_secret": "nw-bot-secret"}
+NW_USERS = {"nw-minji": "minji@infraflow.demo", "nw-jiwoo": "jiwoo@infraflow.demo"}
+GRAPH = {"installed": set(), "catalog": "cat-app-77"}
 SEEN = []
 RECEIPT = (APP / "infraflow" / "seed" / "receipts" / "taxi_seoul.jpg").read_bytes()
 
@@ -85,6 +90,25 @@ class Fake(BaseHTTPRequestHandler):
             assert auth == "Bearer bf-access-token"
             who = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             return self._json({"id": who, "email": {"29:jiwoo": "jiwoo@infraflow.demo", "29:minji": "minji@infraflow.demo"}.get(who, ""), "name": who})
+        if u.path.startswith("/nw/api/users/"):
+            assert auth == "Bearer nw-token", auth
+            who = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
+            uid = who if who in NW_USERS else next((k for k, v in NW_USERS.items() if v == who), None)
+            return self._json({"userId": uid, "email": NW_USERS[uid]} if uid else {"code": "NOT_FOUND"}, 200 if uid else 404)
+        if u.path.startswith("/nw/api/bots/") and "/attachments/" in u.path:       # answered with a redirect to the file
+            assert auth == "Bearer nw-token"
+            self.send_response(302)
+            self.send_header("Location", f"{F}/nw/files/{u.path.rsplit('/', 1)[1]}")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if u.path.startswith("/nw/files/"):
+            if auth != "Bearer nw-token":
+                return self._json({"error": "auth"}, 401)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(RECEIPT)))
+            self.end_headers()
+            return self.wfile.write(RECEIPT)
         if u.path == "/v1/users.info":
             assert auth == "Bearer kw-app-key"
             e = KW_USERS.get(q["user_id"])
@@ -96,14 +120,36 @@ class Fake(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path == "/bf/token":
             form = dict(urllib.parse.parse_qsl(raw.decode()))
-            assert form["client_id"] == TEAMS_ID and form["client_secret"] == "teams-secret" and form["scope"] == "https://api.botframework.com/.default"
-            return self._json({"access_token": "bf-access-token", "expires_in": 3600})
+            assert form["client_id"] == TEAMS_ID and form["client_secret"] == "teams-secret"
+            assert form["scope"] in ("https://api.botframework.com/.default", "https://graph.microsoft.com/.default"), form
+            return self._json({"access_token": "graph-token" if "graph" in form["scope"] else "bf-access-token", "expires_in": 3600})
+        if u.path == "/nw/token":
+            form = dict(urllib.parse.parse_qsl(raw.decode()))
+            claims = jwt.decode(form["assertion"], NW_KEY.public_key(), algorithms=["RS256"], options={"verify_aud": False})
+            ok = (claims["iss"] == NW["client_id"] and claims["sub"] == NW["service_account"] and claims["exp"] - claims["iat"] <= 3600
+                  and form["grant_type"] == "urn:ietf:params:oauth:grant-type:jwt-bearer" and form["client_secret"] == NW["client_secret"]
+                  and "bot" in form["scope"].split())
+            return self._json({"access_token": "nw-token", "expires_in": 86400} if ok else {"error": "invalid_grant"}, 200 if ok else 400)
+        if u.path.startswith("/graph/users/") and u.path.endswith("/teamwork/installedApps"):
+            body = json.loads(raw or b"{}")
+            assert self.headers.get("authorization") == "Bearer graph-token"
+            assert body["teamsApp@odata.bind"].endswith(f"/appCatalogs/teamsApps/{GRAPH['catalog']}"), body
+            who = urllib.parse.unquote(u.path.split("/")[3])
+            if not who.endswith("@infraflow.demo"):
+                return self._json({"error": {"code": "Request_ResourceNotFound"}}, 404)
+            if who in GRAPH["installed"]:
+                return self._json({"error": {"code": "Conflict"}}, 409)
+            GRAPH["installed"].add(who)
+            return self._json({"id": "inst-" + who}, 201)
         body = json.loads(raw or b"{}")
         SEEN.append((u.path, body, self.headers.get("authorization", "")))
         if u.path == "/api/chat.postMessage":
             return self._json({"ok": True, "ts": "1.2"})
         if u.path == "/v1/messages.send_by_email":
             return self._json({"success": True})
+        if u.path.startswith("/nw/api/bots/"):
+            assert self.headers.get("authorization") == "Bearer nw-token"
+            return self._json({}, 201)
         self._json({"ok": True, "id": "x"})
 
 
@@ -196,7 +242,7 @@ def main():
     try:
         minji, soyeon = login("minji@infraflow.demo"), login("soyeon@infraflow.demo")
         st = call("GET", "/api/admin/chat", soyeon)
-        assert all(p["on"] for p in st["platforms"]) and st["platforms"][0]["urls"]["Interactivity"] == "https://infraflow.example/api/bots/slack/interactive"
+        assert [p["id"] for p in st["platforms"] if p["on"]] == ["slack", "teams", "kakaowork"] and st["platforms"][0]["urls"]["Interactivity"] == "https://infraflow.example/api/bots/slack/interactive"
 
         # ---- Slack: only signed, fresh requests ----
         body = urllib.parse.urlencode({"command": "/infraflow", "text": "What is the hotel limit for a business trip to Tokyo?", "user_id": "U-MINJI",
@@ -304,8 +350,115 @@ def main():
     finally:
         srv.terminate()
         srv.wait()
+    try:
+        settings_phase()
+    finally:
         fake.shutdown()
     print("ALL CHAT TESTS PASSED")
+
+
+def nw_post(ev, secret=NW["bot_secret"], bot=NW["bot_id"]):
+    raw = json.dumps(ev, ensure_ascii=False).encode()
+    sig = base64.b64encode(hmac.new(secret.encode(), raw, hashlib.sha256).digest()).decode()
+    req = urllib.request.Request(BASE + "/api/bots/naverworks/callback", method="POST", data=raw,
+                                 headers={"Content-Type": "application/json", "X-WORKS-Signature": sig, "X-WORKS-BotId": bot})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def settings_phase():
+    """A real installation: the Admin connects chat apps in Settings (secrets encrypted in the database), not in .env."""
+    from cryptography.hazmat.primitives import serialization
+    pem = NW_KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    tmp = tempfile.mkdtemp()
+    env = {**ENV, "DATA_DIR": tmp, "DEMO_MODE": "false", "SEED_DEMO": "true", "REQUIRE_2FA": "", "TEAMS_GRAPH_URL": f"{F}/graph",
+           "NAVERWORKS_API_URL": f"{F}/nw/api", "NAVERWORKS_AUTH_URL": f"{F}/nw/token", "KAKAOWORK_APP_KEY": "", "KAKAOWORK_CALLBACK_TOKEN": ""}
+    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "infraflow.main:app", "--port", str(PORT), "--log-level", "warning"], cwd=APP, env=env)
+    for _ in range(120):
+        try:
+            urllib.request.urlopen(BASE + "/api/health", timeout=1)
+            break
+        except OSError:
+            time.sleep(0.25)
+    try:
+        soyeon, minji = login("soyeon@infraflow.demo"), login("minji@infraflow.demo")
+        st = call("GET", "/api/admin/chat", soyeon)
+        assert st["editable"] and [p["id"] for p in st["platforms"]] == ["slack", "teams", "kakaowork", "naverworks"]
+        nwp = next(p for p in st["platforms"] if p["id"] == "naverworks")
+        assert not nwp["on"] and nwp["urls"]["Callback URL"].endswith("/api/bots/naverworks/callback")
+        call("PUT", "/api/admin/chat", minji, {"platform": "naverworks", "values": NW}, expect=403)
+        st = call("PUT", "/api/admin/chat", soyeon, {"platform": "naverworks", "values": {**NW, "private_key": pem}})
+        nwp = next(p for p in st["platforms"] if p["id"] == "naverworks")
+        assert nwp["on"] and nwp["fields"]["bot_secret"] == {"set": True, "from": "settings", "value": ""}, nwp["fields"]
+        assert nwp["fields"]["bot_id"]["value"] == NW["bot_id"] and "nw-bot-secret" not in json.dumps(st) and "PRIVATE KEY" not in json.dumps(st)
+        stored = subprocess.run([sys.executable, "-c", "from infraflow import db; print(db.get_setting('chat_apps'))"], cwd=APP, env=env,
+                                capture_output=True, text=True).stdout
+        assert "naverworks" in stored and "nw-bot-secret" not in stored and "PRIVATE KEY" not in stored, "secrets are encrypted in the database"
+        print("✓ Settings → Chat apps: only Admins save; secrets never come back to the browser and are stored encrypted")
+
+        # ---- NAVER WORKS: signed callbacks only; answers, receipts, approvals
+        ev = {"type": "message", "source": {"userId": "nw-minji", "channelId": "c1", "domainId": 1}, "issuedTime": "2026-12-13T05:00:00Z",
+              "content": {"type": "text", "text": "도쿄 출장 호텔 한도는?"}}
+        assert nw_post(ev, secret="wrong") == 401 and nw_post(ev, bot="999") == 401
+        assert nw_post(ev) == 200
+        _, msg, _ = wait(lambda s: s[0] == "/nw/api/bots/2000001/users/nw-minji/messages", "the NAVER WORKS answer")
+        assert "§5" in msg["content"]["text"], msg
+        before = len(call("GET", "/api/expenses", minji))
+        nw_post({**ev, "content": {"type": "image", "fileId": "file-123"}})
+        _, saved, _ = wait(lambda s: s[0] == "/nw/api/bots/2000001/users/nw-minji/messages" and "보관함" in json.dumps(s[1], ensure_ascii=False)
+                           or (s[0].endswith("/nw-minji/messages") and "receipt inbox" in json.dumps(s[1], ensure_ascii=False)), "the receipt reply")
+        assert len(call("GET", "/api/expenses", minji)) == before + 1
+        r = submit_report(minji, "Suwon client visit (NAVER WORKS)")
+        _, card, _ = wait(lambda s: s[0] == "/nw/api/bots/2000001/users/nw-jiwoo/messages" and "NAVER WORKS)" in json.dumps(s[1], ensure_ascii=False),
+                          "the NAVER WORKS approval card")
+        assert card["content"]["type"] == "button_template", card
+        act = next(a for a in card["content"]["actions"] if a["type"] == "message")
+        nw_post({"type": "message", "source": {"userId": "nw-minji"}, "content": {"type": "text", "text": act["text"], "postback": act["postback"]}})
+        wait(lambda s: s[0].endswith("/nw-minji/messages") and ("not waiting for you" in json.dumps(s[1]) or "결재 차례" in json.dumps(s[1], ensure_ascii=False)),
+             "the refusal")
+        nw_post({"type": "postback", "source": {"userId": "nw-jiwoo"}, "data": act["postback"]})
+        wait(lambda s: s[0].endswith("/nw-jiwoo/messages") and ("Approved ✓" in json.dumps(s[1], ensure_ascii=False) or "승인 완료" in json.dumps(s[1], ensure_ascii=False)),
+             "the approval reply")
+        assert any(a["step"] == 1 and a["decision"] == "approve" for a in call("GET", f"/api/reports/{r['id']}", minji)["approvals"])
+        print("✓ NAVER WORKS: X-WORKS-Signature (bot secret) and bot ID checked; service-account JWT token; answered with §5; an image "
+              "(downloaded through the redirect) saved as a receipt; the approval card's button: refused for the employee, approves for the approver")
+
+        # ---- Settings win over .env: a new Slack signing secret replaces the one in .env at once
+        body = urllib.parse.urlencode({"command": "/infraflow", "text": "hotel?", "user_id": "U-MINJI", "response_url": f"{F}/slack/resp/s"}).encode()
+        form = "application/x-www-form-urlencoded"
+        assert slack_post("/api/bots/slack/commands", body, form)[0] == 200
+        call("PUT", "/api/admin/chat", soyeon, {"platform": "slack", "values": {"signing_secret": "rotated-secret"}})
+        assert slack_post("/api/bots/slack/commands", body, form)[0] == 401
+        assert slack_post("/api/bots/slack/commands", body, form, secret="rotated-secret")[0] == 200
+        print("✓ settings saved in the app win over .env (a rotated Slack signing secret applies at once)")
+
+        # ---- Teams: installed for everyone through Microsoft Graph
+        call("POST", "/api/admin/chat/teams/install", soyeon, {}, expect=400)          # no catalog ID yet
+        call("PUT", "/api/admin/chat", soyeon, {"platform": "teams", "values": {"catalog_app_id": GRAPH["catalog"], "tenant_id": "contoso-tenant"}})
+        GRAPH["installed"].add("hana@infraflow.demo")
+        out = call("POST", "/api/admin/chat/teams/install", soyeon, {})
+        n = int(subprocess.run([sys.executable, "-c", "from infraflow import db; print(db.val('SELECT COUNT(*) FROM users WHERE active=1'))"],
+                               cwd=APP, env=env, capture_output=True, text=True).stdout)
+        assert out["already"] >= 1 and out["installed"] + out["already"] + out["not_found"] == n and out["error"] == 0, out
+        assert "jiwoo@infraflow.demo" in GRAPH["installed"]
+        upd = {"type": "installationUpdate", "action": "add", "serviceUrl": F, "id": "inst-1",
+               "from": {"id": "29:jiwoo", "aadObjectId": "aad-jiwoo-2"}, "conversation": {"id": "conv-jiwoo-2", "conversationType": "personal"}}
+        assert teams_post(upd, bf_token()) == 200
+        r2 = submit_report(minji, "Suwon client visit (Teams, installed)")
+        wait(lambda s: urllib.parse.unquote(s[0]) == "/v3/conversations/conv-jiwoo-2/activities" and "installed)" in json.dumps(s[1], ensure_ascii=False),
+             "the approval card in the installed app")
+        print(f"✓ Teams: the app installed for everyone through Microsoft Graph ({out['installed']} installed, {out['already']} already had it);"
+              " the installation event links the person, and the approval card reaches them without them ever opening the bot")
+        call("PUT", "/api/admin/chat", soyeon, {"platform": "naverworks", "clear": True})
+        assert not next(p for p in call("GET", "/api/admin/chat", soyeon)["platforms"] if p["id"] == "naverworks")["on"]
+        assert nw_post(ev) == 404, "removed: the callback is closed"
+        del r2
+    finally:
+        srv.terminate()
+        srv.wait()
 
 
 if __name__ == "__main__":

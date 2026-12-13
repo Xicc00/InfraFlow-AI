@@ -338,3 +338,112 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 * Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, keep `ASSISTANT_CHARACTER=simple`, set up
   two-step sign-in for every Admin (required by default), remove `ADMIN_PASSWORD` from `.env` after the first sign-in, and run
   `deploy/harden-ubuntu.sh --apply`. Settings → **Security** then shows every check-up line as ok except the ones you chose.
+
+## 9. v1.7 features — what to set up
+
+Everything here is optional and off until its settings are in `.env` (all listed at the end of `.env.example`), then
+`sudo bash deploy/update.sh`. Settings → **Security** shows which ones are on.
+
+### AI under the company's own cloud contract
+* **Azure OpenAI**: `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` (region `koreacentral`).
+* **Vertex AI**: `VERTEX_PROJECT`, `VERTEX_LOCATION=asia-northeast3` (Seoul), `VERTEX_CREDENTIALS` = a service-account key
+  file with the *Vertex AI User* role (on a Google Cloud VM leave it empty: the VM's own account is used).
+* **AWS Bedrock**: `BEDROCK_REGION=ap-northeast-2`, `BEDROCK_MODEL` (an inference profile of a model enabled in that
+  region), `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` of an IAM user allowed `bedrock:InvokeModel`.
+* Choose with `AI_PROVIDER=azure|vertex|bedrock` (or Settings → AI engine). The privacy notice names the provider and region.
+* **Masking**: `AI_REDACT` (default on) replaces resident, card, phone, passport and account numbers before text goes to a
+  cloud model. Receipt *images* cannot be masked: `AI_VISION_PROVIDER=openai` sends them only to the on-premise model.
+* **Golden answers** (Answer quality → Golden answers): 11 questions with fixed expected amounts and sections, graded by
+  rules and an AI judge; they run by themselves after the AI engine or a policy document changes (`GOLDEN_AUTO`).
+
+### Single sign-on and directory sync
+1. Register an app at the identity provider (Entra ID: *App registrations*; Google: *OAuth client*; Okta: *OIDC Web app*)
+   with the redirect URI `https://<your address>/api/auth/sso/callback`.
+2. Settings → **Single sign-on**: issuer, client ID, secret, allowed e-mail domains → **Test** → save (or `OIDC_*` in `.env`).
+   Creating accounts on first sign-in and *Single sign-on only* are switches there; Admins always keep a password (break-glass).
+3. SCIM (optional): Settings → Single sign-on → **Create a SCIM token**; in Entra ID / Okta set the tenant URL
+   `https://<your address>/scim/v2` and that token. People are created, updated and deactivated by the directory.
+4. Without a directory: Settings → People → **Import CSV** with the columns `email, name, role, department, position
+   (member / manager / head), title, cost_center, language` (Korean or Chinese headers work too).
+
+### Chat apps
+* **Slack**: create an app, bot scopes `chat:write commands users:read users:read.email files:read im:history app_mentions:read`;
+  slash command `/infraflow` → `https://<address>/api/bots/slack/commands`; Event Subscriptions →
+  `/api/bots/slack/events` (`app_mention`, `message.im`); Interactivity → `/api/bots/slack/interactive`. Then
+  `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`.
+* **Microsoft Teams**: an Azure Bot (single tenant) with the messaging endpoint `https://<address>/api/bots/teams/messages`
+  and the Teams channel; `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_TENANT_ID`. Each approver opens a chat with the bot once.
+* **KakaoWork**: a bot in the KakaoWork admin centre; `KAKAOWORK_APP_KEY`, a random `KAKAOWORK_CALLBACK_TOKEN`, and the
+  Callback / Request URLs `https://<address>/api/bots/kakaowork/callback?token=<that token>` and
+  `https://<address>/api/bots/kakaowork/request?token=<that token>`.
+* People are matched by e-mail. Settings → **Chat apps** shows which ones are connected.
+
+### Finance links
+* **Card statements**: Payments → **Card statement** → *Import a card statement* (the card company's CSV or XLSX; Korean and
+  English column names are recognised, CP949 files too). Register the cards first in Settings → **Corporate cards** (last
+  four digits, holder or department).
+* **Business numbers**: checked by check digit always; with `NTS_API_KEY` (data.go.kr, *국세청 사업자등록정보 상태조회*) also
+  with the tax office, cached 30 days.
+* **ERP journal**: Settings → **Accounting** maps expense categories to accounts; on the Payments page the journal is
+  downloaded beside the payroll files (Korean columns for Douzone / WEHAGO, SAP Business One, or generic).
+
+### Several workers, Redis, alerts, seals
+* `WEB_CONCURRENCY=2` (or more) runs several workers; counters move into the database by themselves. For more speed set
+  `REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0`: `deploy/update.sh` then starts the bundled Redis with the app (on its
+  first run it creates `REDIS_PASSWORD` in `.env` and asks you to copy it into `REDIS_URL`).
+* `ALERT_WEBHOOK_URL` (Slack/Teams/Discord incoming webhook, or any JSON endpoint) is told when a health check fails or
+  recovers. Uptime monitors: `GET /api/health?detail=1` with the header `X-Health-Token: <HEALTH_TOKEN>`.
+* `SEAL_STYLE=local` prints approval seals in the reader's language instead of 승인 / 반려.
+
+### Licence keys (private installations)
+The vendor, on its own computer — never on a customer's server:
+```bash
+python -m infraflow.license keygen vendor.key          # once: prints the public key; keep vendor.key offline
+python -m infraflow.license issue vendor.key --customer "ACME Corp" --plan company --expires 2027-12-31 [--domain acme.co.kr]
+```
+Ship the public key with the build (`infraflow/license_public.key`) or as `LICENSE_PUBLIC_KEY`; the customer puts the
+issued key in `LICENSE_KEY`. Settings → Plan & usage then shows the licence; an expired key stops adding people,
+departments and documents until a new key is set — daily work goes on.
+
+## 10. Several companies on one server (SaaS)
+
+One installation serves many companies, each at `https://<company>.<BASE_DOMAIN>` with **its own database and folders**.
+`https://<BASE_DOMAIN>` is the sign-up site. Do not switch an existing single-company installation with data to this mode:
+its data stays in the old database; start on a fresh server (or migrate a company with a backup restore into its database).
+
+1. **DNS**: an A record for `BASE_DOMAIN` and a wildcard A record `*.BASE_DOMAIN`, both to this server.
+2. **`.env`**:
+   ```
+   TENANCY=multi
+   BASE_DOMAIN=infraflow-ai.top
+   HTTPS_MODE=multi
+   PLATFORM_TOKEN=<openssl rand -hex 24>
+   SIGNUP_OPEN=true            # or false + SIGNUP_CODE=… for invited companies only
+   DEMO_MODE=false
+   SEED_DEMO=false
+   ```
+3. `sudo bash deploy/update.sh` — it starts Caddy with `deploy/Caddyfile.multi` (a certificate for each company address on
+   its first visit, only for registered companies) and lets the app's MySQL account create the per-company databases
+   (`infraflow_control`, `infraflow_t_<company>`).
+4. **Payments** (optional — without them the operator invoices and sets the paid period by hand):
+   * **Toss Payments** (Korean cards): a 자동결제 (billing) contract, then `TOSS_CLIENT_KEY` / `TOSS_SECRET_KEY` from the
+     developer centre. The card is registered in Toss's own window; this server keeps only the billing key (encrypted) and
+     charges each month (price + VAT) from `BILLING_HOUR`.
+   * **Stripe**: two prices (per department and month; Company Package), `STRIPE_SECRET_KEY`, `STRIPE_PRICE_DEPARTMENT`,
+     `STRIPE_PRICE_COMPANY`, and a webhook endpoint `https://<BASE_DOMAIN>/api/billing/stripe/webhook` (events
+     `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`) whose
+     signing secret goes in `STRIPE_WEBHOOK_SECRET`.
+   * Unpaid: everything works for `BILLING_GRACE_DAYS` with a banner, then the company is paused — people can still sign
+     in, an admin can pay and download backups; nothing is deleted.
+5. **Operator API** (on the main domain, with the platform token):
+   ```bash
+   T="Authorization: Bearer $PLATFORM_TOKEN"
+   curl -H "$T" "https://infraflow-ai.top/api/platform/tenants?usage=1"                     # every company, plan, state, usage
+   curl -H "$T" -X POST https://infraflow-ai.top/api/platform/tenants -H 'Content-Type: application/json' \
+        -d '{"slug":"acme","name":"ACME Corp","admin_email":"it@acme.co.kr","password":"<temporary>","plan":"company","status":"active","paid_until":"2027-12-31"}'
+   curl -H "$T" -X PATCH https://infraflow-ai.top/api/platform/tenants/acme -H 'Content-Type: application/json' \
+        -d '{"paid_until":"2028-12-31"}'                                                    # an invoice was paid
+   ```
+   `status` can be `trial`, `active`, `past_due`, `suspended` or `cancelled` (data kept).
+6. Each company's admin sets its own SSO in Settings → Sign-in. Chat apps (Slack/Teams/KakaoWork) are per installation and
+   stay off in this mode.

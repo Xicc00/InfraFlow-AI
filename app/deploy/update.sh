@@ -76,6 +76,15 @@ if [ -z "$DBURL" ]; then
   MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
   if [ "${MEM_MB:-0}" -gt 0 ] && [ "$MEM_MB" -lt 1800 ]; then echo "Note: ${MEM_MB} MB of memory — MySQL needs about 300 MB; consider a swap file (docs/DEPLOY.md)."; fi
 elif [ "$DBURL" = sqlite ]; then DB_NOTE="SQLite file"; else DB_NOTE="MySQL at $(echo "$DBURL" | sed -E 's#^[a-z+]+://[^@]*@##')"; fi
+# Redis for several workers (REDIS_URL pointing at the bundled container "redis"): start it with the app
+RURL="$(envval REDIS_URL)"
+if [[ "$RURL" == *"@redis:"* || "$RURL" == *"//redis:"* ]]; then
+  PROFILES+=(--profile scale)
+  if [ -z "$(envval REDIS_PASSWORD)" ]; then
+    printf '\nREDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+    echo "Created REDIS_PASSWORD in .env — put the same password in REDIS_URL=redis://:<password>@redis:6379/0 and run this again."; exit 1
+  fi
+fi
 # Several companies with the MySQL container: the app creates one database per company (infraflow_t_<company>) and
 # infraflow_control, so its MySQL account may create databases with that prefix — nothing else on the server.
 if [ "$(envval TENANCY | tr 'A-Z' 'a-z')" = multi ] && [ -z "$DBURL" ]; then

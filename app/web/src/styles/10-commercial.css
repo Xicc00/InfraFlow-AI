@@ -106,3 +106,8 @@ input.acct { width: 90px; }
 .bill-banner a { font-weight: 600; }
 .paused { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; display: grid; gap: 16px; }
 .paused h1 { margin: 12px 0 0; font-size: 24px; }
+
+/* ---- Settings in tabs: on a narrow screen the tab row scrolls sideways instead of wrapping ---- */
+.settings-tabs .tabs { overflow-x: auto; scrollbar-width: none; }
+.settings-tabs .tabs::-webkit-scrollbar { display: none; }
+.settings-tabs .tabs button { white-space: nowrap; flex: none; }

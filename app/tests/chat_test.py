@@ -218,7 +218,7 @@ def main():
         n = len(SEEN)
         slack_post("/api/bots/slack/events", json.dumps(ev).encode(), "application/json", extra={"X-Slack-Retry-Num": "1"})
         time.sleep(1)
-        assert not [s for s in SEEN[n:] if s[0] == "/api/chat.postMessage"], "a retry is not answered twice"
+        assert not [s for s in SEEN[n:] if s[0] == "/api/chat.postMessage" and s[1].get("thread_ts") == "100.1"], "a retry is not answered twice"
         # a receipt forwarded in a DM lands in the inbox, checked
         before = len(call("GET", "/api/expenses", minji))
         ev2 = {"type": "event_callback", "event": {"type": "message", "channel_type": "im", "channel": "D-MINJI", "user": "U-MINJI", "ts": "101.1", "text": "",

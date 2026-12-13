@@ -150,7 +150,7 @@ def run(now=None):
         roles = auth.it_roles()
         for a in db.q(f"SELECT id FROM users WHERE role IN ({','.join('?' * len(roles))}) AND active=1", *roles):
             for p in problems:
-                notify.send(a["id"], "system_alert", link="/settings", check=p["title"], detail=p["text"].format(**p["vars"]))
+                notify.send(a["id"], "system_alert", link="/system", check=p["title"], detail=p["text"].format(**p["vars"]))
             sent["admins"] += 1
         db.audit(None, "health_alert", "system", detail={"problems": [p["key"] for p in problems], "recovered": [p["key"] for p in recovered]})
     return {"problems": [i["key"] for i in items if not i["ok"]], "alerted": [p["key"] for p in problems],

@@ -14,7 +14,7 @@ TEXTS = {
     "mfa": ("Two-step sign-in", "{on} of {total} Admins, IT administrators and executives use two-step sign-in.",
             "{on} of {total} Admins, IT administrators and executives use two-step sign-in. Ask the others to turn it on under My account (REQUIRE_2FA=admin,it,executive makes it compulsory)."),
     "admin_password": ("First admin password", "No admin password is kept in .env.", "ADMIN_PASSWORD is still in .env. Sign in, change the password under My account, then remove it from .env."),
-    "backups": ("Backups", "The last backup is {hours} h old.", "No backup in the last 30 hours. Check BACKUPS=true and Settings → Backups, and copy backups off the server regularly."),
+    "backups": ("Backups", "The last backup is {hours} h old.", "No backup in the last 30 hours. Check BACKUPS=true and Security & operations → Backups, and copy backups off the server regularly."),
     "offsite": ("Off-site backups", "An encrypted copy went to {target} {hours} h ago.", "Backups stay on this server only: a lost disk or server takes them along. Set BACKUP_REMOTE_* and BACKUP_ENCRYPTION_KEY (docs/DEPLOY.md, Backups)."),
     "smtp": ("E-mail", "Notification e-mails are sent encrypted ({mode}).", "Notification e-mails are sent without encryption (SMTP_SECURITY=none). Use starttls or ssl."),
     "assistant": ("Assistant artwork", "The assistant uses the plain button (no third-party artwork).", "The assistant's animations are licensed for non-commercial use only (CC BY-NC-SA 4.0). Set ASSISTANT_CHARACTER=simple for a paying customer."),

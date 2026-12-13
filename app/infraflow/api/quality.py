@@ -85,7 +85,7 @@ async def run_regression(request, user):
 async def ocr_benchmark(request, user):
     """Read every sample receipt with the current AI model and compare each field with the known values."""
     if ai.active() == "offline":
-        raise HTTPError(400, "The OCR benchmark needs an AI model (Settings → AI engine).")
+        raise HTTPError(400, "The OCR benchmark needs an AI model (System → AI engine).")
     if config.DEMO_LOCKS and not shared.add("cd:ocr_benchmark", 600):     # 4 vision calls each: not on repeat in the public demo
         raise HTTPError(429, "The benchmark ran a few minutes ago. In the public demo it runs at most every 10 minutes.")
 

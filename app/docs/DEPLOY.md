@@ -38,7 +38,7 @@ cd /opt/infraflow/app && docker compose up -d
 
    The default model is `gemini-4-hydrogen` with a low thinking level (fast answers). To change it later, edit
    `GEMINI_MODEL` / `GEMINI_THINKING` in `.env` and run the same `docker compose up -d --force-recreate`.
-3. Sign in as **Admin desk** → **Settings** → **AI engine** → **Test**. "Answered in … ms" means it works.
+3. Sign in as **Admin desk** (or the **IT admin**) → **AI engine** → **Test**. "Answered in … ms" means it works.
    If you see *region* errors, the server is in an unsupported region — create it in Singapore/Tokyo/Seoul.
 
 ## 5. Everyday commands
@@ -52,14 +52,14 @@ docker run --rm -v app_infraflow-data:/data -v "$PWD":/b alpine tar czf /b/backu
 docker compose exec app python -m infraflow.backup list    # the database backups (and which database engine runs)
 ```
 
-Reset the demo data before a presentation: sign in as Admin desk → Settings → **Reset demo data**.
+Reset the demo data before a presentation: sign in as Admin desk → Security & operations → **Reset demo data**.
 
 ### Database (MySQL)
 
 The data lives in **MySQL 8.4**, in its own container (`mysql`) and volume (`app_mysql-data`). It is reachable only
 inside the Docker network — no port is open to the internet — and the app talks to it over TLS. `setup-ubuntu.sh` /
 `update.sh` create the two passwords (`MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`) in `.env` the first time; nobody has to
-type them, and they are never shown. **Settings → Backups** shows the engine, its version, the size and the encrypted connection.
+type them, and they are never shown. **Security & operations → Backups** shows the engine, its version, the size and the encrypted connection.
 
 * **Coming from an older version (SQLite):** nothing to do. On the first start with MySQL the app copies the SQLite
   database in, compares the row counts of every table, and renames the file to `infraflow.db.moved-to-mysql-<time>`
@@ -75,14 +75,14 @@ type them, and they are never shown. **Settings → Backups** shows the engine, 
 * The app writes a consistent copy of the database every day at 03:00 (Korean time) into the data volume
   (`/data/backups`, newest 14 kept), before every schema update and before every restore. Each copy is one SQLite file —
   with MySQL too (exported from one consistent snapshot) — so it opens in any SQLite tool and restores into either engine.
-  **Settings → Backups** shows them; the Admin can **Back up now** and download a copy to keep off the server. Receipt
+  **Security & operations → Backups** shows them; the Admin can **Back up now** and download a copy to keep off the server. Receipt
   images are not inside the database copy — use the `tar` line above for a full off-site copy (e.g. to Alibaba Cloud OSS) once a week.
 * **Off-site, encrypted (since v1.6).** A copy on the same disk is lost with the disk. Set `BACKUP_REMOTE_URL`, `_BUCKET`,
   `_KEY_ID`, `_SECRET` and `BACKUP_ENCRYPTION_KEY` in `.env` (see `.env.example`) and every daily and manual backup is also
   encrypted with AES-256-GCM and uploaded to an S3-compatible bucket (AWS S3, Alibaba Cloud OSS, NCP Object Storage,
   Cloudflare R2, MinIO — signed with AWS Signature V4, no extra tools). Give the access key permission to **write** to that one
   bucket only, and turn on the bucket's version history or object lock so a stolen server key cannot delete old copies. Keep
-  the passphrase in a password manager too: without it the copies cannot be opened. Settings → Backups and Settings → Security
+  the passphrase in a password manager too: without it the copies cannot be opened. Security & operations
   show whether the last copy arrived. To use one, download the `.db.enc` file from the bucket into the data volume, then:
 
 ```bash
@@ -114,11 +114,11 @@ SMTP_FROM=infraflow@your-company.com
 APP_URL=https://infraflow-ai.top     # links in the e-mails (with HTTPS_MODE=domain this is the default)
 ```
 
-Settings → **Notifications** → **Send a test**. Demo and example addresses (`*.demo`, `example.com`) are never mailed.
+Security & operations → **Notifications** → **Send a test**. Demo and example addresses (`*.demo`, `example.com`) are never mailed.
 
 ### Exchange rates
 
-The built-in rates are demo reference values. Either Finance enters its rates in Settings → **Exchange rates** (each with
+The built-in rates are demo reference values. Either Finance enters its rates in Accounting setup → **Exchange rates** (each with
 the date it is valid from), or set `FX_AUTO=true` to store the ECB reference rates every working day at 01:00 (Frankfurter API,
 no key; the server needs outgoing internet). Lines not yet submitted are repriced when a rate changes.
 
@@ -133,7 +133,7 @@ public server, also lower `AI_DAILY_LIMIT` (e.g. 300 calls a day). For a closed 
 
 ### Policy limits
 
-Settings → **Policy limits** lists every amount the rule engine checks next to the number written in the active policy
+**Policy limits** lists every amount the rule engine checks next to the number written in the active policy
 document. After uploading a new policy version, amounts that changed show as *differs from the policy*; **Use the policy's
 amounts** makes the rules follow the new text. "Reset demo data" restores the demo values.
 
@@ -148,11 +148,11 @@ When the government adds a day (an election, a temporary holiday), or for 2028 o
 HOLIDAYS_EXTRA=2028-01-01,2028-01-26,2028-01-27,2028-01-28
 ```
 
-Settings → **Scheduled jobs** shows the next holidays and warns from October of the last built-in year.
+Security & operations → **Scheduled jobs** shows the next holidays and warns from October of the last built-in year.
 
 ### Personal information
 
-Settings shows the notice the app generates from the settings in force (which AI service receives questions and receipt
+The app shows a privacy notice generated from the settings in force (which AI service receives questions and receipt
 images, retention periods). In a real installation (`DEMO_MODE=false`) everyone acknowledges it once. Set
 `PRIVACY_CONTACT` (e.g. `Kim Privacy, privacy@your-company.com`). With a cloud AI (Gemini, Claude) questions and receipt
 images leave Korea — have the company's privacy officer confirm the notice/consent, or use the on-premise model (§7).
@@ -162,7 +162,7 @@ images leave Korea — have the company's privacy officer confirm the notice/con
 `SECRET_KEY` signs sign-in tokens and receipt links (setup-ubuntu.sh writes a random one; a missing or example key is replaced
 by a random key kept in the data volume). Sessions last `TOKEN_HOURS` (12); receipt links `FILE_URL_HOURS` (12). Sign-in
 throttling: `LOGIN_MAX_FAILS_ACCOUNT` (8 per account and address), `LOGIN_MAX_FAILS_ACCOUNT_TOTAL` (40), `LOGIN_MAX_FAILS_IP`
-(30 per public address) within `LOGIN_WINDOW_MIN` (15). Settings → **Security** shows what is in force and the failed sign-ins.
+(30 per public address) within `LOGIN_WINDOW_MIN` (15). **Security & operations** shows what is in force and the failed sign-ins.
 
 Since v1.6:
 
@@ -172,14 +172,14 @@ Since v1.6:
   `Authorization: Bearer <token>` from `/api/auth/login`.
 * **Two-step sign-in.** Everyone can turn it on under **My account** (authenticator app + ten recovery codes).
   `REQUIRE_2FA` makes it compulsory for roles — default `admin` in a real installation (`DEMO_MODE=false`), nobody in the
-  public demo; `REQUIRE_2FA=admin,executive` adds executives, `REQUIRE_2FA=` switches it off. A lost phone: Settings →
+  public demo; `REQUIRE_2FA=admin,executive` adds executives, `REQUIRE_2FA=` switches it off. A lost phone: People & organisation →
   People → phone icon resets it (the person is signed out and sets it up again).
 * **Request limits.** `API_RATE_PER_MIN` (600 per signed-in person; each visitor of a shared demo account counts on its own)
   and `API_RATE_ANON_PER_MIN` (requests without a session per public address: 300, or 600 in the public demo, where a class
   behind one school address opens it together) → HTTP 429 with `Retry-After`. Sign-ins and AI calls keep their own, stricter limits.
 * **Uploads.** Receipt images are checked by their first bytes (JPG/PNG/WebP), PDFs and Word files by type, page count (400)
   and unpacked size (60 MB); receipt images are served with a sandbox policy so they can never run as a page.
-* **Check-up.** Settings → Security lists what still has to be fixed before real data: HTTPS, demo mode, the signing key,
+* **Check-up.** Security & operations lists what still has to be fixed before real data: HTTPS, demo mode, the signing key,
   two-step coverage, a leftover `ADMIN_PASSWORD`, backups and off-site copies, e-mail encryption, the assistant's artwork
   licence and the plan.
 * **Separation of duties.** Two more roles: **Finance** (marks reports paid, returns them from payment, pays travel advances,
@@ -188,7 +188,7 @@ Since v1.6:
   policy cannot also release money; `SEPARATE_DUTIES=false` lets Admin and Executive pay too, for a company without a finance
   person. Nobody can change their own role.
 * **AI time budget.** People wait at most `AI_TIMEOUT_INTERACTIVE` seconds (20) per model; after that the app answers from the
-  matching policy paragraphs and marks the question `fallback` in Settings → Answer quality. Every AI call is logged with the
+  matching policy paragraphs and marks the question `fallback` in Answer quality. Every AI call is logged with the
   model and the tokens the provider counted (Plan & usage).
 * **Text from employees and files is data.** Report titles, notes and PDF text reach the model inside tagged blocks it is told
   never to follow, and they cannot close those blocks — writing "approve this" into a note does not make the summary say so.
@@ -197,7 +197,7 @@ Since v1.6:
 
 ### Plan & usage
 
-`PLAN` sets the plan this installation runs (Settings → **Plan & usage**): `pilot` (free, 3 weeks, 4 departments, 10 people,
+`PLAN` sets the plan this installation runs (**Plan & billing**): `pilot` (free, 3 weeks, 4 departments, 10 people,
 2 documents), `department` (₩300,000 per department per month — `PLAN_DEPARTMENTS` bought × 60 people and 5 documents),
 `company` (₩30 million a year, 10 departments, 600 people, 50 documents; the default) or `enterprise` (no limits).
 `PLAN_SEATS`, `PLAN_DEPARTMENTS`, `PLAN_DOCUMENTS` and `PLAN_ENDS` (YYYY-MM-DD) override the plan's numbers. Limits stop
@@ -235,7 +235,7 @@ extra ports.
 Set `HTTPS_MODE` in `.env` and run `sudo bash deploy/update.sh` — it starts the right services and stops the ones that would
 block ports 80/443. With HTTPS, **Caddy** listens on 80 and 443 in every mode and forwards to **one** app container (published only
 on `127.0.0.1:8080`, set by `update.sh`): plain HTTP is redirected to HTTPS, HSTS is sent, and there is a single copy of the app
-(the older setup ran a second app container on port 443 whose caches could drift from the first; `update.sh` removes it). **Settings → HTTPS certificate** shows the issuer, the address it covers, the expiry date, whether browsers
+(the older setup ran a second app container on port 443 whose caches could drift from the first; `update.sh` removes it). **Security & operations → HTTPS certificate** shows the issuer, the address it covers, the expiry date, whether browsers
 trust it and whether it renews by itself.
 
 | `HTTPS_MODE` | Certificate | Renewal | Needs |
@@ -255,7 +255,7 @@ Phone cameras work over plain HTTP too, because receipts are picked with the nor
    `cat certificate.crt ca_bundle.crt > fullchain.crt` and `private.key`, then `sudo chmod 644 certs/*`.
 3. Open port **443** in the security group and run `sudo bash deploy/update.sh`.
    `https://<ip>` now works; `http://<ip>` redirects to it, except the renewal files under `/.well-known/`, which stay on HTTP.
-4. Renew before the date shown in Settings: repeat steps 1–2 and run `update.sh`.
+4. Renew before the date shown in Security & operations: repeat steps 1–2 and run `update.sh`.
 
 ### B. Automatic IP certificate (`auto-ip`, Let's Encrypt + Caddy)
 
@@ -269,7 +269,7 @@ PUBLIC_IP=43.108.56.203
 
 then `sudo bash deploy/update.sh` and `docker compose logs caddy | grep -i certificate` (about 30 seconds). Notes:
 needs a recent Caddy 2 (the `caddy:2` image); Let's Encrypt allows 5 certificates for the same IP per week, so do not delete
-the `app_caddy` volume; if renewal ever fails there are ~4 days left — Settings shows the days left. To go back, set
+the `app_caddy` volume; if renewal ever fails there are ~4 days left — Security & operations shows the days left. To go back, set
 `HTTPS_MODE=ip-cert`, `PORT=80` and run `update.sh` again. **Switch after a presentation, not right before it.**
 
 ### C. A domain (`domain`)
@@ -290,7 +290,7 @@ the `app_caddy` volume; if renewal ever fails there are ~4 days left — Setting
 What `update.sh` sets up: Caddy gets and renews the certificate by itself; `http://` goes to `https://`;
 `www.<domain>` (when its A record points here) and old links to `http(s)://<ip>` are redirected to `https://<domain>` —
 the IP needs its own certificate for that, a 6-day Let's Encrypt IP certificate Caddy renews by itself; if it can't be issued
-only the old IP links stop working. Settings → **HTTPS certificate** then checks the domain's certificate (a ZeroSSL file
+only the old IP links stop working. Security & operations → **HTTPS certificate** then checks the domain's certificate (a ZeroSSL file
 left in `./certs` is ignored and can be deleted). The server is outside mainland China (Seoul), so no ICP filing is needed.
 
 ### D. Another website on the same server
@@ -323,30 +323,30 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 ## 8. Going from demo to a real pilot
 
 * `DEMO_MODE=false` (hides demo accounts and reset) and `SEED_DEMO=false` on a fresh database; set `ADMIN_EMAIL` / `ADMIN_PASSWORD`
-  for the first admin, then add departments (with their Cost Center Code, manager and head) and people in **Settings**.
+  for the first admin, then add departments (with their Cost Center Code, manager and head) and people in **People & organisation**.
 * Upload the company's real policy in **Knowledge base**, delete the demo policy and the demo General Affairs Guide.
   Headings become citable sections; start a heading with a tag such as `§5` or `GA-3` to keep the company's own numbering.
 * Semantic search turns on by itself when `GEMINI_API_KEY` is set (`gemini-embedding-001`). For a fully on-premise setup,
   pull a multilingual embedding model (`docker compose exec ollama ollama pull bge-m3`) and set `OPENAI_EMBED_MODEL=bge-m3`.
   The **Knowledge base** page shows how many sections are indexed and has a **Build index** button.
-* Keep the AI limits in `.env`. Daily database backups are on by default (Settings → Backups); copy the whole
+* Keep the AI limits in `.env`. Daily database backups are on by default (Security & operations → Backups); copy the whole
   `app_infraflow-data` volume (it holds the backups and receipt images) off the server weekly. For a larger rollout,
   consider a managed MySQL (RDS) with its own point-in-time recovery — see *Database (MySQL)* in §5.
-* Register corporate cards in Settings → People (card icon, §13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
-* People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
+* Register corporate cards in Accounting setup → Corporate cards (§13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
+* People who leave: People & organisation → **Deactivate** (signed out at once). Forgotten password: **Reset password**
   shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).
-* Give someone the **IT admin** role (Settings → People & roles): from then on the AI engine, single sign-on, chat apps,
+* Give someone the **IT admin** role (People & organisation): from then on the AI engine, single sign-on, chat apps,
   backups and scheduled jobs are theirs and no longer the Admin desk's (the Admin desk keeps people, roles and policy).
-  Without an active IT admin the Admin desk keeps those settings. Finance opens Settings for its own tabs (limits, exchange
+  Without an active IT admin the Admin desk keeps those settings. Finance gets its own pages (policy limits to read, and Accounting setup: exchange
   rates, cost centers, corporate cards, account mapping) and the plan.
 * Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, keep `ASSISTANT_CHARACTER=simple`, set up
   two-step sign-in for every Admin (required by default), remove `ADMIN_PASSWORD` from `.env` after the first sign-in, and run
-  `deploy/harden-ubuntu.sh --apply`. Settings → **Security** then shows every check-up line as ok except the ones you chose.
+  `deploy/harden-ubuntu.sh --apply`. **Security & operations** then shows every check-up line as ok except the ones you chose.
 
 ## 9. v1.7 features — what to set up
 
 Everything here is optional and off until its settings are in `.env` (all listed at the end of `.env.example`), then
-`sudo bash deploy/update.sh`. Settings → **Security** shows which ones are on.
+`sudo bash deploy/update.sh`. **Security & operations** shows which ones are on.
 
 ### AI under the company's own cloud contract
 * **Azure OpenAI**: `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` (region `koreacentral`).
@@ -354,7 +354,7 @@ Everything here is optional and off until its settings are in `.env` (all listed
   file with the *Vertex AI User* role (on a Google Cloud VM leave it empty: the VM's own account is used).
 * **AWS Bedrock**: `BEDROCK_REGION=ap-northeast-2`, `BEDROCK_MODEL` (an inference profile of a model enabled in that
   region), `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` of an IAM user allowed `bedrock:InvokeModel`.
-* Choose with `AI_PROVIDER=azure|vertex|bedrock` (or Settings → AI engine). The privacy notice names the provider and region.
+* Choose with `AI_PROVIDER=azure|vertex|bedrock` (or System → AI engine). The privacy notice names the provider and region.
 * **Masking**: `AI_REDACT` (default on) replaces resident, card, phone, passport and account numbers before text goes to a
   cloud model. Receipt *images* cannot be masked: `AI_VISION_PROVIDER=openai` sends them only to the on-premise model.
 * **Golden answers** (Answer quality → Golden answers): 11 questions with fixed expected amounts and sections, graded by
@@ -363,23 +363,23 @@ Everything here is optional and off until its settings are in `.env` (all listed
 ### Single sign-on and directory sync
 1. Register an app at the identity provider (Entra ID: *App registrations*; Google: *OAuth client*; Okta: *OIDC Web app*)
    with the redirect URI `https://<your address>/api/auth/sso/callback`.
-2. Settings → **Single sign-on**: issuer, client ID, secret, allowed e-mail domains → **Test** → save (or `OIDC_*` in `.env`).
+2. Sign-in & chat apps → **Single sign-on**: issuer, client ID, secret, allowed e-mail domains → **Test** → save (or `OIDC_*` in `.env`).
    Creating accounts on first sign-in and *Single sign-on only* are switches there; Admins always keep a password (break-glass).
-3. SCIM (optional): Settings → Single sign-on → **Create a SCIM token**; in Entra ID / Okta set the tenant URL
+3. SCIM (optional): Sign-in & chat apps → Single sign-on → **Create a SCIM token**; in Entra ID / Okta set the tenant URL
    `https://<your address>/scim/v2` and that token. People are created, updated and deactivated by the directory.
-4. Without a directory: Settings → People → **Import CSV** with the columns `email, name, role, department, position
+4. Without a directory: People & organisation → **Import CSV** with the columns `email, name, role, department, position
    (member / manager / head), title, cost_center, language` (Korean or Chinese headers work too).
 
 ### Chat apps
-Register the addresses shown in Settings → **Chat apps**, then paste each app's keys there with **Connect** (stored
-encrypted; secrets are never shown again). `.env` works too for a single company; Settings win.
+Register the addresses shown in Sign-in & chat apps → **Chat apps**, then paste each app's keys there with **Connect** (stored
+encrypted; secrets are never shown again). `.env` works too for a single company; what is entered in the app wins.
 * **Slack**: create an app, bot scopes `chat:write commands users:read users:read.email files:read im:history app_mentions:read`;
   slash command `/infraflow` → `https://<address>/api/bots/slack/commands`; Event Subscriptions →
   `/api/bots/slack/events` (`app_mention`, `message.im`); Interactivity → `/api/bots/slack/interactive`. Then
   `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`.
 * **Microsoft Teams**: an Azure Bot (single tenant) with the messaging endpoint `https://<address>/api/bots/teams/messages`
   and the Teams channel: app ID, client secret, tenant ID. Approval cards reach a person once the app is installed for them:
-  upload the app to the company's Teams app catalog, put its catalog ID in Settings, let the Microsoft 365 administrator
+  upload the app to the company's Teams app catalog, put its catalog ID in Sign-in & chat apps, let the Microsoft 365 administrator
   grant the bot the Graph application permissions `TeamsAppInstallation.ReadWriteSelfForUser.All` and `User.Read.All`,
   then **Install for everyone** (otherwise each person opens a chat with the bot once).
 * **KakaoWork**: a bot in the KakaoWork admin centre; `KAKAOWORK_APP_KEY`, a random `KAKAOWORK_CALLBACK_TOKEN`, and the
@@ -387,16 +387,16 @@ encrypted; secrets are never shown again). `.env` works too for a single company
   `https://<address>/api/bots/kakaowork/request?token=<that token>`.
 * **NAVER WORKS**: in the Developer Console create an API 2.0 app (scopes `bot` and `user.read`) with a service account
   and its private key, and a bot (API 2.0) whose Callback URL is `https://<address>/api/bots/naverworks/callback`;
-  add the bot to the company. Then client ID / secret, service account, private key, bot ID and bot secret in Settings.
-* People are matched by e-mail. Settings → **Chat apps** shows which ones are connected.
+  add the bot to the company. Then client ID / secret, service account, private key, bot ID and bot secret in Sign-in & chat apps.
+* People are matched by e-mail. Sign-in & chat apps → **Chat apps** shows which ones are connected.
 
 ### Finance links
 * **Card statements**: Payments → **Card statement** → *Import a card statement* (the card company's CSV or XLSX; Korean and
-  English column names are recognised, CP949 files too). Register the cards first in Settings → **Corporate cards** (last
+  English column names are recognised, CP949 files too). Register the cards first in Accounting setup → **Corporate cards** (last
   four digits, holder or department).
 * **Business numbers**: checked by check digit always; with `NTS_API_KEY` (data.go.kr, *국세청 사업자등록정보 상태조회*) also
   with the tax office, cached 30 days.
-* **ERP journal**: Settings → **Accounting** maps expense categories to accounts; on the Payments page the journal is
+* **ERP journal**: **Accounting setup** maps expense categories to accounts; on the Payments page the journal is
   downloaded beside the payroll files (Korean columns for Douzone / WEHAGO, SAP Business One, or generic).
 
 ### Several workers, Redis, alerts, seals
@@ -422,7 +422,7 @@ python -m infraflow.license keygen vendor.key          # once: prints the public
 python -m infraflow.license issue vendor.key --customer "ACME Corp" --plan company --expires 2027-12-31 [--domain acme.co.kr]
 ```
 Ship the public key with the build (`infraflow/license_public.key`) or as `LICENSE_PUBLIC_KEY`; the customer puts the
-issued key in `LICENSE_KEY`. Settings → Plan & usage then shows the licence; an expired key stops adding people,
+issued key in `LICENSE_KEY`. Plan & billing then shows the licence; an expired key stops adding people,
 departments and documents until a new key is set — daily work goes on.
 
 ## 10. Several companies on one server (SaaS)
@@ -465,6 +465,6 @@ its data stays in the old database; start on a fresh server (or migrate a compan
         -d '{"paid_until":"2028-12-31"}'                                                    # an invoice was paid
    ```
    `status` can be `trial`, `active`, `past_due`, `suspended` or `cancelled` (data kept).
-6. Each company's admin connects its own SSO (Settings → Single sign-on) and chat apps (Settings → Chat apps); the
+6. Each company's admin connects its own SSO (Sign-in & chat apps → Single sign-on) and chat apps (Sign-in & chat apps → Chat apps); the
    server's `.env` values for these are not used in this mode. With several app servers, set `FILES_STORAGE=s3` and
    `REDIS_URL` (or `SHARED_STATE=db`).

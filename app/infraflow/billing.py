@@ -188,7 +188,7 @@ def stripe_checkout(row: dict, plan_key: str, departments, base_url: str) -> str
     if not price_id:
         raise BillingError("not_configured")
     fields = {"mode": "subscription", "line_items[0][price]": price_id, "line_items[0][quantity]": n if plan_key == "department" else 1,
-              "success_url": f"{base_url}/#/settings?billing=ok", "cancel_url": f"{base_url}/#/settings?billing=cancel",
+              "success_url": f"{base_url}/#/plan?billing=ok", "cancel_url": f"{base_url}/#/plan?billing=cancel",
               "client_reference_id": row["slug"], "metadata[slug]": row["slug"], "metadata[plan]": plan_key, "metadata[departments]": n,
               "subscription_data[metadata][slug]": row["slug"], "subscription_data[metadata][plan]": plan_key,
               "subscription_data[metadata][departments]": n}
@@ -202,7 +202,7 @@ def stripe_checkout(row: dict, plan_key: str, departments, base_url: str) -> str
 def stripe_portal(row: dict, base_url: str) -> str:
     if row["billing_provider"] != "stripe" or not (row["billing_customer"] or "").startswith("cus_"):
         raise BillingError("no_customer")
-    return _stripe("POST", "/v1/billing_portal/sessions", {"customer": row["billing_customer"], "return_url": f"{base_url}/#/settings"})["url"]
+    return _stripe("POST", "/v1/billing_portal/sessions", {"customer": row["billing_customer"], "return_url": f"{base_url}/#/plan"})["url"]
 
 
 def stripe_verify(payload: bytes, header: str, secret: str = None, tolerance: int = 300, now=None) -> dict:

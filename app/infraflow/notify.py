@@ -100,9 +100,9 @@ T = {
                       "ko": "{period} 카드 명세서에 귀하의 법인카드 결제 {n}건이 아직 InfraFlow에 영수증이 없습니다. 영수증을 올려 주세요 (§13).",
                       "zh": "{period} 的信用卡账单中，你的公司卡有 {n} 笔付款还没有在 InfraFlow 中提交收据。请补交收据（§13）。"}),
     "system_alert": ({"en": "System alert: {check}", "ko": "시스템 경고: {check}", "zh": "系统警报：{check}"},
-                     {"en": "{detail} Settings → Security and Scheduled jobs show the details.",
-                      "ko": "{detail} 설정 → 보안 및 예약 작업에서 자세한 내용을 확인하세요.",
-                      "zh": "{detail} 详情见 设置 → 安全 和 定时任务。"}),
+                     {"en": "{detail} Security & operations shows the details.",
+                      "ko": "{detail} 보안 및 운영 화면에서 자세한 내용을 확인하세요.",
+                      "zh": "{detail} 详情见「安全与运维」页面。"}),
     "test": ({"en": "InfraFlow AI test e-mail", "ko": "InfraFlow AI 테스트 메일", "zh": "InfraFlow AI 测试邮件"},
              {"en": "E-mail notifications work.", "ko": "메일 알림이 작동합니다.", "zh": "邮件通知工作正常。"}),
 }

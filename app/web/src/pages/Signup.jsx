@@ -46,7 +46,7 @@ export default function Signup({ config, switcher, logo, lang }) {
       <div className="login-brand">
         {logo}
         <h1>{t("Start a free pilot for your company.")}</h1>
-        <p>{t("Your company gets its own address, its own database and an administrator account. The pilot runs {n} days with up to 4 departments; afterwards choose a plan in Settings → Plan & usage.", { n: config.signup?.trial_days || 21 })}</p>
+        <p>{t("Your company gets its own address, its own database and an administrator account. The pilot runs {n} days with up to 4 departments; afterwards choose a plan under Plan & billing.", { n: config.signup?.trial_days || 21 })}</p>
         <ul className="signup-points">
           <li><LuCircleCheck /> {t("Policy answers with sources, receipt checks and approvals from day one")}</li>
           <li><LuCircleCheck /> {t("Your data is kept apart from every other company's")}</li>

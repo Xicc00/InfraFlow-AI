@@ -1,4 +1,4 @@
-"""Several companies on one installation (TENANCY=multi): sign-up on the main domain, paying from Settings → Plan & usage,
+"""Several companies on one installation (TENANCY=multi): sign-up on the main domain, paying from Plan & billing,
 the payment providers' callbacks, and the operator's API.
 
 On the main domain (BASE_DOMAIN): /api/signup, /api/signup/check, /api/billing/stripe/webhook, /api/platform/*.
@@ -138,7 +138,7 @@ async def toss_start(request, user):
 TOSS_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>InfraFlow AI · {title}</title><style>body{{font:15px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7f9;color:#1d2433}}
 main{{max-width:420px;padding:28px;background:#fff;border-radius:14px;box-shadow:0 2px 12px #0001}}a{{color:#2557d6}}</style></head>
-<body><main><h1 style="font-size:18px;margin:0 0 8px">{title}</h1><p>{text}</p><p><b>{amount}</b></p><p><a href="/#/settings">{back}</a></p></main>
+<body><main><h1 style="font-size:18px;margin:0 0 8px">{title}</h1><p>{text}</p><p><b>{amount}</b></p><p><a href="/#/plan">{back}</a></p></main>
 <script nonce="{nonce}" src="{sdk}"></script>
 <script nonce="{nonce}">
 (function () {{
@@ -147,14 +147,14 @@ main{{max-width:420px;padding:28px;background:#fff;border-radius:14px;box-shadow
     TossPayments(d.clientKey).payment({{ customerKey: d.customerKey }}).requestBillingAuth({{
       method: "CARD", successUrl: d.base + "/api/billing/toss/success", failUrl: d.base + "/api/billing/toss/fail",
       customerEmail: d.email || undefined, customerName: d.company }});
-  }} catch (e) {{ location.href = "/#/settings?billing=fail"; }}
+  }} catch (e) {{ location.href = "/#/plan?billing=fail"; }}
 }})();
 </script></body></html>"""
 PAGE_TEXT = {
     "en": ("Register a card", "The card window of Toss Payments opens. After the card is registered, the first month is charged:",
-           "Back to Settings"),
-    "ko": ("카드 등록", "토스페이먼츠 카드 등록 창이 열립니다. 카드를 등록하면 첫 달 요금이 결제됩니다:", "설정으로 돌아가기"),
-    "zh": ("登记银行卡", "将打开 Toss Payments 的银行卡登记窗口。登记完成后扣取首月费用：", "返回设置"),
+           "Back to Plan & billing"),
+    "ko": ("카드 등록", "토스페이먼츠 카드 등록 창이 열립니다. 카드를 등록하면 첫 달 요금이 결제됩니다:", "요금제 및 결제로 돌아가기"),
+    "zh": ("登记银行卡", "将打开 Toss Payments 的银行卡登记窗口。登记完成后扣取首月费用：", "返回方案与付款"),
 }
 
 
@@ -165,7 +165,7 @@ async def toss_page(request):
         return NOT_FOUND()
     data = auth.user_from_token(bearer(request)) if bearer(request) else None
     if not data or data["role"] != "admin" or "toss" not in billing.providers():
-        return RedirectResponse("/#/settings", 302)
+        return RedirectResponse("/#/plan", 302)
     row = control.record(tenancy.current().slug, fresh=True)
     plan_key, n = billing._wanted(row)
     p = billing.price(plan_key, n)
@@ -196,15 +196,15 @@ async def toss_success(request):
     try:
         res = await run_in_threadpool(billing.toss_success, row, q.get("authKey", ""), q.get("customerKey", ""))
     except billing.BillingError as e:
-        return RedirectResponse(f"/#/settings?billing={'declined' if e.code == 'declined' else 'fail'}", 302)
+        return RedirectResponse(f"/#/plan?billing={'declined' if e.code == 'declined' else 'fail'}", 302)
     db.audit(None, "billing_paid", "plan", None, "Toss card registered" + (", first month charged" if res["charged"] else ""))
-    return RedirectResponse("/#/settings?billing=ok", 302)
+    return RedirectResponse("/#/plan?billing=ok", 302)
 
 
 async def toss_fail(request):
     if not _in_tenant():
         return NOT_FOUND()
-    return RedirectResponse("/#/settings?billing=fail", 302)
+    return RedirectResponse("/#/plan?billing=fail", 302)
 
 
 @api(*auth.BILLING)

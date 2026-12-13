@@ -20,7 +20,7 @@ export default function BillingCard() {
   const [busy, setBusy] = useState("");
   useEffect(() => {
     const m = window.location.hash.match(/[?&]billing=(\w+)/);
-    if (m && BACK[m[1]]) { toast(t(BACK[m[1]][0]), BACK[m[1]][1]); window.history.replaceState(null, "", "#/settings"); }
+    if (m && BACK[m[1]]) { toast(t(BACK[m[1]][0]), BACK[m[1]][1]); window.history.replaceState(null, "", "#/plan"); }
   }, []);
   useEffect(() => { if (b && (b.plan === "department" || b.plan === "company")) { setPlan(b.plan); if (b.plan === "department") setN(b.departments || 1); } }, [b]);
   if (loading || !b) return <Card title={<><LuCreditCard /> {t("Subscription & payment")}</>}><Spinner /></Card>;

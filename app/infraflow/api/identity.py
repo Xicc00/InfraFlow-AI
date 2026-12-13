@@ -143,7 +143,7 @@ async def scim(request):
         return JSONResponse({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"], "patch": {"supported": True},
                              "bulk": {"supported": False, "maxOperations": 0, "maxPayloadSize": 0}, "filter": {"supported": True, "maxResults": 200},
                              "changePassword": {"supported": False}, "sort": {"supported": False}, "etag": {"supported": False},
-                             "authenticationSchemes": [{"type": "oauthbearertoken", "name": "Bearer token", "description": "Settings → Single sign-on → SCIM token"}]},
+                             "authenticationSchemes": [{"type": "oauthbearertoken", "name": "Bearer token", "description": "Sign-in & chat apps → Single sign-on → SCIM token"}]},
                             media_type=CT)
     if parts == ["ResourceTypes"]:
         return JSONResponse({"schemas": [SCIM_LIST], "totalResults": 1, "Resources": [{"id": "User", "name": "User", "endpoint": "/Users",

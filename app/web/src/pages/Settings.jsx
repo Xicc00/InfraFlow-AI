@@ -1,8 +1,8 @@
 import { t } from "../i18n.js";
-import { useEffect, useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
+import { useState } from "react";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
 import { api, ago, duty, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
-import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Tabs } from "../ui.jsx";
+import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
 import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
@@ -17,54 +17,64 @@ const auditDetail = (d) => {
 const MASK_LABEL = { rrn: "resident registration numbers", card: "card numbers", phone: "phone numbers", passport: "passport numbers",
   account: "bank account numbers", email: "e-mail addresses" };
 
-/* Settings in six tabs, so each screen holds one kind of work. The tab is in the address (#/settings?tab=ai), so a link,
-   a reload or the back button lands on the same tab; a role sees only the tabs it can use. */
-const TABS = [
-  ["people", "People & organisation"], ["finance", "Finance rules"], ["ai", "AI"], ["connect", "Sign-in & chat apps"],
-  ["system", "Security & operations"], ["plan", "Plan & billing"],
-];
+/* What used to be one Settings page is now separate pages in the sidebar, each holding one kind of work:
+   Organisation (people, policy limits), Finance (accounting setup), Management (audit trail, plan & billing) and
+   System (AI engine, sign-in & chat apps, security & operations). Each page loads only its own data. */
 
-function tabFromHash() {
-  const h = window.location.hash;
-  if (/[?&]billing=/.test(h)) return "plan";                        // back from the payment page
-  const m = h.match(/[?&]tab=([a-z]+)/);
-  return m ? m[1] : null;
+export function PeoplePage() {
+  return (<><PageHead title={t("People & organisation")} sub={t("Who works here, their roles, and who approves for each department")} /><PeopleTab /></>);
 }
 
-/* Who sees which tab: Finance its rules and the plan; the IT administrator the technical tabs; read-only roles all but
-   the technical settings they cannot change. */
-const TAB_ROLES = {
-  people: ["admin", "executive", "auditor", "it"], finance: ["admin", "executive", "auditor", "finance"], ai: ["admin", "executive", "auditor", "it"],
-  system: ["admin", "executive", "auditor", "it"], plan: ["admin", "executive", "auditor", "finance", "it"],
-};
+export function PolicyPage() {
+  const { me } = useApp();
+  return (<><PageHead title={t("Policy limits")} sub={t("Every amount the rules check, next to the number the active policy states")} /><LimitsCard admin={me.user.role === "admin"} /></>);
+}
 
-export default function Settings() {
-  const { me, config } = useApp();
-  const role = me.user.role;
-  const tabs = TABS.filter(([k]) => (k === "connect" ? duty("it", role, config.duties) : TAB_ROLES[k].includes(role)));
-  const start = { it: "ai", finance: "finance" }[role];               // each role opens Settings where its own work is
-  const [tab, setTab] = useState(() => { const h = tabFromHash() || start; return tabs.some(([k]) => k === h) ? h : tabs[0][0]; });
-  const go = (k) => {
-    setTab(k);
-    try { window.history.replaceState(null, "", `#/settings?tab=${k}`); } catch { /* the address bar is only a convenience */ }
-  };
-  useEffect(() => {                                                   // a link to another tab while Settings is open
-    const on = () => { const h = tabFromHash(); if (h && TABS.some(([k]) => k === h)) setTab(h); };
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
+export function AccountingPage() {
+  return (<><PageHead title={t("Accounting setup")} sub={t("Exchange rates, cost centers, corporate cards and the account mapping for the ERP")} /><FinanceTab /></>);
+}
+
+export function AuditPage() {
+  const audit = useApi("/api/admin/audit");
   return (
     <>
-      <PageHead title={t("Settings")} sub={t("AI engine, people, security, backups and the audit trail")} />
-      <div className="settings-tabs"><Tabs tabs={tabs} value={tab} onChange={go} /></div>
-      {tab === "people" && <PeopleTab />}
-      {tab === "finance" && <FinanceTab />}
-      {tab === "ai" && <AiTab />}
-      {tab === "connect" && duty("it", role, config.duties) && <div className="grid2"><SsoCard edit /><ChatCard /></div>}
-      {tab === "system" && <SystemTab />}
-      {tab === "plan" && <PlanTab />}
+      <PageHead title={t("Audit trail")} sub={t("Who did what — approvals, answers, uploads, settings")} />
+      <Card pad={false}>
+        <AuditIntegrity />
+        {audit.loading || !audit.data ? <div className="card-b"><Spinner /></div> : (
+          <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {auditDetail(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
+        )}
+      </Card>
     </>
   );
+}
+
+export function PlanPage() {
+  const { me, config } = useApp();
+  return (
+    <>
+      <PageHead title={t("Plan & billing")} sub={t("What the company bought, what it uses, and paying for it")} />
+      {duty("billing", me.user.role, config.duties) && config.tenant && <BillingCard />}
+      <PlanCard />
+    </>
+  );
+}
+
+export function AiPage() {
+  return (<><PageHead title={t("AI engine")} sub={t("Which model answers and reads receipts, and what is masked before text leaves the server")} /><AiTab /></>);
+}
+
+export function IntegrationsPage() {
+  return (
+    <>
+      <PageHead title={t("Sign-in & chat apps")} sub={t("Single sign-on with the company directory, and the chat apps people use")} />
+      <div className="grid2"><SsoCard edit /><ChatCard /></div>
+    </>
+  );
+}
+
+export function SystemPage() {
+  return (<><PageHead title={t("Security & operations")} sub={t("The security check-up, backups, HTTPS, scheduled jobs and e-mail")} /><SystemTab /></>);
 }
 
 function AiTab() {
@@ -214,7 +224,6 @@ function FinanceTab() {
   const depts = useApi("/api/admin/departments");
   return (
     <>
-      <LimitsCard admin={admin} />
       <RatesCard admin={canRates} />
       <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
       <div className="grid2">
@@ -229,7 +238,6 @@ function SystemTab() {
   const { me, config } = useApp();
   const admin = me.user.role === "admin";
   const it = duty("it", me.user.role, config.duties);                 // backups, jobs and the e-mail test: the IT administrator
-  const audit = useApi("/api/admin/audit");
   const [reset, setReset] = useState(false);
   return (
     <>
@@ -238,28 +246,12 @@ function SystemTab() {
         <div className="stack"><BackupsCard admin={it} /><HttpsCard /></div>
         <div className="stack"><JobsCard admin={it} /><NotificationsCard admin={it} /></div>
       </div>
-      <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
-        <AuditIntegrity />
-        {audit.loading || !audit.data ? <div className="card-b"><Spinner /></div> : (
-          <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {auditDetail(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
-        )}
-      </Card>
       {admin && config.demo_mode && (
         <Card title={t("Demo data")} sub={t("Restore the simulated 3-week pilot (deletes everything created since)")}>
           <Btn kind="ghost-bad" icon={LuRotateCcw} onClick={() => setReset(true)}>{t("Reset demo data")}</Btn>
         </Card>
       )}
       {reset && <ResetModal onClose={() => setReset(false)} />}
-    </>
-  );
-}
-
-function PlanTab() {
-  const { me, config } = useApp();
-  return (
-    <>
-      {duty("billing", me.user.role, config.duties) && config.tenant && <BillingCard />}
-      <PlanCard />
     </>
   );
 }

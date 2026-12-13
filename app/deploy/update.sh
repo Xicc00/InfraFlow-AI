@@ -49,9 +49,21 @@ case "$MODE" in
     if [ "${DOMAIN#www.}" = "$DOMAIN" ] && [ "$(resolve "www.$DOMAIN")" = "$PUBLIC_IP" ]; then WWW_HOST="www.$DOMAIN"; fi
     export DOMAIN PUBLIC_IP WWW_HOST CADDYFILE=Caddyfile
     PROFILES+=(--profile https) ;;
+  multi)
+    # Several companies (TENANCY=multi): BASE_DOMAIN and *.BASE_DOMAIN point here; a certificate per company address
+    DOMAIN="$(envval BASE_DOMAIN | tr 'A-Z' 'a-z')"
+    if [ -z "$DOMAIN" ] || [ "$(envval TENANCY | tr 'A-Z' 'a-z')" != multi ]; then
+      echo "HTTPS_MODE=multi needs TENANCY=multi and BASE_DOMAIN=<your domain> in .env (docs/DEPLOY.md \"Several companies\")."; exit 1
+    fi
+    export DOMAIN CADDYFILE=Caddyfile.multi
+    PROFILES+=(--profile https) ;;
   ""|none|off) ;;
-  *) echo "Unknown HTTPS_MODE=$MODE (use ip-cert, auto-ip, domain or leave empty)"; exit 1 ;;
+  *) echo "Unknown HTTPS_MODE=$MODE (use ip-cert, auto-ip, domain, multi or leave empty)"; exit 1 ;;
 esac
+# The assistant's dsh-pet artwork (CC BY-NC-SA 4.0, non-commercial) goes into the image only when it is used: the
+# course demo. ASSISTANT_CHARACTER=simple — or no setting and DEMO_MODE=false — builds the image without it.
+CHAR="$(envval ASSISTANT_CHARACTER | tr 'A-Z' 'a-z')"; DEMO="$(envval DEMO_MODE | tr 'A-Z' 'a-z')"
+if [ "$CHAR" = simple ] || { [ -z "$CHAR" ] && [[ "$DEMO" =~ ^(false|0|no|off)$ ]]; }; then export PET_ART=0; else export PET_ART=1; fi
 # Caddy owns ports 80/443; the app is reachable only from this machine (and from Caddy over the Docker network)
 [ ${#PROFILES[@]} -gt 0 ] && export PORT=127.0.0.1:8080
 # Database: passwords for the MySQL container, created once (random; the app reads them from .env, nobody types them)
@@ -64,6 +76,23 @@ if [ -z "$DBURL" ]; then
   MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
   if [ "${MEM_MB:-0}" -gt 0 ] && [ "$MEM_MB" -lt 1800 ]; then echo "Note: ${MEM_MB} MB of memory — MySQL needs about 300 MB; consider a swap file (docs/DEPLOY.md)."; fi
 elif [ "$DBURL" = sqlite ]; then DB_NOTE="SQLite file"; else DB_NOTE="MySQL at $(echo "$DBURL" | sed -E 's#^[a-z+]+://[^@]*@##')"; fi
+# Redis for several workers (REDIS_URL pointing at the bundled container "redis"): start it with the app
+RURL="$(envval REDIS_URL)"
+if [[ "$RURL" == *"@redis:"* || "$RURL" == *"//redis:"* ]]; then
+  PROFILES+=(--profile scale)
+  if [ -z "$(envval REDIS_PASSWORD)" ]; then
+    printf '\nREDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+    echo "Created REDIS_PASSWORD in .env — put the same password in REDIS_URL=redis://:<password>@redis:6379/0 and run this again."; exit 1
+  fi
+fi
+# Several companies with the MySQL container: the app creates one database per company (infraflow_t_<company>) and
+# infraflow_control, so its MySQL account may create databases with that prefix — nothing else on the server.
+if [ "$(envval TENANCY | tr 'A-Z' 'a-z')" = multi ] && [ -z "$DBURL" ]; then
+  docker compose up -d --wait mysql
+  docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' <<'SQL'
+GRANT ALL PRIVILEGES ON `infraflow\_%`.* TO 'infraflow'@'%';
+SQL
+fi
 docker compose "${PROFILES[@]}" up -d --build --force-recreate --remove-orphans   # also removes the old app-https container
 docker compose "${PROFILES[@]}" ps
 echo "HTTPS mode: ${MODE:-none}    Database: $DB_NOTE    Version: $(git -C "$DIR" log --oneline -1)"
@@ -73,5 +102,6 @@ if [ "$MODE" = domain ]; then
   echo "Open https://$DOMAIN in ~30 s (Caddy is getting the certificate). Check: docker compose logs caddy | grep -i certificate"
   echo "Redirected to https://$DOMAIN: ${WWW_HOST:+$WWW_HOST, }http(s)://$PUBLIC_IP"
 fi
+[ "$MODE" = multi ] && echo "Sign-up: https://$DOMAIN   Companies: https://<company>.$DOMAIN (each gets its certificate on first visit)"
 [ "$MODE" = ip-cert ] && echo "http://$PUBLIC_IP now redirects to https://$PUBLIC_IP (certificate validation files under /.well-known stay on HTTP)."
 echo "In the browser press Ctrl+F5 once to load the new design."

@@ -14,6 +14,7 @@ knowledge. It runs on a laptop, on a company server (on-premise, with a local mo
 | **Manager** — Choi Jiwoo | Approvals | Every report arrives pre-checked with an **AI recommendation (Approve / Review / Return)** and the reasons. One click to approve all clean reports; comment required to return or reject; 👍/👎 on the recommendation. Over 1M KRW → Department Head, over 5M → Finance Director, automatically. Away? Register a **delegate** (대결, §3.3); requests waiting more than 3 business days are **escalated** automatically (§3.1). |
 | **Admin desk** — Lim Soyeon | Tickets · Knowledge base · Answer quality | Questions the AI could not answer arrive as tickets with the AI's attempt. **Draft with AI**, send, and tick **Publish to the FAQ** — the next employee gets the answer instantly. Upload policies (.md .txt .pdf .docx), test retrieval. **Answer quality**: spot-check answers, say *why* a wrong one was wrong, fix it with an FAQ, and see the **regression check** confirm that every reviewed question still finds its section; benchmark receipt reading (OCR) field by field. **Payments**: checks fully approved reports, returns them or marks them paid with the payroll run, pays travel advances, and exports the payroll and accounting files. Manages people (deactivate, reset password, corporate cards), exchange rates, notifications, scheduled jobs, backups and the HTTPS certificate in Settings. |
 | **Executive** — Yoon Hana | Insights · Approvals · Payments · Settings | Go/No-go against the pilot targets, CSAT and accuracy, admin time freed, **department × policy-section heatmap** (where to sell first), knowledge gaps, receipt issues, approval speed and AI agreement, and a **staffing calculator** (FTE freed). |
+| **Finance** / **Auditor** (real installations) | Payments · Insights / Insights · Payments · Settings (read-only) | With separated duties (`SEPARATE_DUTIES`, on by default outside the demo) only **Finance** pays reports and advances, returns them and enters exchange rates; the Admin desk keeps people and policy. An **Auditor** sees reports, payments, insights, settings and the audit log and can change nothing. In the public demo the Admin desk and Executive also pay, so the whole flow can be shown with the five demo accounts. |
 
 ![Receipt check](../assets/screenshots/app-receipts.png)
 
@@ -36,7 +37,7 @@ English / Korean / Chinese; without a model she still shows tasks, quotes the po
 
 Character and animations come from **[dsh-pet](https://github.com/PC2005-cloud/dsh-pet)** (the community "大肥鱼"
 whale maid: prototype 溟月 by @上善无形, maid version by @ZipZipPipe — not an official DeepSeek image), licensed
-**CC BY-NC-SA 4.0: non-commercial only** — replace them before any commercial use (`infraflow/pet/LICENSE.md`). 45 of the 115
+**CC BY-NC-SA 4.0: non-commercial only** — a paying installation runs `ASSISTANT_CHARACTER=simple` (the default whenever `DEMO_MODE=false`): a plain assistant button with the same chat and tasks, and the artwork is not served (`infraflow/pet/LICENSE.md`). 45 of the 115
 animations are converted by `web/tools/pet_assets.py` into 7 MB of H.264 "stacked alpha" video that a WebGL canvas
 shows with transparency in every browser, Safari included. Interaction ideas also follow the DeepSeek Balance Whale
 Widget (edge snap, mirrored on the left, squishy press, rolling digits); none of its art is used.
@@ -157,18 +158,38 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Area | What the app does |
 | --- | --- |
 | Passwords | PBKDF2-HMAC-SHA256 with 600,000 iterations (OWASP); older hashes upgraded at the next sign-in; at least 10 characters |
-| Sessions | Signed tokens that expire after 12 h. **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
-| Permissions | Four roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately. A page a role may not open sends a typed URL back to that role's start page, and a page that fails shows a message instead of a blank screen |
+| Sessions | Signed tokens that expire after 12 h, kept by the browser in an **HttpOnly, SameSite=Strict cookie** that no script can read; changes made with it need the app's header and this site's Origin (CSRF). **Sign-out ends the token on the server**; "sign out on all devices", a password change, an Admin reset or deactivation ends every older token at once |
+| Two-step sign-in | Authenticator-app codes (TOTP, RFC 6238) with a QR code to set up, one use per code, ten single-use recovery codes and an Admin reset for a lost phone; compulsory for Admins in a real installation (`REQUIRE_2FA`) |
+| Request limits | 600 requests a minute per signed-in person (each visitor of a shared demo account counts separately) and 300 per public address without a session (600 in the public demo) → HTTP 429 with `Retry-After` (sign-ins and AI calls have their own limits) |
+| Uploads and headers | Images checked by their first bytes, PDF/Word by type, pages and unpacked size; receipt images served with a sandbox policy. Strict CSP (no inline script, `base-uri`, `form-action`, no plugins), COOP, CORP, Permissions-Policy, `no-store` on every API answer |
+| Security check-up | Settings → Security lists what to fix before real data: HTTPS, demo mode, signing key, two-step coverage, a leftover first-admin password, backups and off-site copies, e-mail encryption, the assistant's artwork licence, the plan |
+| Separation of duties | **Finance** and **Auditor** roles. In a real installation only Finance marks reports paid, returns them from payment, pays advances and enters exchange rates; the Admin desk manages people and policy but cannot release money; Auditors read everything and change nothing; nobody changes their own role (`SEPARATE_DUTIES`) |
+| AI safety and cost | Employee notes, report titles and PDF text reach the model only inside tagged "data, not instructions" blocks they cannot close (prompt injection). A person waits at most 20 s per model (`AI_TIMEOUT_INTERACTIVE`), then gets the policy quotes and the question is marked `fallback` for review. Every call is logged with the model and the provider's token counts |
+| Off-site backups | Daily and manual backups are encrypted with AES-256-GCM (scrypt-derived key) and uploaded to any S3-compatible bucket with AWS Signature V4 — no extra tools; `python -m infraflow.backup decrypt` opens a copy (`BACKUP_REMOTE_*`, `BACKUP_ENCRYPTION_KEY`) |
+| Plan & usage | The plan in force (pilot, Department Plan, Company Package, Enterprise) with its limits on people, departments and documents — checked only when something is added, never on daily work — and this month's questions, receipt checks, reports, AI calls and tokens per department with the estimated model cost |
+| Server | `deploy/harden-ubuntu.sh` (opt-in, dry run first): firewall for SSH/80/443 only, fail2ban for SSH, automatic security updates, Docker log limits |
+| Permissions | Six roles plus "only your own" checks on every record; role, department and active flag are read from the database on every request, so changes apply immediately. A page a role may not open sends a typed URL back to that role's start page, and a page that fails shows a message instead of a blank screen |
 | Password guessing | 8 failures per account from one address, 40 per account overall, 30 per public address in 15 min → wait; lockouts are audited. One machine cannot lock a colleague out |
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
 | Database | **MySQL 8.4** in its own container (InnoDB, utf8mb4, strict mode, TLS on the Docker network, no public port; passwords generated into `.env`), or a managed MySQL via `DATABASE_URL`. The MySQL tables are derived from the one versioned schema in `db.py`; writes that belong together run in one transaction. An older SQLite database moves in by itself on the first start (row counts checked, file kept unchanged). Without `DATABASE_URL` (laptop, tests) the same code runs on SQLite in WAL mode. Daily backup from one consistent snapshot, 14 kept, downloadable by the Admin, restorable into either engine (`python -m infraflow.backup restore …`) |
-| Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting the core policy, resetting more than once in 5 minutes, the OCR benchmark more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false` |
+| Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting or switching off the core policy, deactivating or re-roling the seeded people, changing policy limits, exchange rates or department heads, resetting more than once in 5 minutes, the OCR benchmark more than once in 10, backups more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false` |
 | Exports | Payroll and accounting CSV cells that Excel would run as a formula (`=`, `+`, `-`, `@` …) are written as text (OWASP CSV injection) |
 | HTTPS | **One app container behind Caddy** in every mode: your own IP certificate (e.g. ZeroSSL, 90 days), an automatic Let's Encrypt IP certificate (6-day, renewed by itself) or a domain. HTTP is redirected to HTTPS (validation files under `/.well-known` stay reachable), HSTS is sent; Settings shows issuer, expiry, browser trust and whether it renews itself |
 | Audit | Sign-ins, lockouts, approvals, escalations, payments, exports, uploads, fixes, role changes, backups and migrations are logged |
 | Personal information | A notice generated from the settings in force (incl. which AI service receives questions and receipt images, and whether that is outside Korea); acknowledged once in a real installation; **download my data**; daily retention clean-up (unused receipt images after 7 days, question text after 2 years, expense records after 6 years) |
-| Scheduled jobs | Backups, approval reminders/escalation, ECB rates, unsettled advances, retention, e-mail retries — run inside the app by one process; Settings shows the last run and has **Run now** |
+| Scheduled jobs | Backups, approval reminders/escalation, ECB rates, unsettled advances, retention, e-mail retries, health checks — run inside the app by one process (several workers or servers: one holds the scheduler lease); Settings shows the last run and has **Run now** |
+| Audit trail (v1.7) | Every audit entry carries the SHA-256 hash of the one before (a chain); database triggers refuse to change or delete entries, and Settings → Security → **Verify** recomputes the chain. Retention prunes old entries behind a signed anchor, so the rest still verifies |
+| Cost-center co-sign (v1.7) | A report charged to another department's cost center needs that cost center's owner as the second approver (Settings → Cost centers) |
+| Single sign-on (v1.7) | OpenID Connect (Microsoft Entra ID, Google Workspace, Okta, Keycloak) with PKCE, state and nonce, keys from the provider's JWKS; e-mail domains limited; optionally SSO only (passwords for Admins only). **SCIM 2.0** lets the directory create, update and deactivate people; a CSV import does the same by hand |
+| AI under your contract (v1.7) | Azure OpenAI, Vertex AI and AWS Bedrock in a Korean region beside Claude, Gemini and on-premise models. Resident numbers, card numbers, phone, passport and account numbers are **masked before text leaves for a cloud model** (`AI_REDACT`); receipt images can be kept on the on-premise model (`AI_VISION_PROVIDER`). Answers stream as they are written. **Golden answers**: 11 fixed questions graded (by rules and an AI judge) after every engine or policy change |
+| Finance links (v1.7) | Corporate-card statements (CSV/XLSX, card company formats) matched to expense lines: missing receipts, amount differences and personal use flagged, holders told. Business numbers checked (check digit, and with the tax office when `NTS_API_KEY` is set: closed or suspended businesses flagged); VAT split by tax type. Journal export for the ERP (Korean general format, SAP Business One, generic) with the company's account mapping |
+| Chat apps (v1.7) | Slack (signed requests, HMAC v0), Microsoft Teams (Bot Framework JWT; the app can be installed for everyone through Microsoft Graph), NAVER WORKS (HMAC signature, service-account JWT), KakaoWork (secret callback URL): ask policy questions, send receipts, get notifications and **approve** — only the approver can, and the audit trail says which app was used. Keys are entered in Settings (encrypted) — per company on a shared installation |
+| Receipt files (v1.7) | On the data volume, or in an S3-compatible bucket (`FILES_STORAGE=s3`, SigV4, a folder per company), optionally encrypted with AES-256-GCM before upload |
+| Several workers / servers (v1.7) | `WEB_CONCURRENCY` workers; request limits, cooldowns and the scheduler lease are shared through the database or Redis, so limits hold across processes and only one process runs the jobs |
+| Health alerts (v1.7) | Every 10 minutes: database, disk, backups, certificate, AI engine, e-mail, Redis; a change is posted to Slack, Teams, Discord or any JSON webhook. `/api/health?detail=1` with a token for uptime monitors |
+| Several companies (v1.7) | `TENANCY=multi`: each company at its own subdomain with **its own database and folders**; sessions only work for the company that issued them; caches and counters per company. Sign-up with a pilot, **Toss Payments** card billing (자동결제) or **Stripe** subscriptions (signed webhooks), grace days then a pause (sign-in, payment and data export still work; nothing deleted). An operator API lists, suspends and re-plans companies. Caddy gets a certificate per company address only after the app confirms it |
+| Licence keys (v1.7) | A private installation's plan can come from an Ed25519-signed licence (`LICENSE_KEY`); an expired, changed or foreign key stops additions (people, departments, documents), never daily work. A contract check, not copy protection |
 
 ## Tests
 
@@ -182,8 +203,18 @@ python tests/security_test.py  # sign-out, throttling, deactivation, passwords, 
 python tests/quality_test.py   # review → reason → FAQ fix → regression check; a knowledge-base change that breaks answers is caught
 python tests/finance_test.py   # pre-approval + PA checks, policy limits, PDF receipts, exchange rates, card, advance, holidays, Finance pay/return + CSV, delegates, escalation, e-mail, privacy, demo housekeeping
 python tests/ai_mock_test.py   # every AI code path (incl. the OCR benchmark) against a fake OpenAI-compatible model server
+python tests/commercial_test.py  # cookie session + CSRF, two-step sign-in (RFC 6238 vectors, replay, recovery codes, Admin reset), request limits, upload checks, headers, plan limits and usage, security check-up, artwork switch
+python tests/audit_fixes_test.py  # PDF receipts stay attached, PA numbers past 999, approver vs employee wording, AI time budget + tokens, prompt isolation, edits after OCR, encrypted off-site backup to a fake S3 (AWS SigV4 vector), separation of duties, assistant notes per installation, MySQL reconnect
 python tests/kb_test.py        # retrieval quality in en/ko/zh, documents written in Korean / Chinese, offline "not found", semantic search against a fake embedding server
 python tests/css_test.py       # no CSS declaration is silently overridden by a later identical selector
+python tests/controls_test.py  # audit hash chain + triggers, cost-center co-sign, CSV people import, health alerts, seals
+python tests/enterprise_ai_test.py  # Azure / Vertex / Bedrock requests (SigV4, service-account JWT), masking, streaming, golden answers
+python tests/finance_links_test.py  # card statements and matching, business numbers + tax office, VAT split, ERP journal
+python tests/identity_test.py  # OIDC sign-in against a fake identity provider (PKCE, nonce, key rotation), SSO-only, SCIM 2.0
+python tests/chat_test.py      # Slack, Teams, KakaoWork and NAVER WORKS against fake platforms: signatures, answers, receipts, approvals, Settings, Graph install
+python tests/scale_test.py     # three workers sharing limits through the database and Redis, one scheduler
+python tests/storage_test.py   # receipt files in a bucket against a fake S3 (every signature recomputed), encryption, retention, push
+python tests/tenancy_test.py   # several companies: sign-up, isolation, Toss and Stripe against fakes, daily billing, suspension, operator API, licence keys
 python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays → trip pre-approval → archive sheet (needs Playwright)
 ```
 
@@ -214,6 +245,13 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
                                                               ├─ analytics.py KPIs, heatmap, go/no-go
                                                               ├─ auth.py      passwords, sessions, throttling, signed links
                                                               ├─ db.py        MySQL / SQLite, one versioned schema; backup.py daily copies, restore
+                                                              ├─ ai_cloud.py  Azure OpenAI, Vertex AI, Bedrock; redact.py masking; golden.py
+                                                              ├─ sso.py       OpenID Connect; api/identity.py SCIM 2.0; chat.py Slack/Teams/KakaoWork/NAVER WORKS
+                                                              ├─ cards.py     card statements; biz.py business numbers, VAT; ledger.py ERP journal
+                                                              ├─ health.py    checks + alerts; shared.py state across workers (DB / Redis)
+                                                              ├─ storage.py   receipt files: data volume or S3-compatible bucket
+                                                              ├─ tenancy.py   which company a request belongs to; control.py the list of companies
+                                                              ├─ billing.py   Toss Payments, Stripe, the daily billing job; license.py licence keys
                                                               └─ MySQL 8.4 (container mysql) + receipt images (DATA_DIR/uploads)
 ```
 
@@ -221,8 +259,10 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
 app/
 ├─ infraflow/            Python package (api/ routes, rules, AI layer, seed data, built web app in static/)
 ├─ web/                  React source (src/: pages/, pages/reports/, pages/receipts/, pages/settings/, styles/ partials), build script
-├─ tests/                i18n, bundle, smoke, security, quality, finance, ai_mock, kb, css, ui_flow
-├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (Let's Encrypt IP), Caddyfile.cert (own certificate)
+├─ tests/                i18n, bundle, smoke, security, quality, finance, ai_mock, kb, css, controls, enterprise_ai,
+│                        finance_links, identity, chat, scale, storage, tenancy, ui_flow
+├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (Let's Encrypt IP), Caddyfile.cert (own certificate),
+│                        Caddyfile.multi (several companies: a certificate per company address)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
 └─ docs/DEPLOY.md
 ```
@@ -236,7 +276,12 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
 * Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
-* Sign-in is email + password; a company rollout would use SSO (Google Workspace / Microsoft Entra), MFA and HR-synced org charts.
+* SCIM and the CSV import create people, but managers and department heads are still set in Settings, not read from the HR system.
+* Several companies (`TENANCY=multi`) share one app; each company connects its own SSO and chat apps in Settings. Several
+  app *servers* need `FILES_STORAGE=s3` (or a shared volume) and shared state (`REDIS_URL` or `SHARED_STATE=db`).
+* Payment providers were tested against fake Toss and Stripe servers built from their public API documentation, not with real
+  merchant accounts; Toss card billing needs a 자동결제 (billing) contract with Toss Payments.
+* Licence keys are a contract check: whoever runs the source code can remove it.
 * Write transactions take one named lock (`GET_LOCK`), so they run one after another, as they did on SQLite — simple and
   safe for a pilot of a few departments. Thousands of daily users would move to row-level locking per workflow step and
   several app containers; a managed MySQL (RDS) would add replicas and point-in-time recovery.
@@ -246,12 +291,19 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
   development environment; try it on the server, and keep the ZeroSSL setup as the fallback.
 * The own-certificate setup (`ip-cert`, Caddy + one app container) was tested with Caddy 2.10 and a self-signed
   certificate for 127.0.0.1 (HTTP → HTTPS redirect, no-SNI access by IP, HSTS, validation files over HTTP), not on the real server.
-* No live ERP/payroll connection: Finance exports the payroll and accounting files (CSV) and marks reports paid; a direct
-  interface (e.g. Douzone, SAP) would replace the export.
-* Notifications go by e-mail and in the app; a messenger channel (Slack, Teams, KakaoWork) would be a small addition to `notify.py`.
+* No live ERP/payroll connection: Finance exports the payroll file and a journal in the ERP's import format (Korean general,
+  SAP Business One, generic) and marks reports paid; a direct interface (e.g. Douzone API) would replace the import.
+* Card statements are imported as files (CSV/XLSX). A live feed from the card companies (e.g. through CODEF) is not built:
+  CODEF publishes its card-approval API only in its signed-in developer portal, and a contract is needed. Business numbers
+  are checked with the tax office only with `NTS_API_KEY`.
+* Chat apps: Teams reaches a person once the app is installed for them (by them, or for everyone through Graph, which needs
+  the Microsoft 365 administrator's consent); KakaoWork callbacks are protected by a secret in the URL (KakaoWork documents
+  no request signature). Chat apps were tested against fake platforms built from their public documentation.
+* SAML sign-in is not built (OIDC covers Entra ID, Google Workspace, Okta, Keycloak); it needs a vetted XML-signature library.
+* Receipt images are not masked (a picture cannot be masked reliably); keep them on an on-premise model with `AI_VISION_PROVIDER`.
 * The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
 * The public demo shares one database between visitors: dangerous actions are locked and the data is restored every night, but visitors still see each other's demo entries during the day (a separate copy per visitor is not built).
-* Answers arrive in one piece (no streaming) and each question is answered on its own (no follow-up questions that refer to the previous answer).
+* Each question is answered on its own (no follow-up questions that refer to the previous answer).
 * Receipts are scanned one at a time (no batch upload).
 * Korean public holidays are built in for 2026 and 2027 (from the government almanac). Later years, and one-off holidays such as an election day, go in `HOLIDAYS_EXTRA`; Settings warns from October of the last covered year.
 * The personal-information notice is generated from the settings in force, but the company's own notice and any consent

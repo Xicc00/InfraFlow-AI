@@ -3,7 +3,7 @@
 import datetime as dt
 import json
 
-from . import auth, config, db, finance, fx, i18n, kb, limits, notify, quality, rules, services, trips
+from . import auth, config, db, finance, fx, holidays, i18n, kb, limits, notify, quality, rules, services, trips
 from .config import DEMO_PASSWORD, SEED_DIR
 
 SAMPLES = {
@@ -19,6 +19,8 @@ SAMPLES = {
 }
 
 DEPTS = [("Sales", "CC-1102", 1), ("Marketing", "CC-3107", 1), ("IT", "CC-2041", 1), ("Operations", "CC-4420", 1), ("Finance & General Affairs", "CC-9001", 0)]
+# A cross-department project with its own budget: a report charged to it is co-signed by the project owner (§11)
+DEMO_COST_CENTERS = {"CC-7310": ("Smart Factory project", "dohyun", "IT")}
 USERS = [  # email, name, role, department, title, pilot
     ("minji", "Kim Minji", "employee", "Marketing", "Marketing Specialist", 1),
     ("yuna", "Seo Yuna", "employee", "Marketing", "Brand Manager", 1),
@@ -112,8 +114,9 @@ def sim_receipts():
 def reset():
     """Back to the demo data. Server settings (AI engine, company, scheduled-job history) are kept; exchange rates that
     visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
-    with db.tx() as c:
-        for t in ("audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+    with db.audit_unguarded(), db.tx() as c:
+        c.execute('DELETE FROM settings WHERE "key"=\'audit_anchor\'')         # the demo's audit log starts afresh
+        for t in ("card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
@@ -190,6 +193,15 @@ def _seed():
                     ("Finance & General Affairs", "hana", "hana")):
         db.update("departments", dept[d], manager_id=uid[m], head_id=uid[h])
     db.set_setting("finance_director_id", uid["hana"])
+    for key, name, role, d, *_ in USERS:              # the managers' corporate cards, registered with their last digits (§13.1)
+        if role in ("manager", "executive"):
+            db.insert("corporate_cards", last4=f"{4100 + uid[key]}"[-4:], holder_id=uid[key], label="Shinhan Corporate", active=1,
+                      created_at=at(1, 0).isoformat())
+    for i, (name, *_rest) in enumerate(DEPTS[:4]):    # and one department card each (§13.1), used by its employees
+        db.insert("corporate_cards", last4=f"{7700 + i * 11}", department_id=dept[name], label=f"{name} team card", active=1,
+                  created_at=at(1, 0).isoformat())
+    for code, (name, owner, d) in DEMO_COST_CENTERS.items():
+        db.insert("cost_centers", code=code, name=name, owner_id=uid[owner], department_id=dept[d], active=1, created_at=at(1, 0).isoformat())
     users = {k: auth.load_user(v) for k, v in uid.items()}
 
     # knowledge base
@@ -296,13 +308,12 @@ def _flow(rep, steps, sub_at, note="", feedback=None):
 
 def _copy_sample(key):
     import hashlib
-    import shutil
-    from .config import UPLOAD_DIR
-    src = SEED_DIR / "receipts" / f"{key}.jpg"
-    h = hashlib.sha256(src.read_bytes()).hexdigest()
-    name = h[:32] + ".jpg"
-    if not (UPLOAD_DIR / name).exists():
-        shutil.copy(src, UPLOAD_DIR / name)
+    from . import storage
+    from .tenancy import current
+    current().ensure_dirs()
+    raw = (SEED_DIR / "receipts" / f"{key}.jpg").read_bytes()
+    name = hashlib.sha256(raw).hexdigest()[:32] + ".jpg"
+    storage.put(name, raw)
     return name
 
 
@@ -352,6 +363,23 @@ def seed_reports(U, T):
     for key, title, purpose, dest, ov, s, e, lines, steps, fb in hist:
         rep = _report(U[key], title, purpose, dest, ov, s, e, lines=lines, created=W(e, 18))
         _flow(rep, steps, W(e + dt.timedelta(days=1), 9), feedback=fb)
+    # The last payroll before today paid a few small claims approved by its cutoff (§12.1: the 15th), so Payments always
+    # shows a paid history — whatever day of the month the demo is seeded (the pilot weeks alone may all fall after it).
+    pay_day = rules.expected_payment(T.replace(day=1))
+    if pay_day > T:
+        pay_day = rules.expected_payment((T.replace(day=1) - dt.timedelta(days=1)).replace(day=1))
+    cutoff = min(dt.date(pay_day.year, pay_day.month, 15), start - dt.timedelta(days=1))
+    earlier_days = [d for d in (cutoff - dt.timedelta(days=i) for i in range(12)) if holidays.is_business_day(d)][:3]
+    earlier = [
+        ("hyejin", "Cheonan plant check", "Monthly line inspection", "Cheonan", "KORAIL KTX", 15300),
+        ("yuna", "Suwon store visit", "Display and stock check", "Suwon", "Suin-Bundang Line", 4300),
+        ("daeho", "Cheongju vendor audit", "Hardware vendor audit", "Cheongju", "KORAIL KTX", 18600),
+    ]
+    for (key, title, purpose, dest, merchant, amount), day in zip(earlier, earlier_days):
+        line = {"merchant": merchant, "date": day.isoformat(), "time": "08:10", "total": amount, "currency": "KRW",
+                "category": "Public Transport", "city": dest}
+        rep = _report(U[key], title, purpose, dest, 0, day, day, lines=[(line, ok)], created=W(day, 16))
+        _flow(rep, [("approve", 2, "")], W(day, 17))
     # §12.1: Finance paid what was approved before the last payroll (the 25th); the rest waits in Payments
     for r in db.q("SELECT * FROM reports WHERE status='approved'"):
         pay = rules.expected_payment(rules.parse_date(r["decided_at"]))

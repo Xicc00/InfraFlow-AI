@@ -40,8 +40,7 @@ async def list_reports(request, user):
 async def create_report(request, user):
     b = clean_report_fields(await body(request))
     b.setdefault("cost_center", user["cost_center"] or "")
-    rid = db.insert("reports", code=services.next_code(), user_id=user["id"], department_id=user["department_id"], status="draft",
-                    created_at=db.now_s(), **b)
+    rid = services.new_report(user_id=user["id"], department_id=user["department_id"], status="draft", created_at=db.now_s(), **b)
     db.audit(user["id"], "create", "report", rid)
     return services.report_out(db.q1("SELECT * FROM reports WHERE id=?", rid), user, full=True)
 
@@ -105,7 +104,8 @@ async def list_approvals(request, user):
                     WHERE a.approver_id=? AND {cond} ORDER BY a.id {'ASC' if status == 'pending' else 'DESC'} LIMIT 60""", user["id"])
     for x in rows:
         raw = db.jload(x.pop("ai_checks"), {})
-        pre = rules.localize_pre(raw)
+        with rules.voice("approver"):
+            pre = rules.localize_pre(raw)
         x["errors"], x["warnings"], x["chain"] = pre.get("errors", 0), pre.get("warnings", 0), pre.get("chain", [])
         x["flags"] = [i for i in pre.get("items", []) if i["sev"] in ("error", "warn")][:4]
         if raw:

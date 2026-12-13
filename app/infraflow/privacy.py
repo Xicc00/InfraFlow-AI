@@ -7,8 +7,7 @@ import re
 import time
 import urllib.parse
 
-from . import ai, auth, backup, config, db, notify
-from .config import UPLOAD_DIR
+from . import ai, auth, backup, config, db, notify, redact, tenancy
 
 REMOVED = "[removed after the retention period]"
 WHERE = {
@@ -25,6 +24,13 @@ def ai_recipient():
         return {"name": "Google LLC (Gemini API)", "where": "United States / Google data centres outside Korea", "overseas": True}
     if active == "claude":
         return {"name": "Anthropic PBC (Claude API)", "where": "United States", "overseas": True}
+    korea = ("koreacentral", "koreasouth", "asia-northeast3", "ap-northeast-2")       # Azure, Google Cloud, AWS regions in Korea
+    if active == "azure":
+        return {"name": "Microsoft (Azure OpenAI Service)", "where": config.AZURE_OPENAI_REGION, "overseas": config.AZURE_OPENAI_REGION not in korea}
+    if active == "vertex":
+        return {"name": "Google Cloud (Vertex AI)", "where": config.VERTEX_LOCATION, "overseas": config.VERTEX_LOCATION not in korea}
+    if active == "bedrock":
+        return {"name": "Amazon Web Services (Bedrock)", "where": config.BEDROCK_REGION, "overseas": config.BEDROCK_REGION not in korea}
     if active == "openai":
         host = urllib.parse.urlparse(config.OPENAI_BASE_URL).hostname or ""
         local = host in ("localhost", "ollama") or bool(re.match(r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", host))
@@ -47,6 +53,7 @@ TEXT = {
         "ai_h": "Processing by an AI service",
         "ai_on": "To answer questions and read receipts, the text of questions (including chat messages to Flower, with a summary of your open tasks) and receipt images are sent to {name} ({where}).{overseas}",
         "ai_overseas": " This is a transfer of personal information outside Korea.",
+        "ai_masked": " Resident registration, card, phone, passport and bank account numbers in what you type are masked before it is sent.",
         "ai_off": "No outside AI service is used: answers quote the documents and receipts are typed in.",
         "mail": "E-mail notifications are sent through the company's mail server ({host}).",
         "keep_h": "How long it is kept",
@@ -75,6 +82,7 @@ TEXT = {
         "ai_h": "AI 서비스를 통한 처리",
         "ai_on": "질문에 답하고 영수증을 읽기 위해 질문 내용(Flower와의 대화와 남은 할 일 요약 포함)과 영수증 이미지가 {name}({where})에 전송됩니다.{overseas}",
         "ai_overseas": " 이는 개인정보의 국외 이전에 해당합니다.",
+        "ai_masked": " 입력한 내용 속 주민등록번호, 카드·전화·여권·계좌 번호는 전송 전에 가려집니다.",
         "ai_off": "외부 AI 서비스를 사용하지 않습니다. 답변은 문서를 인용하고 영수증은 직접 입력합니다.",
         "mail": "메일 알림은 회사 메일 서버({host})를 통해 발송됩니다.",
         "keep_h": "보유 기간",
@@ -103,6 +111,7 @@ TEXT = {
         "ai_h": "通过 AI 服务处理",
         "ai_on": "为回答问题和识别收据，问题文本（包括与 Flower 的聊天和你的待办摘要）和收据图片会发送给 {name}（{where}）。{overseas}",
         "ai_overseas": "这属于个人信息的境外传输。",
+        "ai_masked": "你输入内容中的身份证号（居民登录号）、银行卡、电话、护照和银行账号在发送前会被遮盖。",
         "ai_off": "不使用外部 AI 服务：回答直接引用文档，收据由本人录入。",
         "mail": "邮件通知通过公司邮件服务器（{host}）发送。",
         "keep_h": "保存期限",
@@ -123,11 +132,13 @@ TEXT = {
 def notice(lang="en"):
     L = TEXT.get(lang, TEXT["en"])
     r = ai_recipient()
-    vals = {"company": config.COMPANY, "contact": config.PRIVACY_CONTACT or {"en": "the Admin desk", "ko": "관리팀", "zh": "行政服务台"}.get(lang, "the Admin desk"),
+    vals = {"company": tenancy.company(), "contact": config.PRIVACY_CONTACT or {"en": "the Admin desk", "ko": "관리팀", "zh": "行政服务台"}.get(lang, "the Admin desk"),
             "years": config.RECORD_RETENTION_YEARS, "qdays": config.QUESTION_RETENTION_DAYS, "odays": config.ORPHAN_IMAGE_DAYS,
             "ndays": config.NOTIFICATION_RETENTION_DAYS, "adays": config.AUDIT_RETENTION_DAYS, "bkeep": config.BACKUP_KEEP}
     where = WHERE.get(r["where"], {}).get(lang, r["where"])          # a host name stays as it is
     ai_text = (L["ai_on"].format(name=r["name"], where=where, overseas=L["ai_overseas"] if r["overseas"] else "") if r["name"] else L["ai_off"])
+    if r["name"] and redact.kinds() and (ai.kind_of(ai.active()) == "cloud" or config.AI_REDACT_LOCAL):
+        ai_text += L["ai_masked"]
     if notify.smtp_ready():
         ai_text += " " + L["mail"].format(host=config.SMTP_HOST)
     sections = [
@@ -153,7 +164,7 @@ def my_data(user_id):
     reports = db.q("SELECT * FROM reports WHERE user_id=? ORDER BY id", user_id)
     for r in reports:
         r.pop("ai_checks", None)
-    return {"exported_at": db.now_s(), "company": config.COMPANY, "profile": u,
+    return {"exported_at": db.now_s(), "company": tenancy.company(), "profile": u,
             "questions": db.q("SELECT id, text, answer, found, csat, created_at FROM questions WHERE user_id=? ORDER BY id", user_id),
             "expenses": db.q("""SELECT id, report_id, merchant, date, time, amount, currency, amount_krw, category, city, nights, persons, payment,
                                        source, created_at FROM expenses WHERE user_id=? ORDER BY id""", user_id),
@@ -173,10 +184,11 @@ def retention(now=None):
     used = {r["receipt"] for r in db.q("SELECT DISTINCT receipt FROM expenses WHERE receipt IS NOT NULL")}
     cutoff = time.time() - config.ORPHAN_IMAGE_DAYS * 86400
     n = 0
-    for p in UPLOAD_DIR.glob("*"):
-        if p.is_file() and p.name not in used and p.stat().st_mtime < cutoff:
-            p.unlink()
-            db.ex("DELETE FROM ocr_reads WHERE substr(receipt_hash,1,32)=?", p.stem)
+    from . import storage
+    for name, mtime in list(storage.listing()):                # the data volume or the bucket
+        if name not in used and mtime < cutoff:
+            storage.delete(name)
+            db.ex("DELETE FROM ocr_reads WHERE substr(receipt_hash,1,32)=?", name.split(".")[0])
             n += 1
     out["receipt_images"] = n
     # question text after QUESTION_RETENTION_DAYS (aggregate fields stay for the KPIs)
@@ -191,10 +203,11 @@ def retention(now=None):
         db.ex("DELETE FROM expenses WHERE report_id=?", r["id"])
         db.ex("DELETE FROM reports WHERE id=?", r["id"])
     out["reports"] = len(old)
-    for table, days in (("notifications", config.NOTIFICATION_RETENTION_DAYS), ("audit", config.AUDIT_RETENTION_DAYS)):
-        cut = (now - _days(days)).isoformat()
-        out[table] = db.val(f"SELECT COUNT(*) FROM {table} WHERE created_at < ?", cut) or 0
-        db.ex(f"DELETE FROM {table} WHERE created_at < ?", cut)
+    cut = (now - _days(config.NOTIFICATION_RETENTION_DAYS)).isoformat()
+    out["notifications"] = db.val("SELECT COUNT(*) FROM notifications WHERE created_at < ?", cut) or 0
+    db.ex("DELETE FROM notifications WHERE created_at < ?", cut)
+    # the audit log is append-only: retention removes the oldest rows and keeps the last removed hash as the chain's anchor
+    out["audit"] = db.audit_prune((now - _days(config.AUDIT_RETENTION_DAYS)).isoformat())
     backup.prune()
     return out
 

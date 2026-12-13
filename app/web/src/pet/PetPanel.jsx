@@ -2,7 +2,7 @@
    rolling counters, each trip/report on a four-step line, and suggested next steps). The chat lasts for the browser
    session and survives page changes and closing the window; signing out clears it. */
 import { useEffect, useReducer, useRef, useState } from "react";
-import { LuSend, LuX, LuEllipsis, LuArrowRight, LuMessageCircle, LuListChecks } from "react-icons/lu";
+import { LuSend, LuX, LuEllipsis, LuArrowRight, LuMessageCircle, LuListChecks, LuBot } from "react-icons/lu";
 import { t } from "../i18n.js";
 import { api, go } from "../lib.jsx";
 import { CHIPS, fill, JOURNEY, PET_NAME, STAGES, SUGGEST, TILE, TILES_BY_ROLE } from "./texts.js";
@@ -122,7 +122,7 @@ function Tasks({ status, user, compact, onOpen }) {
   );
 }
 
-export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, status, reload, engine, rightHalf, anchor, onMenu }) {
+export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, status, reload, engine, rightHalf, anchor, onMenu, simple }) {
   const s = useStore(user.id);
   const [text, setText] = useState("");
   const list = useRef(null), input = useRef(null), box = useRef(null);
@@ -163,14 +163,14 @@ export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, statu
   return (
     <div className="pet-panel" role="dialog" aria-label={t("Chat with {pet}", { pet: PET_NAME })} style={style} ref={box}>
       <header>
-        <img src="/pet/avatar.png" alt="" className="pet-av" />
+        {simple ? <span className="pet-av plain" aria-hidden="true"><LuBot /></span> : <img src="/pet/avatar.png" alt="" className="pet-av" />}
         <div className="pet-who"><b>{PET_NAME}</b><small><i className={aiOn ? "on" : "off"} />{aiOn ? t("InfraFlow assistant") : t("AI offline")}</small></div>
         <div className="pet-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "chat"} className={tab === "chat" ? "on" : ""} onClick={() => setTab("chat")}><LuMessageCircle /><span>{t("Chat")}</span></button>
           <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "on" : ""} onClick={() => setTab("tasks")}><LuListChecks /><span>{t("Tasks")}</span>
             {status && status.suggestions.length > 0 && <em>{status.suggestions.length}</em>}</button>
         </div>
-        <button className="icon-btn" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left - 150, r.bottom + 4); }} aria-label={t("More")} title={t("More")}><LuEllipsis /></button>
+        {onMenu && <button className="icon-btn" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left - 150, r.bottom + 4); }} aria-label={t("More")} title={t("More")}><LuEllipsis /></button>}
         <button className="icon-btn" onClick={onClose} aria-label={t("Close")} title={t("Close")}><LuX /></button>
       </header>
       {tab === "tasks" ? (

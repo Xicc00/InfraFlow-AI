@@ -114,14 +114,35 @@ def chunk_plain(text: str, size: int = 900):
     return [{"title": c.split("\n")[0][:80], "ref": None, "text": c} for c in out]
 
 
+MAX_PAGES = 400                 # a policy manual, not a book scan
+MAX_UNPACKED = 60 * 1024 * 1024
+MAX_TEXT = 2_000_000            # characters kept from one document
+
+
+def _cap(text: str) -> str:
+    if len(text) > MAX_TEXT:
+        raise ValueError("more than 2 million characters of text — split the document")
+    return text
+
+
 def extract_text(filename: str, data: bytes) -> str:
     name = filename.lower()
     if name.endswith(".pdf"):
         from pypdf import PdfReader
+        if not data.startswith(b"%PDF"):
+            raise ValueError("not a PDF file")
         r = PdfReader(io.BytesIO(data))
-        return "\n\n".join((p.extract_text() or "") for p in r.pages)
+        if len(r.pages) > MAX_PAGES:
+            raise ValueError(f"more than {MAX_PAGES} pages — split the document")
+        return _cap("\n\n".join((p.extract_text() or "") for p in r.pages))
     if name.endswith(".docx"):
         import docx
+        import zipfile
+        if not data.startswith(b"PK"):
+            raise ValueError("not a Word (.docx) file")
+        with zipfile.ZipFile(io.BytesIO(data)) as z:       # a small file that unpacks to gigabytes (zip bomb) is refused
+            if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+                raise ValueError("the file unpacks to more than 60 MB")
         d = docx.Document(io.BytesIO(data))
         lines = []
         for p in d.paragraphs:
@@ -133,8 +154,8 @@ def extract_text(filename: str, data: bytes) -> str:
         for t in d.tables:
             for row in t.rows:
                 lines.append("| " + " | ".join(c.text.strip() for c in row.cells) + " |")
-        return "\n\n".join(lines)
-    return data.decode("utf-8", errors="replace")
+        return _cap("\n\n".join(lines))
+    return _cap(data.decode("utf-8", errors="replace"))
 
 
 def add_document(title: str, filename: str, kind: str, text: str, user_id=None) -> int:

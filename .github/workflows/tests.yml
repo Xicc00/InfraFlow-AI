@@ -6,6 +6,10 @@ on:
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      redis:                              # for tests/scale_test.py (several workers sharing counters through Redis)
+        image: redis:7-alpine
+        ports: ["6379:6379"]
     defaults:
       run:
         working-directory: app
@@ -35,6 +39,28 @@ jobs:
         run: python tests/finance_test.py
       - name: AI paths against fake model servers
         run: python tests/ai_mock_test.py
+      - name: Commercial readiness (cookie sessions, two-step sign-in, limits, plan, check-up)
+        run: python tests/commercial_test.py
+      - name: Audit fixes (PDF receipts, PA numbers, approver wording, AI budget, off-site backups, separation of duties)
+        run: python tests/audit_fixes_test.py
+      - name: Internal controls (cost-center co-sign, hash-chained audit log, CSV import, health alerts)
+        run: python tests/controls_test.py
+      - name: Enterprise AI (Azure OpenAI, Vertex AI, Bedrock, streaming, masking, golden answers)
+        run: python tests/enterprise_ai_test.py
+      - name: Finance links (card statements, business numbers and VAT, journal for the ERP)
+        run: python tests/finance_links_test.py
+      - name: Identity (OIDC single sign-on against a fake provider, SCIM 2.0)
+        run: python tests/identity_test.py
+      - name: Chat apps (Slack, Microsoft Teams, KakaoWork against fake platforms)
+        run: python tests/chat_test.py
+      - name: Several workers (shared state in the database and in Redis, one scheduler)
+        run: python tests/scale_test.py
+        env:
+          REDIS_TEST_URL: redis://127.0.0.1:6379/0
+      - name: Several companies, billing, licence keys
+        run: python tests/tenancy_test.py
+      - name: Receipt files in an S3-compatible bucket (fake S3, SigV4 checked)
+        run: python tests/storage_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -74,6 +100,26 @@ jobs:
         run: python tests/finance_test.py
       - name: AI paths against fake model servers (MySQL)
         run: python tests/ai_mock_test.py
+      - name: Commercial readiness (MySQL)
+        run: python tests/commercial_test.py
+      - name: Audit fixes, including reconnecting a killed connection (MySQL)
+        run: python tests/audit_fixes_test.py
+      - name: Internal controls, audit triggers on MySQL
+        run: python tests/controls_test.py
+      - name: Enterprise AI (MySQL)
+        run: python tests/enterprise_ai_test.py
+      - name: Finance links (MySQL)
+        run: python tests/finance_links_test.py
+      - name: Identity (MySQL)
+        run: python tests/identity_test.py
+      - name: Chat apps (MySQL)
+        run: python tests/chat_test.py
+      - name: Several workers (MySQL)
+        run: python tests/scale_test.py
+      - name: Several companies, billing, licence keys (MySQL)
+        run: python tests/tenancy_test.py
+      - name: Receipt files in a bucket (MySQL)
+        run: python tests/storage_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 
@@ -90,3 +136,25 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
           test -f ../infraflow/static/index.html
+
+  docker:             # the image builds the web app from source; PET_ART=0 leaves the non-commercial artwork out
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image for the course demo (with the assistant artwork)
+        working-directory: app
+        run: |
+          docker build -t infraflow-demo .
+          docker run --rm infraflow-demo sh -c 'test -f infraflow/pet/avatar.png && ls infraflow/static/app-*.js && python -c "import json; print(json.load(open(\"infraflow/static/build-info.json\"))[\"files\"])"'
+      - name: Image for a paying customer (PET_ART=0)
+        working-directory: app
+        run: |
+          docker build --build-arg PET_ART=0 -t infraflow-commercial .
+          docker run --rm infraflow-commercial sh -c '! ls infraflow/pet/*.mp4 2>/dev/null && ! test -f infraflow/pet/avatar.png && test -f infraflow/pet/LICENSE.md'
+          docker run --rm -e DEMO_MODE=true -e ASSISTANT_CHARACTER=flower infraflow-commercial python -c "from infraflow import config; assert config.ASSISTANT_CHARACTER == 'simple', config.ASSISTANT_CHARACTER; print('falls back to the plain button')"
+      - name: The app starts from the image
+        run: |
+          docker run -d --name ift -p 8090:8000 -e DEMO_MODE=true infraflow-demo
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:8090/api/health && break; sleep 1; done
+          curl -fs http://127.0.0.1:8090/ | grep -q 'app-' && echo "web app served"
+          docker logs ift | tail -5

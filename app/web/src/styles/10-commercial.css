@@ -1,0 +1,108 @@
+/* v1.6: two-step sign-in, plan & usage, the security check-up, the plain assistant button. */
+
+/* ---- two-step sign-in ---- */
+.twostep { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--line-2); }
+.twostep h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; flex-wrap: wrap; }
+.mfa-setup { display: grid; grid-template-columns: 200px 1fr; gap: 16px; align-items: start; }
+.mfa-qr { width: 200px; height: 200px; border-radius: 12px; border: 1px solid var(--line); background: #fff; image-rendering: pixelated; }
+.mfa-key code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; letter-spacing: .04em; padding: 6px 8px;
+  border-radius: 8px; background: var(--iris-bg); display: inline-block; user-select: all; word-break: break-all; }
+.recovery-codes { columns: 2; gap: 18px; padding-left: 22px; margin: 10px 0 14px; }
+.recovery-codes code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 15px; letter-spacing: .05em; }
+.steps-plain { padding-left: 20px; margin: 0 0 14px; line-height: 1.7; }
+@media (max-width: 560px) { .mfa-setup { grid-template-columns: 1fr; justify-items: center; } }
+
+/* ---- plan & usage ---- */
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.plan-head > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.plan-name { font-size: 20px; letter-spacing: -.01em; }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.meter-bar { height: 8px; border-radius: 99px; background: var(--line-2); overflow: hidden; margin-top: 6px; }
+.meter-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--iris), var(--aqua)); transition: width .6s ease; }
+.meter.near .meter-bar i { background: var(--warn); }
+.meter.over .meter-bar i { background: var(--bad); }
+.usage-tbl tfoot td { border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .meters { grid-template-columns: 1fr; } }
+
+/* ---- security check-up ---- */
+.checkup-h { margin: 16px 0 8px; }
+.checkup { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.checkup li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
+.checkup li > svg { margin-top: 2px; }
+.checkup li > span { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.checkup li .small { flex-basis: 100%; color: var(--muted); }
+.checkup .c-ok > svg { color: var(--ok); }
+.checkup .c-warn > svg { color: var(--warn); }
+.checkup .c-bad > svg { color: var(--bad); }
+.checkup .c-info > svg { color: var(--muted); }
+
+/* ---- the plain assistant button (ASSISTANT_CHARACTER=simple) ---- */
+.assistant-btn { position: fixed; right: 18px; bottom: 18px; z-index: 36; width: 56px; height: 56px; border-radius: 50%; border: 0; color: #fff;
+  display: grid; place-items: center; background: linear-gradient(135deg, var(--iris), var(--aqua)); box-shadow: var(--sh2); cursor: pointer;
+  transition: transform .4s var(--spring); }
+.assistant-btn:hover { transform: translateY(-2px) scale(1.05); }
+.assistant-btn svg { width: 26px; height: 26px; }
+.assistant-btn em { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--bad);
+  color: #fff; font-size: 11.5px; font-style: normal; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
+.pet-av.plain { display: grid; place-items: center; color: var(--iris-d); }
+.pet-av.plain svg { width: 22px; height: 22px; }
+body:has(.modal-bg) .assistant-btn { visibility: hidden; }
+@media print { .assistant-btn { display: none !important; } }
+
+/* ---- a policy section as formatted text (Ask AI → Sources used) ---- */
+.src-text.md { white-space: normal; }
+.src-text.md p { margin: 0 0 6px; }
+.src-text.md .md-h { margin-top: 4px; }
+.src-text.md ul, .src-text.md ol { margin: 0 0 6px; padding-left: 18px; }
+.md-tbl { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 12px; }
+.md-tbl th, .md-tbl td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+.md-tbl th { background: var(--line-2); font-weight: 600; }
+
+/* ---- room under each page for the corner assistant (scroll the last buttons above it) ---- */
+body.with-assistant .page { padding-bottom: 100px; }
+body.with-pet-s .page { padding-bottom: 150px; }
+body.with-pet-m .page { padding-bottom: 180px; }
+body.with-pet-l .page { padding-bottom: 220px; }
+
+/* ---- v1.6: Finance and Auditor roles, read-only notes, off-site backups ---- */
+.r-finance { background: linear-gradient(135deg, #2F80ED, #1B5FC4); }
+.r-auditor { background: linear-gradient(135deg, #6B7280, #374151); }
+.readonly-note { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; color: var(--muted); font-size: 13px; }
+.offsite { margin-top: 8px; }
+
+/* ---- v1.7: organisation, audit chain ---- */
+.audit-chain { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.audit-chain svg { flex: none; }
+.import-scroll { max-height: 320px; margin-top: 8px; }
+textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.golden-tbl td:nth-child(n+3) { width: 64px; text-align: center; }
+input.acct { width: 90px; }
+.chip.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.btn.disabled { opacity: .55; pointer-events: none; }
+.sso-btn { width: 100%; text-decoration: none; margin-bottom: 6px; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 8px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.chat-platform { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.chat-platform:last-of-type { border-bottom: 0; }
+.chat-platform p { margin: 3px 0; overflow-wrap: anywhere; }
+
+/* ---- v1.7: several companies — sign-up, subscription, paused service ---- */
+.signup-points { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 8px; }
+.signup-points li { display: flex; gap: 8px; align-items: flex-start; }
+.signup-points svg { flex: none; margin-top: 3px; }
+.addr-input { display: flex; align-items: stretch; }
+.addr-input input { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.addr-suffix { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0; border-radius: 0 8px 8px 0;
+  background: var(--line-2); color: var(--muted); font-size: 13px; white-space: nowrap; }
+.signup-url { overflow-wrap: anywhere; }
+.bill-head { margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+.bill-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 10px 0 12px; }
+.bill-plan { position: relative; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.bill-plan.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; }
+.bill-plan input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.bill-n { width: 64px; }
+.bill-total { font-size: 18px; margin-right: 6px; }
+.bill-banner { padding: 8px 28px; background: #FFF4E5; border-bottom: 1px solid #F3D3A3; color: #7A4B00; font-size: 13px; }
+.bill-banner a { font-weight: 600; }
+.paused { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; display: grid; gap: 16px; }
+.paused h1 { margin: 12px 0 0; font-size: 24px; }

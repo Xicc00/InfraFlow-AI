@@ -1,18 +1,22 @@
-"""① Ask the policy: retrieval → AI answer with clause citations (or policy quotes offline), ratings, escalation."""
+"""① Ask the policy: retrieval → AI answer with clause citations (or policy quotes offline), ratings, escalation.
+POST /api/ask answers in one piece; POST /api/ask/stream sends the answer as it is written (server-sent events: meta, delta…,
+done), so the first words show within a second instead of after the whole answer."""
+import asyncio
+import contextvars
 import json
 import re
 
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
-from .. import ai, db, i18n, kb, rules
-from ..config import COMPANY
+from .. import ai, db, i18n, kb, rules, tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import decide
 
 
 def ask_prompt(question, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text']}" for c in chunks)
-    return f"""You are InfraFlow AI, the admin assistant for {COMPANY} employees.
+    return f"""You are InfraFlow AI, the admin assistant for {tenancy.company()} employees.
 Answer ONLY from the company document excerpts provided below (Travel & Expense Policy, General Affairs Guide, Admin FAQ). Do not use outside knowledge.
 
 Rules:
@@ -28,7 +32,7 @@ Excerpts:
 {ex}
 
 Employee question:
-{question}"""
+{ai.mask(question)}"""
 
 
 def source_list(chunks, answer, r):
@@ -41,21 +45,69 @@ def source_list(chunks, answer, r):
              "score": c.get("score", 0), "cited": c in cited} for c in use]
 
 
-@api("any")
-async def ask(request, user):
+async def _question(request):
     b = await body(request)
     question = (b.get("question") or "").strip()[:1000]
     if not question:
         raise HTTPError(400, "Type a question first.")
+    return question
+
+
+@api("any")
+async def ask(request, user):
+    question = await _question(request)
     r = await run_in_threadpool(kb.retrieve, question)
     mode, provider, model, ms, warn = "extractive", "rules", "", 0, None
     text = None
     if ai.active() != "offline":
         try:
-            text, provider, ms, model = await run_in_threadpool(ai.complete, ask_prompt(question, r["chunks"]), (), False, 700, user["id"])
+            text, provider, ms, model = await run_in_threadpool(lambda: ai.complete(ask_prompt(question, r["chunks"]), (), False, 700, user["id"], interactive=True))
             mode = "ai"
         except ai.AIError as e:
             warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
+            provider = "fallback"          # AI was on but did not answer: the review queue labels these separately
+    return _finish(user, question, r, text, mode, provider, model, ms, warn)
+
+
+def _sse(kind, data) -> str:
+    return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@api("any")
+async def ask_stream(request, user):
+    question = await _question(request)
+    r = await run_in_threadpool(kb.retrieve, question)
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    put = lambda kind, data: loop.call_soon_threadsafe(queue.put_nowait, (kind, data))
+
+    def work():                                           # one thread: the AI stream, the fallback and the stored question
+        mode, provider, model, ms, warn, text = "extractive", "rules", "", 0, None, None
+        try:
+            if ai.active() != "offline":
+                try:
+                    text, provider, ms, model = ai.stream(ask_prompt(question, r["chunks"]), lambda piece: put("delta", piece), 700, user["id"])
+                    mode = "ai"
+                except ai.AIError as e:
+                    warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
+                    provider = "fallback"
+            put("done", _finish(user, question, r, text, mode, provider, model, ms, warn))
+        except Exception as e:  # noqa: BLE001 — the browser falls back to POST /api/ask
+            put("error", {"error": str(e)[:200]})
+
+    async def events():
+        job = loop.run_in_executor(None, contextvars.copy_context().run, work)
+        yield _sse("meta", {"mode": "ai" if ai.active() != "offline" else "extractive"})
+        while True:
+            kind, data = await queue.get()
+            yield _sse(kind, data)
+            if kind in ("done", "error"):
+                break
+        await job
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+def _finish(user, question, r, text, mode, provider, model, ms, warn):
     if text is None:
         text = kb.extractive_answer(question, r) or kb.not_found()
     found = not kb.NOT_FOUND_RE.search(text)
@@ -138,6 +190,7 @@ async def suggestions(request, user):
 
 routes = [
     R("/api/ask", ask, ["POST"]),
+    R("/api/ask/stream", ask_stream, ["POST"]),
     R("/api/ask/suggestions", suggestions),
     R("/api/questions", my_questions),
     R("/api/questions/{id}/csat", question_csat, ["POST"]),

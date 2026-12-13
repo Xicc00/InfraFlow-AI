@@ -1,9 +1,12 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
 import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
-import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
+import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
+import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
+import BillingCard from "./settings/BillingCard.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -11,14 +14,19 @@ const auditDetail = (d) => {
   return m ? t("database schema v{n}: {desc}", { n: m[1], desc: t(m[2]) }) : t(d);
 };
 
+const MASK_LABEL = { rrn: "resident registration numbers", card: "card numbers", phone: "phone numbers", passport: "passport numbers",
+  account: "bank account numbers", email: "e-mail addresses" };
+
 export default function Settings() {
-  const { me, refresh } = useApp();
+  const { me, refresh, config } = useApp();
   const admin = me.user.role === "admin";
+  const canRates = (config.duties?.pay || ["admin", "executive", "finance"]).includes(me.user.role);   // with separated duties: Finance only
   const ai = useApi("/api/admin/ai");
   const users = useApi("/api/admin/users");
   const audit = useApi("/api/admin/audit");
   const depts = useApi("/api/admin/departments");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const setDept = async (d, k, v) => { try { await api(`/api/admin/departments/${d.id}`, { method: "PATCH", body: { [k]: v ? Number(v) : null } }); depts.reload(); toast(t("Approval route updated")); } catch (e) { toast(e.message, "bad"); } };
   const [testing, setTesting] = useState(null);
   const [result, setResult] = useState({});
@@ -35,6 +43,11 @@ export default function Settings() {
   };
   const setRole = async (u, role) => {
     try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { role } }); users.reload(); audit.reload(); toast(t("Role updated")); }
+    catch (e) { toast(e.message, "bad"); }
+  };
+  const reset2fa = async (u) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { reset_2fa: true } }); users.reload(); audit.reload();
+      toast(t("Two-step sign-in reset for {name} — they set it up again at the next sign-in", { name: u.name })); }
     catch (e) { toast(e.message, "bad"); }
   };
   const resetPw = async (u) => {
@@ -56,7 +69,7 @@ export default function Settings() {
               {ai.data.providers.map((p) => (
                 <div key={p.id} className={`engine ${ai.data.active === p.id ? "on" : ""}`}>
                   <div className="row between"><b>{p.kind === "on-premise" ? <LuServer /> : <LuCloud />} {t(p.name)}</b><Pill kind={p.configured ? "ok" : ""}>{t(p.configured ? "configured" : "not configured")}</Pill></div>
-                  <div className="muted small">{p.model} · {t(p.kind === "on-premise" ? "runs inside the company network — data never leaves" : "cloud API")}</div>
+                  <div className="muted small">{p.model ? `${p.model} · ` : ""}{p.region ? t("your contract, region {r}", { r: p.region }) : t(p.kind === "on-premise" ? "runs inside the company network — data never leaves" : "cloud API")}</div>
                   {result[p.id] && <p className={`small ${result[p.id].ok ? "ok-c" : "bad-c"}`}>{result[p.id].message}</p>}
                   {admin && p.configured && (
                     <div className="row gap mt">
@@ -73,12 +86,18 @@ export default function Settings() {
               </div>
             </div>
             {ai.data.demo_locks && <p className="small"><Pill>{t("Public demo")}</Pill> {t("The engine stays as set on the server for every visitor; testing it is allowed.")}</p>}
-            <p className="muted small">{t("Limits per server: {a} AI calls per user per hour, {b} per day. Set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_BASE_URL (Ollama / LM Studio) in .env — see docs/DEPLOY.md.", { a: ai.data.limits.user_hourly, b: ai.data.limits.daily })}</p>
+            <p className="small">{ai.data.redact?.length ? t("Masked before text goes to a cloud model: {list}.", { list: ai.data.redact.map((k) => t(MASK_LABEL[k] || k)).join(", ") }) : t("Personal numbers are not masked (AI_REDACT=off).")}
+              {ai.data.vision && ai.data.vision !== ai.data.active ? " " + t("Receipt images are read by {name}.", { name: t(ai.data.providers.find((p) => p.id === ai.data.vision)?.name || ai.data.vision) }) : ""}</p>
+            <p className="muted small">{t("Limits per server: {a} AI calls per user per hour, {b} per day. Set ANTHROPIC_API_KEY, GEMINI_API_KEY, Azure OpenAI, Vertex AI, AWS Bedrock or OPENAI_BASE_URL (Ollama / LM Studio) in .env — see docs/DEPLOY.md.", { a: ai.data.limits.user_hourly, b: ai.data.limits.daily })}</p>
           </>
         )}
       </Card>
+      {admin && config.tenant && <BillingCard />}
+      <PlanCard />
       <div className="grid2">
-        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn>}
+        <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <span className="row gap">
+          <Btn size="sm" kind="ghost" icon={LuFileUp} onClick={() => setImporting(true)}>{t("Import CSV")}</Btn>
+          <Btn size="sm" icon={LuUserPlus} onClick={() => setAdding(true)}>{t("Add person")}</Btn></span>}
           sub={t("Deactivate people who leave: they are signed out at once. Permissions are checked on every click, so a role change applies immediately.")}>
           {users.loading ? <div className="card-b"><Spinner /></div> : (
             <div className="tbl-scroll people-scroll">
@@ -87,6 +106,7 @@ export default function Settings() {
               <tbody>{users.data.map((u) => (
                 <tr key={u.id} className={u.active ? "" : "inactive"}>
                   <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>} {u.corporate_card ? <Pill><LuCreditCard /> {t("card")}</Pill> : null}
+                    {u.totp_enabled ? <Pill kind="ok" title={t("Two-step sign-in")}><LuSmartphone /> {t("2-step")}</Pill> : null}
                     {u.delegate && <Pill kind="info">{t("away · {name} approves", { name: u.delegate })}</Pill>}
                     <div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
                   <td>{admin && u.id !== me.user.id ? (
@@ -98,6 +118,7 @@ export default function Settings() {
                     <span className="row gap">
                       <button className={`icon-btn ${u.corporate_card ? "on" : ""}`} title={t(u.corporate_card ? "Remove corporate card" : "Register corporate card (§13.1)")} aria-label={t("Corporate card")} onClick={() => setCard(u, !u.corporate_card)}><LuCreditCard /></button>
                       <button className="icon-btn" title={t("Reset password")} aria-label={t("Reset password")} onClick={() => resetPw(u)}><LuKeyRound /></button>
+                      {u.totp_enabled ? <button className="icon-btn" title={t("Reset two-step sign-in (lost phone)")} aria-label={t("Reset two-step sign-in (lost phone)")} onClick={() => reset2fa(u)}><LuSmartphone /></button> : null}
                       {u.active
                         ? <button className="icon-btn" title={t("Deactivate")} aria-label={t("Deactivate")} onClick={() => setActive(u, false)}><LuUserX /></button>
                         : <button className="icon-btn" title={t("Reactivate")} aria-label={t("Reactivate")} onClick={() => setActive(u, true)}><LuUserCheck /></button>}
@@ -108,6 +129,7 @@ export default function Settings() {
           )}
         </Card>
         <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
+          <AuditIntegrity />
           {audit.loading ? <div className="card-b"><Spinner /></div> : (
             <ul className="audit">{audit.data.map((a) => <li key={a.id}><b>{a.user || t("system")}</b> {t(a.action)} {t(a.entity)}{a.entity_id ? ` #${a.entity_id}` : ""}{a.detail ? <span className="muted"> — {auditDetail(String(a.detail)).slice(0, 80)}</span> : null}<small>{ago(a.created_at)}</small></li>)}</ul>
           )}
@@ -130,11 +152,17 @@ export default function Settings() {
           </table>
         )}
       </Card>
+      <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
+      <div className="grid2">
+        <CorporateCardsCard edit={canRates} people={users.data} depts={depts.data} />
+        <AccountingCard edit={canRates} />
+      </div>
       <LimitsCard admin={admin} />
       <div className="grid2">
-        <RatesCard admin={admin} />
+        <RatesCard admin={canRates} />
         <div className="stack"><NotificationsCard admin={admin} /><JobsCard admin={admin} /></div>
       </div>
+      {admin && <div className="grid2"><SsoCard edit={admin} /><ChatCard /></div>}
       <div className="grid2">
         <SecurityCard />
         <div className="stack"><BackupsCard admin={admin} /><HttpsCard /></div>
@@ -150,6 +178,7 @@ export default function Settings() {
           <p>{t("Shown only once. Give it to the person privately; they should change it under My account after signing in. Their other sessions were signed out.")}</p>
           <p className="temp-pw">{temp.pw}</p>
         </Modal>)}
+      {importing && <ImportPeople onClose={() => setImporting(false)} onDone={() => { users.reload(); depts.reload(); audit.reload(); }} />}
       {adding && depts.data && <AddPerson depts={depts.data} onClose={() => setAdding(false)} onDone={() => { setAdding(false); users.reload(); }} />}
     </>
   );

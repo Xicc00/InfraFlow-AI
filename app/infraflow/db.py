@@ -21,6 +21,7 @@ import contextlib
 import datetime as dt
 import decimal
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -30,7 +31,13 @@ import threading
 import time
 import urllib.parse
 
-from .config import DATABASE_URL, DB_PATH, TZ_OFFSET_HOURS
+from . import tenancy
+from .config import DATABASE_URL, DB_PATH, TZ_OFFSET_HOURS  # noqa: F401 — DB_PATH: the single-company file (scripts); code uses _db_path()
+
+
+def _db_path():
+    """The SQLite file of the current tenant (DATA_DIR/infraflow.db for a single-company installation)."""
+    return tenancy.current().db_path
 
 log = logging.getLogger("infraflow.db")
 MYSQL = DATABASE_URL.startswith(("mysql://", "mysql+pymysql://"))
@@ -171,19 +178,88 @@ def _m5_trips(c):
                   (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[9], r[9]))
 
 
+def _m6_commercial(c):
+    """Two-step sign-in (authenticator codes, recovery codes) and a log of AI calls for the plan & usage report."""
+    for col, decl in (("totp_secret", "TEXT"), ("totp_pending", "TEXT"), ("totp_enabled", "INTEGER DEFAULT 0"),
+                      ("totp_recovery", "TEXT"), ("totp_last", "INTEGER DEFAULT 0")):
+        add_column(c, "users", col, decl)
+    c.execute("""CREATE TABLE IF NOT EXISTS ai_usage(id INTEGER PRIMARY KEY, user_id INTEGER, department_id INTEGER, provider TEXT,
+                 kind TEXT, model TEXT, tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, created_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_ai_usage_at ON ai_usage(created_at)")
+
+
+def _m7_controls(c):
+    """Internal controls: a tamper-evident audit log (hash chain) and project cost centers with an owner who co-signs."""
+    add_column(c, "audit", "prev_hash", "TEXT")
+    add_column(c, "audit", "hash", "TEXT")
+    c.execute("""CREATE TABLE IF NOT EXISTS cost_centers(id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT, owner_id INTEGER,
+                 department_id INTEGER, active INTEGER DEFAULT 1, created_at TEXT)""")
+
+
+def _m8_golden(c):
+    """Golden answers the Admin adds: a question and the values a correct answer must contain."""
+    c.execute("""CREATE TABLE IF NOT EXISTS golden_qa(id INTEGER PRIMARY KEY, question TEXT NOT NULL, expect TEXT, refs TEXT,
+                 active INTEGER DEFAULT 1, created_by INTEGER, created_at TEXT)""")
+
+
+def _m9_finance_links(c):
+    """Corporate cards and their statements, business numbers checked with the tax office, the accounting mapping."""
+    c.execute("""CREATE TABLE IF NOT EXISTS corporate_cards(id INTEGER PRIMARY KEY, last4 TEXT NOT NULL, holder_id INTEGER, department_id INTEGER,
+                 label TEXT, active INTEGER DEFAULT 1, created_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS card_imports(id INTEGER PRIMARY KEY, filename TEXT, period_from TEXT, period_to TEXT, rows INTEGER,
+                 matched INTEGER DEFAULT 0, created_by INTEGER, created_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS card_transactions(id INTEGER PRIMARY KEY, import_id INTEGER, card_id INTEGER, last4 TEXT, tx_date TEXT,
+                 tx_time TEXT, merchant TEXT, amount REAL, currency TEXT, amount_krw INTEGER, approval_no TEXT, biz_no TEXT,
+                 status TEXT DEFAULT 'open', expense_id INTEGER, note TEXT, created_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_card_tx ON card_transactions(card_id, tx_date)")
+    c.execute("CREATE TABLE IF NOT EXISTS biz_numbers(biz_no TEXT PRIMARY KEY, status TEXT, tax_type TEXT, checked_at TEXT, detail TEXT)")
+    c.execute("""CREATE TABLE IF NOT EXISTS gl_accounts(id INTEGER PRIMARY KEY, category TEXT NOT NULL, dept_kind TEXT NOT NULL, account_code TEXT,
+                 account_name TEXT, vat_deductible INTEGER DEFAULT 0, UNIQUE(category, dept_kind))""")
+    add_column(c, "departments", "kind", "TEXT DEFAULT 'sga'")
+    add_column(c, "expenses", "card_tx_id", "INTEGER")
+
+
+def _m10_identity(c):
+    """Single sign-on (the provider's subject id) and organisation sync (SCIM externalId)."""
+    add_column(c, "users", "sso_sub", "TEXT")
+    add_column(c, "users", "external_id", "TEXT")
+
+
+def _m11_chat(c):
+    """Chat apps (Slack, Teams, KakaoWork): which chat account is which person, and where to reach them."""
+    c.execute("""CREATE TABLE IF NOT EXISTS chat_links(platform TEXT NOT NULL, external_id TEXT NOT NULL, user_id INTEGER NOT NULL, ref TEXT,
+                 created_at TEXT, PRIMARY KEY(platform, external_id))""")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_chat_links_user ON chat_links(user_id, platform)")
+
+
+def _m12_shared(c):
+    """State every worker sees the same when the app runs as several processes without Redis (shared.py)."""
+    c.execute("CREATE TABLE IF NOT EXISTS shared_state(k TEXT PRIMARY KEY, value TEXT, expires REAL)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
     (3, "finance: exchange rates by date, payment step, travel advance, corporate card, delegates, escalation, notifications, privacy", _m3_finance),
     (4, "notifications: shown in the reader's language", _m4_notification_values),
     (5, "trip pre-approval: requests, estimates and system-issued PA numbers", _m5_trips),
+    (6, "two-step sign-in and an AI usage log for plan reports", _m6_commercial),
+    (7, "internal controls: tamper-evident audit log, project cost centers", _m7_controls),
+    (8, "golden answers: questions with the values a correct answer must contain", _m8_golden),
+    (9, "finance links: corporate cards and statements, business numbers, accounting mapping", _m9_finance_links),
+    (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
+    (11, "chat apps: linked Slack, Teams and KakaoWork accounts", _m11_chat),
+    (12, "several workers: shared counters, cooldowns and the scheduler lease", _m12_shared),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
 # ================================================================== SQLite
 def sqlite_connect(path=None) -> sqlite3.Connection:
-    c = sqlite3.connect(path or DB_PATH, timeout=15, isolation_level=None)   # timeout = busy wait while another write finishes
+    target = path or _db_path()
+    if path is None:
+        __import__("pathlib").Path(target).parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(target, timeout=15, isolation_level=None)   # timeout = busy wait while another write finishes
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA synchronous=NORMAL")      # with WAL: safe against crashes, no disk flush on every single write
@@ -240,6 +316,12 @@ COLLATION = "utf8mb4_0900_as_ci"        # case-insensitive like SQLite's LIKE, a
 WRITE_LOCK = "infraflow_write"          # transactions take it, so they run one at a time (as SQLite's BEGIN IMMEDIATE)
 
 
+def write_lock() -> str:
+    """The write lock of the current company's database (MySQL lock names are server-wide; at most 64 characters)."""
+    k = tenancy.key()
+    return WRITE_LOCK if not k else f"{WRITE_LOCK}_{re.sub(r'[^A-Za-z0-9_]', '_', k)}"[:64]
+
+
 def mysql_params(url=None, database=True) -> dict:
     u = urllib.parse.urlsplit(url or DATABASE_URL)
     qs = dict(urllib.parse.parse_qsl(u.query))
@@ -247,7 +329,7 @@ def mysql_params(url=None, database=True) -> dict:
          "password": urllib.parse.unquote(u.password or ""), "charset": "utf8mb4", "collation": COLLATION, "autocommit": True,
          "connect_timeout": 10, "read_timeout": 120, "write_timeout": 120, "init_command": f"SET SESSION sql_mode='{SQL_MODE}'"}
     if database:
-        p["database"] = urllib.parse.unquote(u.path.lstrip("/")) or "infraflow"
+        p["database"] = (tenancy.current().mysql_db if url is None else "") or urllib.parse.unquote(u.path.lstrip("/")) or "infraflow"
     mode = qs.get("ssl", "on").lower()
     if mode in ("verify", "verify_identity", "required"):        # managed databases (e.g. Alibaba Cloud RDS) with a real certificate
         ctx = ssl_mod.create_default_context(cafile=qs.get("ssl_ca"))
@@ -338,15 +420,50 @@ class MyConn:
 
     def __init__(self, database=True):
         import pymysql
-        self.raw = pymysql.connect(**mysql_params(database=database), conv=_conversions())
+        self.database = database
+        self.params = mysql_params(database=database)          # this tenant's database, also after a reconnect
+        self.raw = pymysql.connect(**self.params, conv=_conversions())
         self.used = time.monotonic()
+        self.in_tx = False
 
     def execute(self, sql, params=()):
-        cur = self.raw.cursor()
+        """Run one statement. If the server dropped the connection (MySQL restart, RDS fail-over, idle timeout), reconnect
+        at once instead of failing every request until the idle check runs, and run the statement again when that is
+        safe: always if it never reached the server (gone away / closed), only for reads if it was lost on the way.
+        Inside a transaction nothing is retried: the transaction is gone with the connection."""
+        import pymysql
         params = tuple(params) if params else None
-        cur.execute(to_mysql(sql, params is not None), params)
+        q = to_mysql(sql, params is not None)
+        word = q.lstrip()[:16].upper()
+        for attempt in (1, 2):
+            cur = self.raw.cursor()
+            try:
+                cur.execute(q, params)
+            except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as e:
+                code = e.args[0] if e.args and isinstance(e.args[0], int) else 0
+                never_sent = isinstance(e, pymysql.err.InterfaceError) or code in (2006, 2003)
+                if not (never_sent or code in (2013, 2055)):
+                    raise                                   # a real SQL error, not a lost connection
+                was_tx = self.in_tx
+                self.reconnect()
+                if attempt == 2 or was_tx or not (never_sent or word.startswith(("SELECT", "SHOW", "WITH"))):
+                    raise
+                log.warning("MySQL connection lost (%s); reconnected and running the statement again", code or type(e).__name__)
+                continue
+            self.used = time.monotonic()
+            if word.startswith("START TRANSACTION"):
+                self.in_tx = True
+            elif word.startswith(("COMMIT", "ROLLBACK")):
+                self.in_tx = False
+            return MyCursor(cur)
+
+    def reconnect(self):
+        import pymysql
+        with contextlib.suppress(Exception):
+            self.raw.close()
+        self.raw = pymysql.connect(**self.params, conv=_conversions())
         self.used = time.monotonic()
-        return MyCursor(cur)
+        self.in_tx = False
 
     def executemany(self, sql, seq):
         cur = self.raw.cursor()
@@ -365,13 +482,16 @@ class MyConn:
             self.raw.close()
 
 
-def mysql_wait(seconds=180):
-    """At start-up the database container may still be starting."""
+def mysql_wait(seconds=180, create=True):
+    """At start-up the database container may still be starting. Creates the current company's database unless create=False."""
     import pymysql
     deadline = time.monotonic() + seconds
     while True:
         try:
             c = MyConn(database=False)
+            if not create:
+                c.close()
+                return
             try:
                 name = mysql_database_name().replace("`", "")
                 c.execute(f"CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE {COLLATION}")
@@ -389,9 +509,17 @@ def mysql_wait(seconds=180):
 @functools.lru_cache(maxsize=1)
 def model_schema() -> dict:
     """The current schema as SQLite builds it (SCHEMA + MIGRATIONS, in memory): {table: {cols, pk, uniques, indexes, fks}}."""
+    return model_of(None)
+
+
+def model_of(sql=None) -> dict:
+    """The tables a schema script builds (None: the app's own SCHEMA + MIGRATIONS), read back from SQLite."""
     with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as c:
         c.row_factory = sqlite3.Row
-        sqlite_prepare(c, quiet=True)
+        if sql is None:
+            sqlite_prepare(c, quiet=True)
+        else:
+            c.executescript(sql)
         out = {}
         for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
             cols = [dict(r) for r in c.execute(f'PRAGMA table_info("{t}")')]
@@ -442,12 +570,12 @@ def mysql_create_table(name, t) -> str:
             f"\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE={COLLATION} ROW_FORMAT=DYNAMIC")
 
 
-def mysql_sync(c) -> list:
+def mysql_sync(c, model=None) -> list:
     """Make the MySQL tables match the model schema: create missing tables, columns, indexes and foreign keys.
     Never drops or changes anything that is there."""
     db_name = mysql_database_name()
     have = lambda sql, *a: c.execute(sql, (db_name, *a)).fetchone() is not None   # noqa: E731
-    model, done = model_schema(), []
+    model, done = model or model_schema(), []
     for name, t in model.items():
         if not have("SELECT 1 FROM information_schema.tables WHERE table_schema=? AND table_name=?", name):
             c.execute(mysql_create_table(name, t))
@@ -515,7 +643,7 @@ def import_sqlite(path, conn=None, replace=False):
     Returns {table: rows}, or None when MySQL already holds data and replace is False (nothing is changed)."""
     import pathlib
     import tempfile
-    with tempfile.TemporaryDirectory(dir=pathlib.Path(DB_PATH).parent) as tmpd:
+    with tempfile.TemporaryDirectory(dir=pathlib.Path(_db_path()).parent) as tmpd:
         copy = pathlib.Path(tmpd) / "import.db"
         with contextlib.closing(sqlite3.connect(path)) as orig, contextlib.closing(sqlite3.connect(copy)) as dst:
             orig.backup(dst)                              # consistent, including anything still in the -wal file
@@ -523,12 +651,14 @@ def import_sqlite(path, conn=None, replace=False):
             sqlite_prepare(src)
             c = conn or MyConn()
             try:
-                c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")
+                c.execute(f"SELECT GET_LOCK('{write_lock()}', 60)")
                 busy = [t for t in model_schema() if c.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone()]
                 if busy and not replace:
                     log.warning("not importing %s: MySQL already has data in %s", path, ", ".join(busy))
                     return None
                 c.execute("SET FOREIGN_KEY_CHECKS=0")          # this session only: tables are filled in any order
+                if "audit" in busy:
+                    audit_guard(False, c)                      # a restore replaces the audit log too (DROP TRIGGER commits: before the transaction)
                 c.execute("START TRANSACTION")
                 try:
                     for t in busy:
@@ -542,10 +672,13 @@ def import_sqlite(path, conn=None, replace=False):
                 except Exception:
                     c.execute("ROLLBACK")
                     raise
+                finally:
+                    if "audit" in busy:
+                        audit_guard(True, c)
             finally:
                 with contextlib.suppress(Exception):
                     c.execute("SET FOREIGN_KEY_CHECKS=1")
-                    c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+                    c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
                 if conn is None:
                     c.close()
     return counts
@@ -555,7 +688,7 @@ def _mysql_init():
     import pathlib
     mysql_wait()
     with contextlib.closing(MyConn()) as c:
-        c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")       # two app processes may start together
+        c.execute(f"SELECT GET_LOCK('{write_lock()}', 60)")       # two app processes may start together
         try:
             changed = mysql_sync(c)
             if changed:
@@ -564,8 +697,8 @@ def _mysql_init():
                 c.execute("UPDATE schema_info SET version=?", (SCHEMA_VERSION,))
             empty = c.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
         finally:
-            c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
-        src = pathlib.Path(DB_PATH)
+            c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
+        src = pathlib.Path(_db_path())
         if not (empty and src.is_file() and src.stat().st_size > 0):
             return
         try:
@@ -603,12 +736,20 @@ def connect():
 _local = threading.local()
 
 
+def _conns() -> dict:
+    d = getattr(_local, "conns", None)
+    if d is None:
+        d = _local.conns = {}
+    return d
+
+
 def _conn():
-    """One connection per thread for single statements (q, q1, ex), opened once instead of on every query.
+    """One connection per thread and tenant for single statements (q, q1, ex), opened once instead of on every query.
     Transactions (tx) get their own connection."""
-    c = getattr(_local, "c", None)
+    d, k = _conns(), tenancy.key()
+    c = d.get(k)
     if c is None:
-        c = _local.c = connect()
+        c = d[k] = connect()
     elif MYSQL:
         c.fresh()
     return c
@@ -629,7 +770,7 @@ def info() -> dict:
         return {"engine": "MySQL", "server": server, "where": f"{p['host']}:{p['port']}/{p['database']}", "size": size,
                 "tls": isinstance(sock, ssl_mod.SSLSocket), "schema_version": version()}
     import pathlib
-    p = pathlib.Path(DB_PATH)
+    p = pathlib.Path(_db_path())
     return {"engine": "SQLite", "server": sqlite3.sqlite_version, "where": p.name, "size": p.stat().st_size if p.exists() else 0,
             "tls": None, "schema_version": version()}
 
@@ -654,18 +795,54 @@ def migrate() -> list:
         return sqlite_migrate(c)
 
 
+@contextlib.contextmanager
+def named_lock(name: str, timeout: int = 180):
+    """One process at a time, across workers (a lock file in the data folder) and, on MySQL, across servers (GET_LOCK)."""
+    import pathlib
+    from .config import DATA_DIR
+    f = open(pathlib.Path(DATA_DIR) / f".{re.sub(r'[^A-Za-z0-9_-]', '_', name)}.lock", "a+")
+    lock = ("infraflow_" + re.sub(r"[^A-Za-z0-9_]", "_", name))[:64]          # MySQL lock names: at most 64 characters
+    try:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        except ImportError:                                   # Windows laptop: one process anyway
+            pass
+        c = None
+        if MYSQL:
+            mysql_wait(create=False)
+            c = MyConn(database=False)                         # a server-wide lock: no database needed
+            c.execute(f"SELECT GET_LOCK('{lock}', {int(timeout)}) AS got")
+        try:
+            yield
+        finally:
+            if c is not None:
+                with contextlib.suppress(Exception):
+                    c.execute(f"SELECT RELEASE_LOCK('{lock}')")
+                c.close()
+    finally:
+        f.close()                                             # closing the file releases the flock
+
+
 def init():
     if MYSQL:
         _mysql_init()
-        return
-    with contextlib.closing(sqlite_connect()) as c:
-        c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(SCHEMA)
-    migrate()
+    else:
+        with contextlib.closing(sqlite_connect()) as c:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.executescript(SCHEMA)
+        migrate()
+    with tx() as c:
+        seal_audit(c)
+    audit_guard(True)
 
 
 def q(sql: str, *p) -> list:
-    return [dict(r) for r in _conn().execute(sql, p).fetchall()]
+    cur = _conn().execute(sql, p)
+    try:
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close()
 
 
 def q1(sql: str, *p):
@@ -682,13 +859,30 @@ def val(sql: str, *p):
 
 def ex(sql: str, *p) -> int:
     """Execute a write; returns lastrowid."""
-    return _conn().execute(sql, p).lastrowid
+    cur = _conn().execute(sql, p)
+    try:
+        return cur.lastrowid
+    finally:
+        cur.close()
+
+
+def _insert_sql(table: str, keys) -> str:
+    return f'INSERT INTO {table}({",".join(f"{chr(34)}{k}{chr(34)}" for k in keys)}) VALUES({",".join("?" * len(keys))})'
 
 
 def insert(table: str, **cols) -> int:
     keys = list(cols)
-    return ex(f'INSERT INTO {table}({",".join(f"{chr(34)}{k}{chr(34)}" for k in keys)}) VALUES({",".join("?" * len(keys))})',
-              *[cols[k] for k in keys])
+    return ex(_insert_sql(table, keys), *[cols[k] for k in keys])
+
+
+def insert_on(c, table: str, **cols) -> int:
+    """insert() on a transaction's own connection (inside `with tx() as c`); returns the new id."""
+    keys = list(cols)
+    cur = c.execute(_insert_sql(table, keys), tuple(cols[k] for k in keys))
+    try:
+        return cur.lastrowid
+    finally:
+        cur.close()
 
 
 def update(table: str, row_id: int, **cols):
@@ -703,13 +897,17 @@ def tx():
     """A write transaction on its own connection; one at a time (SQLite: BEGIN IMMEDIATE; MySQL: a named lock, so a
     read-then-write inside it cannot interleave with another one, as on SQLite). On MySQL each thread keeps its transaction
     connection for the next transaction instead of logging in again."""
-    spare = _local.__dict__.pop("spare", None) if MYSQL else None
+    spares = _local.__dict__.setdefault("spares", {})
+    spare = spares.pop(tenancy.key(), None) if MYSQL else None
     c = spare.fresh() if spare else connect()
     clean = False
     try:
         if MYSQL:
-            if not c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 30) AS got").fetchone()["got"]:
-                log.warning("write lock busy for 30 s; going ahead (InnoDB still keeps every row consistent)")
+            if not c.execute(f"SELECT GET_LOCK('{write_lock()}', 30) AS got").fetchone()["got"]:
+                # Never go ahead unprotected: a number read here could be issued twice. Transactions take milliseconds, and
+                # MySQL frees the lock when a connection dies, so 30 s busy means something is wrong — fail this one request.
+                log.error("write lock busy for 30 s; this change was not saved")
+                raise RuntimeError("database write lock busy for 30 s")
             c.execute("START TRANSACTION")
         else:
             c.execute("BEGIN IMMEDIATE")
@@ -724,11 +922,11 @@ def tx():
     finally:
         if MYSQL:
             try:
-                c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+                c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
             except Exception:
                 clean = False
-        if MYSQL and clean and "spare" not in _local.__dict__:
-            _local.spare = c
+        if MYSQL and clean and tenancy.key() not in spares:
+            spares[tenancy.key()] = c
         else:
             c.close()
 
@@ -748,9 +946,154 @@ def set_setting(key: str, value):
        key, json.dumps(value))
 
 
+# ================================================================== the audit log: append-only, hash-chained
+# Every row carries prev_hash (the hash of the row before it) and hash = SHA-256 over prev_hash and the row's own fields.
+# Changing, deleting or inserting a row in the middle breaks the chain from that row on (verify_audit, Settings → Security).
+# Triggers refuse UPDATE and DELETE on the table, so neither the app nor a stray SQL statement can rewrite history; the only
+# deletions are retention (oldest rows first, the last deleted hash kept as the anchor), a demo reset and a restore.
+AUDIT_FIELDS = ("id", "user_id", "action", "entity", "entity_id", "detail", "created_at")
+_SQLITE_GUARD = [
+    """CREATE TRIGGER IF NOT EXISTS audit_append_only_u BEFORE UPDATE ON audit
+       WHEN OLD.hash IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.user_id IS NOT OLD.user_id OR NEW.action IS NOT OLD.action
+         OR NEW.entity IS NOT OLD.entity OR NEW.entity_id IS NOT OLD.entity_id OR NEW.detail IS NOT OLD.detail OR NEW.created_at IS NOT OLD.created_at
+       BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_append_only_d BEFORE DELETE ON audit
+       BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END""",
+]
+_MYSQL_GUARD = [
+    ("audit_append_only_u", """CREATE TRIGGER audit_append_only_u BEFORE UPDATE ON audit FOR EACH ROW BEGIN
+       IF OLD.hash IS NOT NULL OR NOT (NEW.id <=> OLD.id AND NEW.user_id <=> OLD.user_id AND NEW.action <=> OLD.action AND NEW.entity <=> OLD.entity
+         AND NEW.entity_id <=> OLD.entity_id AND NEW.detail <=> OLD.detail AND NEW.created_at <=> OLD.created_at) THEN
+         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the audit log is append-only'; END IF; END"""),
+    ("audit_append_only_d", """CREATE TRIGGER audit_append_only_d BEFORE DELETE ON audit FOR EACH ROW BEGIN
+       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the audit log is append-only'; END"""),
+]
+
+
+def audit_hash(prev, row) -> str:
+    body = json.dumps([prev or ""] + [row.get(k) for k in AUDIT_FIELDS], ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def _rows(c, sql, p=()):
+    cur = c.execute(sql, p)
+    try:
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        cur.close()
+
+
+def _head(c):
+    r = _rows(c, "SELECT hash FROM audit WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1")
+    if r:
+        return r[0]["hash"]
+    anchor = _rows(c, 'SELECT value FROM settings WHERE "key"=\'audit_anchor\'')
+    return (jload(anchor[0]["value"], {}) or {}).get("hash", "") if anchor else ""
+
+
+def seal_audit(c) -> int:
+    """Chain the rows written without a hash (migrations, a database move) — inside a write transaction."""
+    rows = _rows(c, "SELECT * FROM audit WHERE hash IS NULL ORDER BY id")
+    if not rows:
+        return 0
+    prev = _head(c)
+    for r in rows:
+        h = audit_hash(prev, r)
+        c.execute("UPDATE audit SET prev_hash=?, hash=? WHERE id=?", (prev, h, r["id"]))
+        prev = h
+    return len(rows)
+
+
 def audit(user_id, action, entity="", entity_id=None, detail=""):
-    insert("audit", user_id=user_id, action=action, entity=entity, entity_id=entity_id,
-           detail=detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False), created_at=now_s())
+    detail = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
+    with tx() as c:                                     # one writer at a time: the chain never forks
+        seal_audit(c)
+        prev = _head(c)
+        top = _rows(c, "SELECT MAX(id) AS m FROM audit")[0]["m"] or 0
+        anchor_id = (get_setting("audit_anchor", {}) or {}).get("id") or 0
+        row = {"id": max(top, anchor_id) + 1, "user_id": user_id, "action": action, "entity": entity, "entity_id": entity_id,
+               "detail": detail, "created_at": now_s()}
+        insert_on(c, "audit", **row, prev_hash=prev, hash=audit_hash(prev, row))
+
+
+def verify_audit(batch=5000) -> dict:
+    """Walk the whole chain. {ok, rows, head, broken_at, reason}."""
+    anchor = get_setting("audit_anchor", {}) or {}
+    prev, n, last_id = anchor.get("hash", ""), 0, 0
+    while True:
+        rows = q("SELECT * FROM audit WHERE id > ? ORDER BY id LIMIT ?", last_id, batch)
+        for r in rows:
+            if r["hash"] is None:
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "unsealed"}
+            if (r["prev_hash"] or "") != (prev or ""):
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "missing_or_reordered"}
+            if audit_hash(r["prev_hash"], r) != r["hash"]:
+                return {"ok": False, "rows": n, "head": prev, "broken_at": r["id"], "reason": "changed"}
+            prev, n, last_id = r["hash"], n + 1, r["id"]
+        if len(rows) < batch:
+            return {"ok": True, "rows": n, "head": prev, "broken_at": None, "reason": "", "anchor": anchor or None}
+
+
+def audit_guard(on=True, c=None) -> bool:
+    """Switch the append-only triggers on (normal) or off (retention, demo reset, restore). False when the database
+    user may not create triggers (recorded for Settings → Security)."""
+    own = c is None
+    c = c or connect()
+    try:
+        if MYSQL:
+            have = {r["n"] for r in _rows(c, "SELECT trigger_name AS n FROM information_schema.triggers WHERE trigger_schema=DATABASE() "
+                                             "AND event_object_table='audit'")}
+            for name, sql in _MYSQL_GUARD:
+                if on and name not in have:
+                    c.execute(sql)
+                elif not on and name in have:
+                    c.execute(f"DROP TRIGGER {name}")
+        else:
+            for sql in _SQLITE_GUARD:
+                if on:
+                    c.execute(sql)
+            if not on:
+                c.execute("DROP TRIGGER IF EXISTS audit_append_only_u")
+                c.execute("DROP TRIGGER IF EXISTS audit_append_only_d")
+        _guard_state.setdefault(tenancy.key(), {}).update(on=on, error="")
+        return True
+    except Exception as e:  # noqa: BLE001 — e.g. MySQL without the TRIGGER privilege: the hash chain still shows any change
+        log.warning("audit log guard not %s: %s", "set" if on else "lifted", e)
+        _guard_state.setdefault(tenancy.key(), {}).update(on=False, error=str(e)[:200])
+        return False
+    finally:
+        if own:
+            c.close()
+
+
+_guard_state: dict = {}         # company → {"on", "error"}
+
+
+def audit_guard_state() -> dict:
+    return dict(_guard_state.get(tenancy.key()) or {"on": False, "error": ""})
+
+
+@contextlib.contextmanager
+def audit_unguarded():
+    """Retention, a demo reset or a restore may delete audit rows; the triggers come back afterwards, whatever happens."""
+    audit_guard(False)
+    try:
+        yield
+    finally:
+        audit_guard(True)
+
+
+def audit_prune(before: str) -> int:
+    """Retention: delete audit rows older than `before`, oldest first, and keep the last deleted row's hash as the anchor
+    the remaining chain starts from."""
+    last = q1("SELECT id, hash FROM audit WHERE created_at < ? ORDER BY id DESC LIMIT 1", before)
+    if not last:
+        return 0
+    with audit_unguarded(), tx() as c:
+        n = c.execute("DELETE FROM audit WHERE id <= ?", (last["id"],)).rowcount
+        c.execute('INSERT OR REPLACE INTO settings("key", value) VALUES(\'audit_anchor\', ?)',
+                  (json.dumps({"id": last["id"], "hash": last["hash"], "at": now_s()}),))
+    return n
 
 
 def jload(s, default=None):

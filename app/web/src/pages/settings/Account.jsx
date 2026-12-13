@@ -1,8 +1,8 @@
 import { t } from "../../i18n.js";
 import { useState } from "react";
-import { LuLogOut, LuDownload, LuShield, LuPlaneTakeoff } from "react-icons/lu";
-import { api, downloadFile, fdate, go, setToken, toast, useApi, useApp } from "../../lib.jsx";
-import { Btn, ErrorBox, Field, Modal } from "../../ui.jsx";
+import { LuLogOut, LuDownload, LuShield, LuPlaneTakeoff, LuSmartphone, LuCopy, LuKeyRound } from "react-icons/lu";
+import { api, downloadFile, fdate, go, toast, useApi, useApp } from "../../lib.jsx";
+import { Btn, ErrorBox, Field, Modal, Pill, Spinner } from "../../ui.jsx";
 import { PrivacyModal } from "./Privacy.jsx";
 
 /* My account: change password (other devices are signed out) and sign out everywhere. Open to every role. */
@@ -19,13 +19,13 @@ export function AccountModal({ onClose }) {
     if (f.next !== f.again) { setErr(t("The two new passwords are not the same.")); return; }
     setBusy(true);
     try {
-      const r = await api("/api/auth/password", { method: "POST", body: { current: f.current, new: f.next } });
-      setToken(r.token); refresh(); toast(t("Password changed — other devices were signed out")); onClose();
+      await api("/api/auth/password", { method: "POST", body: { current: f.current, new: f.next } });   // the server renews the session cookie
+      refresh(); toast(t("Password changed — other devices were signed out")); onClose();
     } catch (e) { setErr(e.message); }
     setBusy(false);
   };
   const everywhere = async () => {
-    try { await api("/api/auth/logout", { method: "POST", body: { everywhere: true } }); setToken(null); go("/home"); window.location.reload(); }
+    try { await api("/api/auth/logout", { method: "POST", body: { everywhere: true } }); go("/home"); window.location.reload(); }
     catch (e) { toast(e.message, "bad"); }
   };
   return (
@@ -40,6 +40,7 @@ export function AccountModal({ onClose }) {
           <Field label={t("New password again")}><input type="password" value={f.again} onChange={set("again")} autoComplete="new-password" /></Field>
         </div>)}
       <ErrorBox error={err} />
+      <TwoStep />
       {me.user.role !== "employee" && <Away />}
       <div className="row gap wrap mt">
         <Btn size="sm" icon={LuDownload} onClick={() => downloadFile("/api/me/data", "infraflow-my-data.json").catch((e) => toast(e.message, "bad"))}>{t("Download my data")}</Btn>
@@ -83,5 +84,125 @@ function Away() {
         {away && <Btn size="sm" onClick={() => save(true)}>{t("I'm back")}</Btn>}
       </div>
     </div>
+  );
+}
+
+/* Two-step sign-in: after the password, a 6-digit code from an authenticator app (Google Authenticator, Microsoft
+   Authenticator, 1Password …). Set up with a QR code; ten single-use recovery codes for a lost phone. */
+function TwoStep() {
+  const { data, loading, reload } = useApi("/api/auth/2fa");
+  const [setup, setSetup] = useState(false);
+  const [ask, setAsk] = useState(null);                 // "off" | "codes": confirm with the password
+  const [codes, setCodes] = useState(null);
+  if (loading || !data) return <div className="twostep"><Spinner /></div>;
+  return (
+    <div className="twostep">
+      <h4><LuSmartphone /> {t("Two-step sign-in")} {data.enabled ? <Pill kind="ok">{t("on")}</Pill> : <Pill>{t("off")}</Pill>}
+        {data.required && <Pill kind="info">{t("required for your role")}</Pill>}</h4>
+      {data.demo_account ? <p className="small muted">{t("Demo accounts are shared by every visitor, so two-step sign-in is switched off for them. In a real pilot everyone turns it on here.")}</p>
+        : data.enabled ? (
+          <>
+            <p className="small">{t("After your password, sign-in asks for the code from your authenticator app. {n} recovery codes left.", { n: data.recovery_left })}</p>
+            <div className="row gap wrap">
+              <Btn size="sm" icon={LuKeyRound} onClick={() => setAsk("codes")}>{t("New recovery codes")}</Btn>
+              {!data.required && <Btn size="sm" kind="ghost-bad" onClick={() => setAsk("off")}>{t("Turn off")}</Btn>}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="small muted">{t("Protects your account even if your password leaks: signing in also needs a code from your phone.")}</p>
+            <Btn size="sm" kind="primary" icon={LuSmartphone} onClick={() => setSetup(true)}>{t("Set up two-step sign-in")}</Btn>
+          </>
+        )}
+      {setup && <Modal title={t("Set up two-step sign-in")} onClose={() => { setSetup(false); reload(); }}>
+        <MfaSetup onDone={() => { setSetup(false); reload(); }} />
+      </Modal>}
+      {ask && <ConfirmPassword kind={ask} onClose={() => setAsk(null)} onDone={(r) => { setAsk(null); reload(); if (r && r.recovery_codes) setCodes(r.recovery_codes); }} />}
+      {codes && <Modal title={t("New recovery codes")} onClose={() => setCodes(null)} footer={<Btn kind="primary" onClick={() => setCodes(null)}>{t("Done")}</Btn>}>
+        <RecoveryCodes codes={codes} />
+      </Modal>}
+    </div>
+  );
+}
+
+function ConfirmPassword({ kind, onClose, onDone }) {
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const go2 = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api(kind === "off" ? "/api/auth/2fa/disable" : "/api/auth/2fa/recovery", { method: "POST", body: { password: pw } });
+      if (kind === "off") toast(t("Two-step sign-in is off"));
+      onDone(r);
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  return (
+    <Modal title={kind === "off" ? t("Turn off two-step sign-in?") : t("New recovery codes")} onClose={onClose}
+      footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind={kind === "off" ? "ghost-bad" : "primary"} loading={busy} disabled={!pw} onClick={go2}>{t("Confirm")}</Btn></>}>
+      <p>{kind === "off" ? t("Signing in will need only your password again.") : t("The old recovery codes stop working.")}</p>
+      <Field label={t("Current password")}><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" autoFocus /></Field>
+      <ErrorBox error={err} />
+    </Modal>
+  );
+}
+
+export function RecoveryCodes({ codes }) {
+  const text = codes.join("\n");
+  return (
+    <>
+      <p>{t("Keep these recovery codes somewhere safe (a password manager or on paper). Each one signs you in once if you lose your phone. They are shown only now.")}</p>
+      <ol className="recovery-codes">{codes.map((c) => <li key={c}><code>{c}</code></li>)}</ol>
+      <div className="row gap">
+        <Btn size="sm" icon={LuCopy} onClick={() => navigator.clipboard?.writeText(text).then(() => toast(t("Copied")))}>{t("Copy")}</Btn>
+        <Btn size="sm" icon={LuDownload} onClick={() => {
+          const url = URL.createObjectURL(new Blob([`InfraFlow AI — ${t("recovery codes")}\n\n${text}\n`], { type: "text/plain" }));
+          const a = Object.assign(document.createElement("a"), { href: url, download: "infraflow-recovery-codes.txt" });
+          document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }}>{t("Download")}</Btn>
+      </div>
+    </>
+  );
+}
+
+/* The set-up itself (also shown at sign-in when the role requires it): scan → type the code → keep the recovery codes. */
+export function MfaSetup({ onDone }) {
+  const [s, setS] = useState(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState(null);
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const start = async () => { setErr(null); try { setS(await api("/api/auth/2fa/setup", { method: "POST", body: {} })); } catch (e) { setErr(e.message); } };
+  const confirm = async (e) => {
+    e && e.preventDefault();
+    setBusy(true); setErr(null);
+    try { const r = await api("/api/auth/2fa/enable", { method: "POST", body: { code } }); setCodes(r.recovery_codes); toast(t("Two-step sign-in is on")); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  if (codes) return <><RecoveryCodes codes={codes} /><div className="row mt"><span className="grow" /><Btn kind="primary" onClick={onDone}>{t("I saved them — continue")}</Btn></div></>;
+  if (!s) return (
+    <>
+      <ol className="steps-plain">
+        <li>{t("Install an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password …).")}</li>
+        <li>{t("Scan the QR code that appears next.")}</li>
+        <li>{t("Type the 6-digit code the app shows.")}</li>
+      </ol>
+      <ErrorBox error={err} />
+      <Btn kind="primary" icon={LuSmartphone} onClick={start}>{t("Show the QR code")}</Btn>
+    </>
+  );
+  return (
+    <form onSubmit={confirm} className="mfa-setup">
+      <img src={s.qr} alt={t("QR code for the authenticator app")} className="mfa-qr" width="200" height="200" />
+      <div>
+        <p className="small">{t("Scan this with the authenticator app. No camera? Add an account by hand with this key:")}</p>
+        <p className="mfa-key"><code>{s.secret}</code></p>
+        <Field label={t("6-digit code from the app")}><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code"
+          maxLength={7} placeholder="123456" autoFocus /></Field>
+        <ErrorBox error={err} />
+        <Btn kind="primary" type="submit" loading={busy} disabled={code.replace(/\D/g, "").length !== 6}>{t("Turn on")}</Btn>
+      </div>
+    </form>
   );
 }

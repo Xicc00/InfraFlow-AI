@@ -1,31 +1,64 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { getLang, t as tr } from "./i18n.js";
+import { getLang, t as tr, tm } from "./i18n.js";
 
-/* ---------------- API ---------------- */
-const TOKEN_KEY = "infraflow-token";
-export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
-export const setToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } };
+/* ---------------- API ----------------
+   The session lives in an HttpOnly cookie the server sets at sign-in: no script (and so no injected script) can read it.
+   Every request names the app (X-Requested-With), which the server requires for changes made with that cookie (CSRF). */
+const HEADERS = { "X-Requested-With": "InfraFlow" };
+try { localStorage.removeItem("infraflow-token"); } catch { /* tokens of older versions are not kept in the browser */ }
 
 export async function api(path, { method = "GET", body } = {}) {
-  const t = getToken();
   let r;
   try {
-    r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Lang": getLang(), ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+    r = await fetch(path, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Lang": getLang(), ...HEADERS },
       body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw Object.assign(new Error(tr("Cannot reach the server. Check your connection.")), { status: 0 });
   }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
-  if (r.status === 401 && path !== "/api/auth/login") { setToken(null); window.dispatchEvent(new Event("infraflow:logout")); }
+  if (r.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("infraflow:logout"));
+  if (r.status === 403 && data && data.mfa_setup_required) window.dispatchEvent(new Event("infraflow:mfa-setup"));
+  if (r.status === 402 && data && data.billing_blocked) window.dispatchEvent(new Event("infraflow:paused"));   // the subscription ended meanwhile
   if (!r.ok) throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data });
   return data;
 }
 
+/* A server-sent event stream from a POST (Ask AI): onEvent(kind, data) for each event. Resolves with the "done" data;
+   rejects when the stream breaks, so the caller can fall back to the one-piece endpoint. */
+export async function apiStream(path, body, onEvent) {
+  const r = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "text/event-stream",
+    "X-Lang": getLang(), ...HEADERS }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body || !(r.headers.get("content-type") || "").startsWith("text/event-stream")) {
+    let data = null;
+    try { data = await r.json(); } catch { /* not JSON */ }
+    throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data, http: true });
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", done = null;
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const kind = (block.match(/^event: (.*)$/m) || [])[1] || "message";
+      const raw = (block.match(/^data: (.*)$/m) || [])[1];
+      const data = raw ? JSON.parse(raw) : null;
+      if (kind === "error") throw new Error(data?.error || "stream error");
+      if (kind === "done") done = data;
+      onEvent(kind, data);
+    }
+  }
+  if (!done) throw new Error("stream ended early");
+  return done;
+}
+
 /* Download a file from an authenticated endpoint (CSV exports, backups, my data). */
 export async function downloadFile(path, filename) {
-  const tk = getToken();
-  const r = await fetch(path, { headers: { "X-Lang": getLang(), ...(tk ? { Authorization: `Bearer ${tk}` } : {}) } });
+  const r = await fetch(path, { credentials: "same-origin", headers: { "X-Lang": getLang(), ...HEADERS } });
   if (!r.ok) {
     let msg = tr("Download failed ({code})", { code: r.status });
     try { const j = await r.json(); if (j.error) msg = tr(j.error); } catch { /* not JSON */ }
@@ -83,7 +116,7 @@ export function Toaster() {
 }
 
 /* ---------------- formatting ---------------- */
-export const krw = (n) => `₩${Math.round(n || 0).toLocaleString("en-US")}`;
+export const krw = (n) => { const v = Math.round(n || 0); return `${v < 0 ? "−" : ""}₩${Math.abs(v).toLocaleString("en-US")}`; };   // −₩34,000, not ₩-34,000
 export const num = (n, d = 0) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function fdate(s, withYear = false) {
@@ -106,7 +139,7 @@ export function ago(s) {
   const d = Math.round(h / 24);
   return d < 14 ? tr("{n}d ago", { n: d }) : fdate(s);
 }
-export const ROLE_LABEL = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
+export const ROLE_LABEL = { employee: tm("Employee"), manager: tm("Manager"), admin: tm("Admin desk"), executive: tm("Executive"), finance: tm("Finance"), auditor: tm("Auditor") };
 export const REC = {
   approve: { label: "Approve", cls: "ok", text: "All lines pass the policy checks." },
   review: { label: "Review", cls: "warn", text: "Within policy except the warnings below." },

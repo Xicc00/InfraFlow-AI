@@ -4,11 +4,11 @@ import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } 
 import { installFx } from "./fx.js";
 import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
-  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight,
+  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone,
 } from "react-icons/lu";
-import { api, AppCtx, getToken, go, ROLE_LABEL, setToken, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
+import { api, AppCtx, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
-import { Btn, ErrorBox, Seal, Spinner } from "./ui.jsx";
+import { Btn, ErrorBox, Modal, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
 import Ask from "./pages/Ask.jsx";
 import Receipts from "./pages/receipts/index.js";
@@ -20,24 +20,29 @@ import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
 import Settings from "./pages/Settings.jsx";
 import Payments from "./pages/Payments.jsx";
-import { AccountModal } from "./pages/settings/Account.jsx";
+import { AccountModal, MfaSetup } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
 import Pet from "./pet/Pet.jsx";
+import Signup from "./pages/Signup.jsx";
+import BillingCard from "./pages/settings/BillingCard.jsx";
+import { PlanCard } from "./pages/settings/SystemCards.jsx";
 
 const NAV = [
   { group: "Workspace", items: [
     ["home", "Home", LuHouse], ["ask", "Ask AI", LuMessagesSquare], ["receipts", "Receipts", LuReceipt, "inbox"],
     ["reports", "Reports", LuFileText, "decisions"], ["requests", "My requests", LuInbox, "answers"]] },
-  { group: "Approve", roles: ["manager", "executive", "admin"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
+  { group: "Approve", roles: ["manager", "executive", "admin", "finance"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
   { group: "Admin desk", roles: ["admin"], items: [["desk", "Tickets", LuInbox, "tickets"], ["knowledge", "Knowledge base", LuBookOpen],
     ["quality", "Answer quality", LuShieldCheck, "review"]] },
-  { group: "Management", roles: ["admin", "executive", "manager"], items: [["insights", "Insights", LuChartColumn],
-    ["payments", "Payments", LuBanknote, "payments", ["admin", "executive"]], ["settings", "Settings", LuSettings, null, ["admin", "executive"]]] },
+  { group: "Management", roles: ["admin", "executive", "manager", "finance", "auditor"], items: [["insights", "Insights", LuChartColumn],
+    ["payments", "Payments", LuBanknote, "payments", "finance_view"], ["settings", "Settings", LuSettings, null, ["admin", "executive", "auditor"]]] },
 ];
-const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights" };
+const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights" };
+/* Who sees Payments follows the server's separation of duties (config.duties.finance_view). */
+const roleOk = (allowed, role, duties) => !allowed || (allowed === "finance_view" ? (duties?.finance_view || ["admin", "executive", "finance", "auditor"]) : allowed).includes(role);
 /* Pages a role may open: the same list the sidebar shows. A typed URL for any other page goes to the role's start page. */
-const pagesFor = (role) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
-  .flatMap((g) => g.items.filter((it) => !it[4] || it[4].includes(role)).map((it) => it[0]))]);
+const pagesFor = (role, duties) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
+  .flatMap((g) => g.items.filter((it) => roleOk(it[4], role, duties)).map((it) => it[0]))]);
 function Redirect({ to }) { useEffect(() => { go(to); }, [to]); return null; }
 
 /* A page that fails to render shows a message in its own area; the menu and the rest of the app keep working. */
@@ -83,17 +88,34 @@ function Logo({ light }) {
   return <div className={`logo ${light ? "light" : ""}`}><Mark /><span>InfraFlow</span><i className="ai-tag">AI</i></div>;
 }
 
+const SSO_ERROR = { no_account: "There is no InfraFlow account for this address yet. Ask the Admin desk to add you.",
+  domain: "This sign-in is only for the company's own e-mail addresses.", inactive: "This account is deactivated. Ask the Admin desk.",
+  expired: "The sign-in took too long. Try again.", denied: "The sign-in was cancelled.", plan: "The plan's limit of people is reached. Ask the Admin desk.",
+  other: "Single sign-on did not work. Try again, or ask the Admin desk." };
+
 function Login({ config, onLogin, lang, onLang }) {
   const [privacy, setPrivacy] = useState(false);
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [mfa, setMfa] = useState(null);                  // { ticket } after a right password, when two-step sign-in is on
+  const [code, setCode] = useState("");
+  const ssoErr = new URLSearchParams(window.location.search).get("sso_error");   // the identity provider sent the browser back with a problem
   const submit = async (e, em = email, p = pw) => {
     e && e.preventDefault();
     setBusy(em || "form"); setErr(null);
-    try { const r = await api("/api/auth/login", { method: "POST", body: { email: em, password: p } }); onLogin(r); }
-    catch (x) { setErr(x.message); setBusy(null); }
+    try {
+      const r = await api("/api/auth/login", { method: "POST", body: { email: em, password: p } });
+      if (r.mfa_required) { setMfa({ ticket: r.mfa_ticket }); setCode(""); setBusy(null); return; }
+      onLogin(r);
+    } catch (x) { setErr(x.message); setBusy(null); }
+  };
+  const submitCode = async (e) => {
+    e.preventDefault();
+    setBusy("code"); setErr(null);
+    try { onLogin(await api("/api/auth/mfa", { method: "POST", body: { ticket: mfa.ticket, code } })); }
+    catch (x) { setErr(x.message); setBusy(null); if (x.status === 401 && /took too long/.test(x.data?.error || "")) setMfa(null); }
   };
   return (
     <div className="login">
@@ -120,14 +142,29 @@ function Login({ config, onLogin, lang, onLang }) {
       </div>
       <div className="login-form">
         <div className="login-lang"><LangSwitch lang={lang} onChange={onLang} /></div>
+        {mfa ? (
+          <form onSubmit={submitCode} className="card card-b">
+            <h2><LuSmartphone /> {t("Two-step sign-in")}</h2>
+            <p className="small muted">{t("Enter the 6-digit code from your authenticator app. Lost your phone? Type one of your recovery codes instead.")}</p>
+            <label className="field"><span className="lbl">{t("Code")}</span><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code"
+              inputMode="text" maxLength={14} placeholder="123456" autoFocus required /></label>
+            <ErrorBox error={err} />
+            <Btn kind="primary" type="submit" loading={busy === "code"}>{t("Verify")}</Btn>
+            <button type="button" className="link small" onClick={() => { setMfa(null); setErr(null); setPw(""); }}>{t("Back")}</button>
+          </form>
+        ) : (
         <form onSubmit={submit} className="card card-b">
           <h2>{t("Sign in")}</h2>
+          {config.sso?.enabled && <>
+            <a className="btn primary sso-btn" href="/api/auth/sso/start"><LuKeyRound /> {t("Sign in with {name}", { name: t(config.sso.label) })}</a>
+            {ssoErr && <p className="bad-c small">{t(SSO_ERROR[ssoErr] || SSO_ERROR.other)}</p>}
+            <div className="or"><span>{t(config.sso.sso_only ? "Admins only:" : "or")}</span></div></>}
           <label className="field"><span className="lbl">{t("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
           <label className="field"><span className="lbl">{t("Password")}</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
           <ErrorBox error={err} />
           <Btn kind="primary" type="submit" loading={busy === "form"}>{t("Sign in")}</Btn>
-        </form>
-        {config.demo_mode && config.demo_accounts.length > 0 && (
+        </form>)}
+        {!mfa && config.demo_mode && config.demo_accounts.length > 0 && (
           <div className="demo-accounts">
             <p className="muted small"><LuSparkles /> {tj("Demo — one click to sign in as a role (password {pw})", { pw: <code key="pw">{config.demo_password}</code> })}</p>
             {config.demo_accounts.map((a) => (
@@ -148,7 +185,7 @@ function Login({ config, onLogin, lang, onLang }) {
 }
 
 function Sidebar({ open, onClose }) {
-  const { me, page, logout, lang, changeLang } = useApp();
+  const { me, page, logout, lang, changeLang, config } = useApp();
   const u = me.user;
   const nav = useRef(null);
   const [ind, setInd] = useState(null);
@@ -173,7 +210,7 @@ function Sidebar({ open, onClose }) {
           {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
             <div key={g.group} className="nav-g">
               <div className="nav-h">{t(g.group)}</div>
-              {g.items.filter((it) => !it[4] || it[4].includes(u.role)).map(([k, label, I, badge]) => (
+              {g.items.filter((it) => roleOk(it[4], u.role, config.duties)).map(([k, label, I, badge]) => (
                 <a key={k} href={`#/${k}`} className={page === k ? "on" : ""} onClick={onClose}>
                   <I /><span>{t(label)}</span>{badge && me.badges[badge] ? <span className="badge">{me.badges[badge]}</span> : null}
                 </a>
@@ -198,6 +235,19 @@ function Sidebar({ open, onClose }) {
   );
 }
 
+/* A company whose subscription has ended (several companies on one server): admins can pay and take the data out,
+   everyone else sees who to ask. Nothing has been deleted. */
+function Paused({ admin, name, onLogout }) {
+  return (
+    <div className="paused">
+      <div className="row between"><Logo /><Btn kind="ghost" icon={LuLogOut} onClick={onLogout}>{t("Sign out")}</Btn></div>
+      <h1>{t("{name}'s InfraFlow AI is paused", { name })}</h1>
+      <p>{admin ? t("The subscription has ended or a payment is overdue. Choose a plan and pay below; everything is back at once. The data is kept and backups can be downloaded under Settings.")
+        : t("The subscription has ended or a payment is overdue. Your administrator can renew it; nothing has been deleted.")}</p>
+      {admin && <><BillingCard /><PlanCard /></>}
+    </div>);
+}
+
 function App() {
   const [config, setConfig] = useState(null);
   const [me, setMe] = useState(null);
@@ -215,8 +265,7 @@ function App() {
   const route = useRoute();
   const changeLang = (l) => { applyLang(l); setLang(l); api("/api/config").then(setConfig).catch(() => {}); };
 
-  const refresh = useCallback(async () => {
-    if (!getToken()) { setMe(false); return; }
+  const refresh = useCallback(async () => {       // the session is an HttpOnly cookie: /api/me says whether there is one
     try { setMe(await api("/api/me")); } catch (e) { if (e.status === 401) setMe(false); else setErr(e.message); }
   }, []);
   useEffect(() => {
@@ -224,19 +273,33 @@ function App() {
     refresh();
     const out = () => setMe(false);
     window.addEventListener("infraflow:logout", out);
-    return () => window.removeEventListener("infraflow:logout", out);
+    window.addEventListener("infraflow:mfa-setup", refresh);
+    const paused = () => api("/api/config").then(setConfig).catch(() => {});
+    window.addEventListener("infraflow:paused", paused);
+    return () => { window.removeEventListener("infraflow:logout", out); window.removeEventListener("infraflow:mfa-setup", refresh);
+      window.removeEventListener("infraflow:paused", paused); };
   }, [refresh]);
   useEffect(() => { if (me) refresh(); }, [route.path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
+  if (config?.site === "signup") return <><Signup config={config} lang={lang} logo={<Logo light />} switcher={<LangSwitch lang={lang} onChange={changeLang} />} /><Toaster /></>;
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
-  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { setToken(r.token); go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" /><Toaster /></>;
+  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
 
-  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}); setToken(null); setMe(false); go("/home"); };
+  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
   const Page = PAGES[route.page] || Home;
-  const allowed = pagesFor(me.user.role).has(route.page);
+  const allowed = pagesFor(me.user.role, config.duties).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
+  // REQUIRE_2FA: this role signs in with a code from an authenticator app — set it up before anything else
+  const blocked = me.user.mfa_setup_required;          // nothing else opens until it is set up (the server refuses it too)
+  const mfaGate = !me.user.privacy_required && blocked && (
+    <Modal title={t("Set up two-step sign-in")} onClose={() => {}} footer={<Btn icon={LuLogOut} onClick={logout}>{t("Sign out")}</Btn>}>
+      <p>{t("Your role handles approvals, payments or settings, so signing in needs a code from your phone as well as your password.")}</p>
+      <MfaSetup onDone={refresh} />
+    </Modal>);
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
+  const tenant = config.tenant;
+  if (tenant?.blocked) return <AppCtx.Provider value={ctx}><Paused admin={me.user.role === "admin"} name={config.company} onLogout={logout} /><Toaster /></AppCtx.Provider>;
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
@@ -247,15 +310,19 @@ function App() {
             <Logo />
             <span />
           </div>
+          {tenant?.state === "past_due" && <div className="bill-banner" role="status">{me.user.role === "admin"
+            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings">{t("Settings → Plan & usage")}</a></>
+            : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
-            <div className="page-in" key={route.path}>{!allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
+            <div className="page-in" key={route.path}>{blocked ? null : !allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
               <PageBoundary>{route.page === "reports" && route.id ? (route.sub === "print" ? <ReportPrint id={route.id} /> : <ReportDetail id={route.id} />) : <Page />}</PageBoundary>)}</div>
           </div>
         </main>
       </div>
       {privacyGate}
-      {!(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} />}
+      {mfaGate}
+      {!blocked && !(route.page === "reports" && route.sub === "print") && <Pet key={me.user.id} user={me.user} page={route.page} aiOn={me.ai.active !== "offline"} character={config.assistant} />}
       <Toaster />
     </AppCtx.Provider>
   );

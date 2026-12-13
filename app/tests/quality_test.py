@@ -73,7 +73,8 @@ def flow():
 
 
 def main():
-    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "offline", "DEMO_MODE": "true", "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "",
+    env = {**os.environ, "DATA_DIR": tempfile.mkdtemp(), "AI_PROVIDER": "offline", "DEMO_MODE": "true", "DEMO_LOCKS": "false",   # switches the policy off
+           "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "",
            "OPENAI_BASE_URL": "", "EMBED_PROVIDER": "off"}
     srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "infraflow.main:app", "--port", str(st.PORT), "--log-level", "warning"], cwd=st.APP, env=env)
     try:

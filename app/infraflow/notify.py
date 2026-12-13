@@ -10,11 +10,10 @@ import json
 import logging
 import smtplib
 import ssl
-import threading
 from email.message import EmailMessage
 from email.utils import formataddr
 
-from . import config, db, i18n
+from . import config, db, i18n, tenancy
 
 log = logging.getLogger("infraflow.notify")
 SILENT = {"on": False}            # the demo seed writes history without notifications
@@ -96,6 +95,14 @@ T = {
                   {"en": "{name} is away until {until}. Their approvals come to you (대결, §3.3); {n} are waiting now.",
                    "ko": "{name}님이 {until}까지 부재 중입니다. 결재가 귀하에게 옵니다 (대결, §3.3). 현재 {n}건 대기 중입니다.",
                    "zh": "{name} 在 {until} 前不在岗，其审批将转给你（代批，§3.3）；目前有 {n} 件待批。"}),
+    "card_missing": ({"en": "Corporate-card payments without a receipt: {n}", "ko": "영수증 없는 법인카드 결제: {n}건", "zh": "没有收据的公司卡付款：{n} 笔"},
+                     {"en": "The card statement for {period} has {n} payment(s) on your corporate card with no receipt in InfraFlow yet. Please add the receipts (§13).",
+                      "ko": "{period} 카드 명세서에 귀하의 법인카드 결제 {n}건이 아직 InfraFlow에 영수증이 없습니다. 영수증을 올려 주세요 (§13).",
+                      "zh": "{period} 的信用卡账单中，你的公司卡有 {n} 笔付款还没有在 InfraFlow 中提交收据。请补交收据（§13）。"}),
+    "system_alert": ({"en": "System alert: {check}", "ko": "시스템 경고: {check}", "zh": "系统警报：{check}"},
+                     {"en": "{detail} Settings → Security and Scheduled jobs show the details.",
+                      "ko": "{detail} 설정 → 보안 및 예약 작업에서 자세한 내용을 확인하세요.",
+                      "zh": "{detail} 详情见 设置 → 安全 和 定时任务。"}),
     "test": ({"en": "InfraFlow AI test e-mail", "ko": "InfraFlow AI 테스트 메일", "zh": "InfraFlow AI 测试邮件"},
              {"en": "E-mail notifications work.", "ko": "메일 알림이 작동합니다.", "zh": "邮件通知工作正常。"}),
 }
@@ -157,7 +164,9 @@ def send(user_id, kind, link="", at=None, **vals):
         nid = db.insert("notifications", user_id=u["id"], kind=kind, subject=subject, body=text, link=link, email=u["email"],
                         status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
-            threading.Thread(target=_deliver, args=(nid,), daemon=True).start()
+            tenancy.spawn(_deliver, nid)
+        from . import chat
+        chat.push_async(nid)                                # and to Slack / Teams / KakaoWork, when the person is there
         return nid
     except Exception:  # a notification must never break the business action
         log.exception("notification failed")
@@ -172,8 +181,9 @@ def _deliver(nid):
     msg["Subject"] = n["subject"]
     msg["From"] = formataddr((config.SMTP_FROM_NAME, config.SMTP_FROM))
     msg["To"] = n["email"]
-    link = f"\n\n{config.APP_URL.rstrip('/')}/#{n['link']}" if config.APP_URL and n["link"] else ""
-    msg.set_content(f"{n['body']}{link}\n\n— InfraFlow AI · {config.COMPANY}")
+    base = tenancy.app_url()
+    link = f"\n\n{base}/#{n['link']}" if base and n["link"] else ""
+    msg.set_content(f"{n['body']}{link}\n\n— InfraFlow AI · {tenancy.company()}")
     try:
         if config.SMTP_SECURITY == "ssl":
             s = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15, context=ssl.create_default_context())
@@ -222,7 +232,11 @@ def status():
 
 
 def finance_team():
-    """Who checks and pays approved reports (§3.5): the Admin desk and the Finance Director."""
-    ids = [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' AND active=1")]
+    """Who checks and pays approved reports (§3.5): Finance staff (with separation of duties) or the Admin desk, and the
+    Finance Director."""
+    from . import config
+    ids = [u["id"] for u in db.q("SELECT id FROM users WHERE role='finance' AND active=1")]
+    if not config.SEPARATE_DUTIES or not ids:
+        ids += [u["id"] for u in db.q("SELECT id FROM users WHERE role='admin' AND active=1")]
     fd = db.get_setting("finance_director_id")
     return list(dict.fromkeys(ids + ([fd] if fd else [])))

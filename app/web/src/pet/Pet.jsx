@@ -5,6 +5,7 @@
    Character and animations: dsh-pet (CC BY-NC-SA 4.0) — see infraflow/pet/LICENSE.md. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { LuBot } from "react-icons/lu";
 import { getLang, t } from "../i18n.js";
 import { api, go } from "../lib.jsx";
 import PetEngine from "./engine.js";
@@ -27,7 +28,41 @@ function readPrefs() {
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { return def; }
 }
 
-export default function Pet({ user, page = "home", aiOn = false }) {
+/* ASSISTANT_CHARACTER=simple (any commercial installation): the same chat and tasks behind a plain button — the
+   dsh-pet artwork is licensed for non-commercial use only and is then neither shown nor served. */
+export default function Pet({ character = "flower", ...props }) {
+  return character === "simple" ? <SimpleAssistant {...props} /> : <Flower {...props} />;
+}
+
+function SimpleAssistant({ user, page = "home", aiOn = false }) {
+  const [panel, setPanel] = useState(null);
+  const [status, setStatus] = useState(null);
+  const engine = useRef(null);
+  const loadStatus = useCallback(async () => {
+    if (!user || document.hidden) return;
+    try { setStatus(await api("/api/pet/status")); } catch { /* offline: keep the last status */ }
+  }, [user]);
+  useEffect(() => { loadStatus(); }, [page, user && user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const i = setInterval(loadStatus, 60000); return () => clearInterval(i); }, [loadStatus]);
+  useEffect(() => {                       // room under the last buttons of a page, so the corner button never covers them
+    if (!user) return undefined;
+    document.body.classList.add("with-assistant");
+    return () => document.body.classList.remove("with-assistant");
+  }, [user]);
+  if (!user) return null;
+  const n = status ? status.suggestions.length : 0;
+  return (
+    <>
+      {!panel && <button type="button" className="assistant-btn" onClick={() => setPanel(n ? "tasks" : "chat")}
+        aria-label={t("Open the assistant")} title={t("Open the assistant")}><LuBot />{n > 0 && <em>{n}</em>}</button>}
+      {panel && createPortal(
+        <PetPanel tab={panel} setTab={setPanel} onClose={() => setPanel(null)} user={user} page={page} aiOn={aiOn} status={status}
+          reload={loadStatus} engine={engine} rightHalf anchor={null} onMenu={null} simple lang={getLang()} />, document.body)}
+    </>
+  );
+}
+
+function Flower({ user, page = "home", aiOn = false }) {
   const [prefs, setPrefsState] = useState(readPrefs);
   const [bubble, setBubble] = useState(null);           // { text, action?: { label, run } }
   const [panel, setPanel] = useState(null);             // null | "chat" | "tasks"
@@ -96,6 +131,12 @@ export default function Pet({ user, page = "home", aiOn = false }) {
     return () => { clearTimeout(greetT); document.removeEventListener("visibilitychange", vis); e.destroy(); eng.current = null; };
   }, [prefs.hidden, user && user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {                       // room under the last buttons of a page (Reject, Return, Save…) to scroll them above her
+    if (prefs.hidden) return undefined;
+    const cls = `with-pet-${prefs.size || "m"}`;
+    document.body.classList.add(cls);
+    return () => document.body.classList.remove(cls);
+  }, [prefs.hidden, prefs.size]);
   useEffect(() => { if (eng.current) eng.current.setScale(SIZES[prefs.size] || SIZES.m); }, [prefs.size]);
   useEffect(() => { if (eng.current) eng.current.setCalm(prefs.calm); }, [prefs.calm]);
   useEffect(() => { if (eng.current) eng.current.setPanelOpen(!!panel); if (panel) setBubble(null); }, [panel]);

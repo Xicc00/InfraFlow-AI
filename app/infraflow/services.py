@@ -39,11 +39,48 @@ def clean_payment(p):
     return p if p in rules.PAYMENTS else "personal"
 
 
+def receipt_read(receipt_hash):
+    """The fields the AI (or the PDF text) read from this receipt, if it was read: the base for "changed after reading"."""
+    if not receipt_hash:
+        return None
+    r = db.q1("SELECT fields FROM ocr_reads WHERE receipt_hash=?", receipt_hash)
+    return db.jload(r["fields"], None) if r else None
+
+
 def compute_checks(fields, extra, user_id, receipt, receipt_hash, report=None, exclude_id=None, today=None, payment="personal"):
     others = db.q("SELECT id,merchant,date,amount,receipt_hash FROM expenses WHERE user_id=? AND id IS NOT ?", user_id, exclude_id)
-    return rules.check_expense(fields, extra or {}, today or db.today(),
-                               has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
-                               others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment))
+    out = rules.check_expense(fields, extra or {}, today or db.today(),
+                              has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
+                              others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment),
+                              read=receipt_read(receipt_hash))
+    return out + finance_checks(fields, extra or {}, user_id, clean_payment(payment), exclude_id)
+
+
+def finance_checks(f, extra, user_id, payment, expense_id=None):
+    """The card statement match (cards.py) and the receipt's business registration number and VAT (biz.py, ledger.py)."""
+    from . import biz, cards, ledger
+    out = []
+    if db.val("SELECT COUNT(*) FROM corporate_cards WHERE active=1"):
+        try:
+            nf = {"date": f.get("date"), "total": float(f.get("total") or 0), "currency": (f.get("currency") or "KRW").upper(), "merchant": f.get("merchant")}
+            kind, tx = cards.match(user_id, nf, payment, expense_id)
+            item = rules.card_item(kind, tx, nf)
+            if item:
+                out.append(item)
+        except (TypeError, ValueError):
+            pass
+    no = biz.digits(extra.get("bizNo"))
+    if no and (f.get("currency") or "KRW").upper() == "KRW":
+        ok = biz.valid(no)
+        st = biz.status(no) if ok else None
+        vat = None
+        if ok and not (st and (st["status"] != "open" or st["tax"] not in biz.VAT_SPLIT_TAX)):
+            u = db.q1("SELECT d.kind FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?", user_id) or {}
+            m = ledger.mapping().get((f.get("category") or "Other", u.get("kind") or "sga")) or {}
+            krw = rules.to_krw(f.get("total") or 0, "KRW", f.get("date")) or 0
+            vat = biz.vat_split(krw, extra.get("vat")) if m.get("vat") else None
+        out += rules.biz_items(no, ok, st, vat)
+    return out
 
 
 def save_expense(user, fields, extra, receipt=None, receipt_hash=None, source="Manual entry", report=None, created_at=None, log=True, csat=None,
@@ -85,22 +122,63 @@ def report_expenses(rid):
 def precheck(report, today=None, submitted_on=None):
     from . import trips                                    # local import: trips uses services
     return rules.check_report(report, report_expenses(report["id"]), today or db.today(), submitted_on=submitted_on,
-                              trip=trips.by_code(report.get("preapproval")))
+                              trip=trips.by_code(report.get("preapproval")), cosign=cost_center_owner(report))
 
 
-def next_code():
-    n = db.val("SELECT COUNT(*) FROM reports") or 0
+def cost_center_owner(report):
+    """A report charged to another department's cost center, or to a project's (Settings → Cost centers), is co-signed by
+    that cost center's owner: the project owner, or the other department's head (its manager when it has no head)."""
+    cc = (report.get("cost_center") or "").strip().upper()
+    if not cc:
+        return None
+    own = db.q1("SELECT cost_center FROM departments WHERE id=?", report.get("department_id")) or {}
+    if cc == (own.get("cost_center") or "").strip().upper():
+        return None
+    p = db.q1("""SELECT c.code, c.name, c.owner_id, u.name AS owner FROM cost_centers c JOIN users u ON u.id=c.owner_id AND u.active=1
+                 WHERE c.code=? AND c.active=1""", cc)
+    if p:
+        return {"code": cc, "unit": p["name"] or cc, "owner_id": p["owner_id"], "owner": p["owner"]}
+    d = db.q1("""SELECT d.name, u.id AS uid, u.name AS owner FROM departments d JOIN users u ON u.id=COALESCE(d.head_id, d.manager_id) AND u.active=1
+                 WHERE UPPER(d.cost_center)=?""", cc)
+    if d:
+        return {"code": cc, "unit": d["name"], "owner_id": d["uid"], "owner": d["owner"]}
+    return None
+
+
+def next_code(conn=None):
+    """The next report number (TR-YYYY-NNN). new_report passes its transaction's connection, so two people starting a
+    report at the same moment cannot read the same free number."""
+    def first(sql, *p):
+        if conn is None:
+            return db.q1(sql, *p)
+        cur = conn.execute(sql, p)
+        try:
+            r = cur.fetchone()
+        finally:
+            cur.close()
+        return dict(r) if r else None
+    n = first("SELECT COUNT(*) AS n FROM reports")["n"] or 0
     year = db.today().year
     while True:
         code = f"TR-{year}-{101 + n}"
-        if not db.q1("SELECT id FROM reports WHERE code=?", code):
+        if not first("SELECT id FROM reports WHERE code=?", code):
             return code
         n += 1
 
 
-def approver_for(role, dept_id, submitter_id):
-    d = db.q1("SELECT * FROM departments WHERE id=?", dept_id) or {}
-    uid = {"manager": d.get("manager_id"), "head": d.get("head_id"), "finance": db.get_setting("finance_director_id")}.get(role)
+def new_report(**cols) -> int:
+    """Insert a report with the next number; numbering and insert are one write transaction (one at a time)."""
+    with db.tx() as c:
+        return db.insert_on(c, "reports", code=next_code(c), **cols)
+
+
+def approver_for(role, dept_id, submitter_id, cost_center=None):
+    if role == "cc_owner":
+        o = cost_center_owner({"cost_center": cost_center, "department_id": dept_id})
+        uid = o["owner_id"] if o else None
+    else:
+        d = db.q1("SELECT * FROM departments WHERE id=?", dept_id) or {}
+        uid = {"manager": d.get("manager_id"), "head": d.get("head_id"), "finance": db.get_setting("finance_director_id")}.get(role)
     return uid if uid and uid != submitter_id else None
 
 
@@ -148,17 +226,22 @@ def ai_summary(report, pre, emp_name, user_id):
     rec = rules.recommendation(pre)
     if ai.active() == "offline":
         return "", "rules"
-    data = {"employee": emp_name, "trip": {k: report.get(k) for k in ("title", "purpose", "destination", "start_date", "end_date")},
+    data = {"employee": emp_name, "trip": {k: report.get(k) for k in ("destination", "start_date", "end_date")},
             "overseas": bool(report.get("overseas")), "total_krw": pre["total_krw"], "per_diem_krw": pre["per_diem"]["total_krw"],
-            "approval_chain": pre["chain"], "rule_results": [{k: i[k] for k in ("sev", "text", "ref")} for i in pre["items"] if i["sev"] != "ok"],
-            "employee_note": report.get("note") or ""}
+            "approval_chain": pre["chain"], "rule_results": [{k: i[k] for k in ("sev", "text", "ref")} for i in pre["items"] if i["sev"] != "ok"]}
+    words = f"Trip title: {report.get('title') or ''}\nPurpose: {report.get('purpose') or ''}\nNote to the approver: {report.get('note') or '(none)'}"
     prompt = f"""You help a manager approve a business-travel expense report at {db.get_setting('company', 'the company')}.
 The policy rule engine already decided the recommendation: "{rec}" (approve / review / return). Do not change it.
 Write 2-3 short sentences for the approver: what the trip was and the total; then exactly what to look at, citing policy sections like (§5).
-If the employee wrote a note, mention it. Plain language, no headings, under 80 words.
+If the employee wrote a note, say in one short phrase what it is about, as the employee's claim ("the employee says …").
+Plain language, no headings, under 80 words.
+{ai.UNTRUSTED_RULE} Only the rule results decide what is in order.
 Return JSON only: {{"en": "<English>", "ko": "<the same in natural Korean>", "zh": "<the same in Simplified Chinese>"}}
 
-Report data (JSON): {json.dumps(data, ensure_ascii=False)}"""
+Report data (JSON, from the system): {json.dumps(data, ensure_ascii=False)}
+
+The employee's own words:
+{ai.untrusted("employee_text", words, 2000)}"""
     try:
         text, _, _, model = ai.complete(prompt, json_mode=True, max_tokens=900, user_id=user_id)
         d = ai.parse_json(text)
@@ -169,7 +252,7 @@ Report data (JSON): {json.dumps(data, ensure_ascii=False)}"""
     return "", "rules"
 
 
-RANK = {"employee": 0, "manager": 1, "admin": 1, "executive": 2}
+RANK = {"employee": 0, "manager": 1, "admin": 1, "finance": 1, "auditor": 1, "executive": 2}
 
 
 def effective_approver(uid, day, submitter_id):
@@ -212,7 +295,9 @@ def open_next_step(rid, after_step, at):
     done = {a["approver_id"] for a in rows}
     covering = {a["approver_id"] for a in rows if a["escalated_from"]}
     for i in range(after_step, len(roles)):
-        uid = approver_for(roles[i], r["department_id"], r["user_id"])
+        uid = approver_for(roles[i], r["department_id"], r["user_id"], r.get("cost_center"))
+        if roles[i] == "cc_owner" and (not uid or uid in done):
+            continue                  # the owner already signed (e.g. as manager), or the cost center has no owner any more
         if uid and uid in covering:   # §3.1: the escalated step was decided by the person who owns this step — one decision covers both
             db.insert("approvals", report_id=rid, step=i + 1, label=labels[i], approver_id=uid, decision="approve",
                       comment="Covered by the decision on the escalated step (§3.1)", created_at=at.isoformat(), decided_at=at.isoformat())
@@ -363,13 +448,19 @@ def stage_of(r):
 
 
 def can_view(r, user):
-    if user["role"] in ("admin", "executive") or r["user_id"] == user["id"]:
+    if user["role"] in ("admin", "executive", "finance", "auditor") or r["user_id"] == user["id"]:
         return True
     return bool(db.q1("SELECT id FROM approvals WHERE report_id=? AND (approver_id=? OR on_behalf_of=? OR escalated_from=?)",
                       r["id"], user["id"], user["id"], user["id"]))
 
 
 def report_out(r, viewer, full=False):
+    """A report for the viewer; the employee reads the checks in their own voice, approvers and Finance read about them."""
+    with rules.voice("approver" if viewer and viewer.get("id") != r["user_id"] else "employee"):
+        return _report_out(r, viewer, full)
+
+
+def _report_out(r, viewer, full=False):
     r = dict(r)
     owner = db.q1("SELECT u.name, d.name AS department FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?", r["user_id"])
     r["employee"], r["department"] = owner["name"], owner["department"]

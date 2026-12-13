@@ -63,6 +63,9 @@ export function ExpenseFields({ f, setField, extra, setExtra, payment, setPaymen
       <Field label={t("Currency")}><select value={f.currency} onChange={(e) => setField("currency", e.target.value)}>
         {[...new Set([...currencies, f.currency])].map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
       <Field label={t("Category")}><select value={f.category} onChange={(e) => setField("category", e.target.value)}>{CATS.map((c) => <option key={c} value={c}>{t(c)}</option>)}</select></Field>
+      {setExtra && f.currency === "KRW" && (
+        <Field label={t("Business number")} hint={t("사업자등록번호 on the receipt, for the VAT")}>
+          <input inputMode="numeric" placeholder="123-45-67890" value={extra.bizNo || ""} onChange={(e) => setExtra({ ...extra, bizNo: e.target.value.replace(/[^\d-]/g, "").slice(0, 12) })} /></Field>)}
       {f.category === "Hotel" && inp("nights", "Nights", "number", { min: 1 })}
       {["Meal", "Client Entertainment"].includes(f.category) && inp("persons", "People", "number", { min: 1 })}
       {setPayment && (

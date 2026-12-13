@@ -24,7 +24,13 @@ import jwt
 from . import config, db
 from .config import SECRET_KEY, TOKEN_HOURS
 
-ROLES = ("employee", "manager", "admin", "executive")
+ROLES = ("employee", "manager", "admin", "executive", "finance", "auditor")
+# Who may do what with money (config.SEPARATE_DUTIES): pay = mark paid, return to the employee, pay advances, enter
+# exchange rates; finance_view = see the payment queue and export payroll/accounting files; read_all = look at settings,
+# the audit trail and every report without changing anything.
+PAY = ("finance",) if config.SEPARATE_DUTIES else ("admin", "executive", "finance")
+FINANCE_VIEW = ("finance", "executive", "auditor") + (() if config.SEPARATE_DUTIES else ("admin",))
+READ_ALL = ("admin", "executive", "auditor")
 ITER = 600_000
 _DUMMY = None
 
@@ -69,9 +75,13 @@ def password_problem(pw: str):
 
 
 # ---------------- sessions ----------------
-def make_token(user_id: int, tv: int = 0) -> str:
+def make_token(user_id: int, tv: int = 0, amr: str = "") -> str:
+    """amr: how the person proved who they are — "sso" for a sign-in through the company's identity provider."""
+    from . import tenancy
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=TOKEN_HOURS)
-    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv}, SECRET_KEY, algorithm="HS256")
+    t = tenancy.key()                                  # several companies: a token works only for the company that issued it
+    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv, **({"amr": amr} if amr else {}),
+                       **({"tid": t} if t else {})}, SECRET_KEY, algorithm="HS256")
 
 
 def decode(token: str):
@@ -81,15 +91,21 @@ def decode(token: str):
         return None
 
 
+def same_tenant(data) -> bool:
+    from . import tenancy
+    return (data or {}).get("tid", "") == tenancy.key()
+
+
 def user_from_token(token: str):
     data = decode(token)
-    if not data:
+    if not data or data.get("purpose") or not same_tenant(data):   # an unfinished two-step sign-in is not a session
         return None
     if data.get("jti") and db.q1("SELECT 1 AS x FROM revoked_tokens WHERE jti=?", data["jti"]):
         return None
     u = load_user(int(data["sub"]))
     if not u or not u.get("active", 1) or int(data.get("tv", 0)) != int(u.get("tv") or 0):
         return None
+    u["amr"] = data.get("amr") or ""
     return u
 
 
@@ -107,13 +123,48 @@ def end_all_sessions(user_id: int):
 
 def load_user(user_id: int):
     return db.q1("""SELECT u.id,u.email,u.name,u.role,u.title,u.department_id,u.pilot,u.active,u.tv,u.pw_changed_at,
-                           u.corporate_card,u.delegate_id,u.away_until,u.lang,u.privacy_ack,
+                           u.corporate_card,u.delegate_id,u.away_until,u.lang,u.privacy_ack,u.totp_enabled,
                            d.name AS department, d.cost_center
                     FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=?""", user_id)
 
 
 def public_user(u):
-    return {k: v for k, v in (u or {}).items() if k not in ("tv",)}
+    return {k: v for k, v in (u or {}).items() if k not in ("tv", "amr")}
+
+
+def is_demo_account(u) -> bool:
+    return config.DEMO_MODE and (u.get("email") or "").endswith("@infraflow.demo")
+
+
+def must_set_up_2fa(u) -> bool:
+    """This role must use two-step sign-in (REQUIRE_2FA) and the person has not set it up yet."""
+    return bool(u) and u.get("role") in config.REQUIRE_2FA and not u.get("totp_enabled") and not is_demo_account(u) \
+        and not (u.get("amr") == "sso" and config.SSO_SATISFIES_2FA)
+
+
+# ---------------- two-step sign-in ----------------
+MFA_MINUTES = 5
+
+
+def mfa_ticket(user_id: int, tv: int = 0) -> str:
+    """Proof that the password was right, valid for a few minutes, exchanged for a session with the authenticator code."""
+    from . import tenancy
+    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=MFA_MINUTES)
+    t = tenancy.key()
+    return jwt.encode({"sub": str(user_id), "exp": exp, "tv": tv, "purpose": "mfa", **({"tid": t} if t else {})}, SECRET_KEY, algorithm="HS256")
+
+
+def user_from_mfa_ticket(ticket: str):
+    try:
+        data = jwt.decode(ticket or "", SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+    except jwt.PyJWTError:
+        return None
+    if data.get("purpose") != "mfa" or not same_tenant(data):
+        return None
+    u = db.q1("SELECT * FROM users WHERE id=?", int(data["sub"]))
+    if not u or not u["active"] or int(data.get("tv", 0)) != int(u.get("tv") or 0) or not u.get("totp_enabled"):
+        return None
+    return u
 
 
 # ---------------- sign-in throttling ----------------

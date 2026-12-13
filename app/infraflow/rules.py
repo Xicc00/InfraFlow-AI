@@ -2,6 +2,8 @@
 
 The AI reads receipts and explains; these rules decide what is within policy.
 """
+import contextlib
+import contextvars
 import datetime as dt
 import re
 
@@ -59,6 +61,10 @@ ISSUE_LABEL = {
     "RECEIPT_MISSING": "Receipt missing above the receipt threshold (§9.1)", "DUPLICATE": "Possible duplicate receipt",
     "AIR_CLASS": "Business class without approval (§4.2)", "OUTSIDE_TRIP": "Expense date outside the trip dates (§1.2)",
     "FIELDS": "Required report fields missing (§11)",
+    "EDITED_UP": "Amount raised after the receipt was read (§21.2)",
+    "CARD_AMOUNT": "Amount differs from the corporate-card statement (§13)", "CARD_PERSONAL": "Corporate-card payment claimed as personal (§12.3)",
+    "CARD_MISSING": "No matching payment in the corporate-card statement (§13)", "BIZNO_INVALID": "Business number fails its check digit (§9)",
+    "BIZNO_CLOSED": "Receipt from a closed or unregistered business (§9)",
 }
 
 
@@ -119,6 +125,15 @@ def loc_info(f):
 
 # Every rule result is stored as {id, sev, key, vals, ref}; `text` is rendered for the viewer's language (see localize).
 MSG = {
+    "edited_up": {"en": "The amount was raised after the receipt was read: {read} → {entered} {cur}. Check the receipt image (§21.2: inflated amounts are repaid).",
+                  "ko": "영수증을 읽은 뒤 금액이 올라갔습니다: {read} → {entered} {cur}. 영수증 이미지를 확인하세요 (§21.2: 부풀린 금액은 환수).",
+                  "zh": "收据识别后金额被调高：{read} → {entered} {cur}。请核对收据图片（§21.2：虚报金额须退还）。"},
+    "edited_down": {"en": "The amount was lowered after the receipt was read: {read} → {entered} {cur} (for example a non-reimbursable item taken out).",
+                    "ko": "영수증을 읽은 뒤 금액이 낮아졌습니다: {read} → {entered} {cur} (예: 지급 제외 항목을 뺀 경우).",
+                    "zh": "收据识别后金额被调低：{read} → {entered} {cur}（例如剔除了不予报销的项目）。"},
+    "edited_fields": {"en": "Changed after the receipt was read: {changes}.",
+                      "ko": "영수증을 읽은 뒤 바뀐 항목: {changes}.",
+                      "zh": "收据识别后被修改的项目：{changes}。"},
     "currency": {"en": "There is no exchange rate for {cur} — ask Finance to add it (Settings → Exchange rates) or correct the currency. Until then the line counts as 0 KRW and the report cannot be submitted.",
                  "ko": "{cur} 환율이 없습니다 — 재무팀에 추가를 요청하거나(설정 → 환율) 통화를 고치세요. 그전까지 이 항목은 0원으로 계산되며 보고서를 제출할 수 없습니다.",
                  "zh": "没有 {cur} 的汇率——请财务添加（设置 → 汇率），或更正币种。在此之前该明细按 0 韩元计算，报销单无法提交。"},
@@ -168,6 +183,36 @@ MSG = {
     "dup_same": {"en": "Same merchant, date and amount as expense #{id} — possible duplicate.", "ko": "경비 #{id}와 가맹점·날짜·금액이 같습니다 — 중복 가능성이 있습니다.", "zh": "与费用 #{id} 的商户、日期、金额相同——可能重复报销。"},
     "fields": {"en": "Fill in: {fields}.", "ko": "입력하세요: {fields}.", "zh": "请填写：{fields}。"},
     "cc_ok": {"en": "Cost Center Code {cc}.", "ko": "코스트 센터 코드 {cc}.", "zh": "成本中心代码 {cc}。"},
+    "card_ok": {"en": "Matches the corporate-card payment of {date} (card …{card}, approval {appr}).",
+                "ko": "{date} 법인카드 결제와 일치합니다 (카드 …{card}, 승인번호 {appr}).",
+                "zh": "与 {date} 的公司卡付款一致（卡号 …{card}，授权号 {appr}）。"},
+    "card_amount": {"en": "The card statement shows {tx} {cur} at this merchant on {date}, not {amt} {cur}: the claim must equal the card payment (§13).",
+                    "ko": "카드 명세서에는 {date} 이 가맹점에서 {tx} {cur}로 나옵니다 ({amt} {cur} 아님): 청구액은 카드 결제액과 같아야 합니다 (§13).",
+                    "zh": "信用卡账单显示 {date} 在该商户付款 {tx} {cur}，而不是 {amt} {cur}：报销金额必须与刷卡金额一致（§13）。"},
+    "card_personal": {"en": "This matches a corporate-card payment (card …{card}, {date}, {tx} {cur}) but is claimed as paid personally: it would be paid twice (§12.3, §13).",
+                      "ko": "법인카드 결제(카드 …{card}, {date}, {tx} {cur})와 일치하는데 개인 결제로 청구되었습니다: 이중 지급이 됩니다 (§12.3, §13).",
+                      "zh": "这与一笔公司卡付款（卡号 …{card}，{date}，{tx} {cur}）一致，却按个人垫付报销：会重复支付（§12.3、§13）。"},
+    "card_missing": {"en": "The corporate-card statement for {date} has no payment that fits this line (§13): check the amount, the date or how it was paid.",
+                     "ko": "{date} 법인카드 명세서에 이 항목과 맞는 결제가 없습니다 (§13): 금액, 날짜, 결제 수단을 확인하세요.",
+                     "zh": "{date} 的公司卡账单中没有与此行相符的付款（§13）：请核对金额、日期或付款方式。"},
+    "bizno_invalid": {"en": "The business registration number {no} fails its check digit: misread, or not a genuine receipt (§9).",
+                      "ko": "사업자등록번호 {no}의 검증번호가 맞지 않습니다: 잘못 읽었거나 진짜 영수증이 아닙니다 (§9).",
+                      "zh": "营业登记号 {no} 校验位不符：可能识别错误，或不是真实收据（§9）。"},
+    "bizno_closed": {"en": "The National Tax Service lists {no} as closed{since}: check this receipt (§9).",
+                     "ko": "국세청에 {no}는 폐업자로 등록되어 있습니다{since}: 이 영수증을 확인하세요 (§9).",
+                     "zh": "国税厅登记 {no} 为已注销（停业）{since}：请核实这张收据（§9）。"},
+    "bizno_suspended": {"en": "The National Tax Service lists {no} as suspended (temporarily closed): check this receipt (§9).",
+                        "ko": "국세청에 {no}는 휴업자로 등록되어 있습니다: 이 영수증을 확인하세요 (§9).",
+                        "zh": "国税厅登记 {no} 为暂停营业：请核实这张收据（§9）。"},
+    "bizno_unregistered": {"en": "The National Tax Service has no business registered under {no}: check this receipt (§9).",
+                           "ko": "국세청에 {no}로 등록된 사업자가 없습니다: 이 영수증을 확인하세요 (§9).",
+                           "zh": "国税厅没有以 {no} 登记的企业：请核实这张收据（§9）。"},
+    "vat_split": {"en": "Business number {no}: VAT {vat} KRW is deductible input tax, booked at the supply value {supply} KRW.",
+                  "ko": "사업자번호 {no}: 부가세 {vat}원은 매입세액 공제 대상이며, 공급가액 {supply}원으로 회계 처리합니다.",
+                  "zh": "营业登记号 {no}：增值税 {vat} 韩元可抵扣进项税，按不含税金额 {supply} 韩元入账。"},
+    "cc_cosign": {"en": "{cc} belongs to {unit}, not to the employee's department: {owner} co-signs as the cost center owner.",
+                  "ko": "{cc}는 직원 소속 부서가 아닌 {unit}의 코스트 센터입니다: 코스트 센터 책임자 {owner}님이 협조 결재합니다.",
+                  "zh": "{cc} 属于 {unit}，不是员工所在部门的成本中心：由成本中心负责人 {owner} 会签。"},
     "cost_center": {"en": "Cost Center Code must be CC- plus 4 digits (Marketing may call it a budget code, IT a project code).",
                     "ko": "코스트 센터 코드는 CC- 뒤에 숫자 4자리입니다 (마케팅팀은 '예산 코드', IT팀은 '프로젝트 코드'라고도 부릅니다).",
                     "zh": "成本中心代码是 CC- 加 4 位数字（市场部可能叫“预算代码”，IT 部叫“项目代码”）。"},
@@ -215,6 +260,44 @@ def limit_vals():
             "pad": fmt(limits.get("pa_domestic")), "mred": fmt(limits.get("meal_reduction"))}
 
 
+# The same check read by an approver or by Finance: the texts that talk to the employee ("you pay the difference")
+# are told about the employee instead. report_out() and the approvals list switch the voice for the viewer.
+MSG_APPROVER = {
+    "receipt_decl": {"en": "No receipt — a Missing Receipt Declaration signed by the employee's Direct Manager is attached (max. 2 per year).",
+                     "ko": "영수증 없음 — 직속 상사가 서명한 영수증 분실 확인서가 첨부되어 있습니다 (연 2회까지).",
+                     "zh": "无收据——已附员工直属上级签字的收据遗失声明（每年最多2次）。"},
+    "hotel_cap": {"en": "{per} KRW per night is {over} KRW above the {cap} cap for {loc} ({n} night(s)). The employee pays the difference unless the Department Head approved an exception before booking.",
+                  "ko": "1박 {per}원으로 {loc} 한도 {cap}보다 {over}원 많습니다 ({n}박). 예약 전에 부서장의 예외 승인이 없었다면 차액은 직원 본인 부담입니다.",
+                  "zh": "每晚 {per} 韩元，超出{loc}上限 {cap} 共 {over} 韩元（{n} 晚）。除非预订前已获部门负责人特批，差额由员工本人承担。"},
+    "meal_group": {"en": "A meal for {n} people — if it was a client meal, the category should be Client Entertainment. The employee's own meals are covered by the per diem.",
+                   "ko": "{n}명 식사입니다 — 고객 식사였다면 카테고리가 '고객 접대'여야 합니다. 직원 본인 식사는 일비로 처리됩니다.",
+                   "zh": "{n}人用餐——如果是招待客户，类别应为“客户招待”。员工本人餐费已包含在每日补贴中。"},
+    "meal_self": {"en": "The employee's own meals are covered by the per diem and should not be claimed separately.",
+                  "ko": "직원 본인 식사는 일비에 포함되므로 따로 청구할 수 없습니다.",
+                  "zh": "员工本人餐费已包含在每日补贴中，不应单独报销。"},
+    "ent_card": {"en": "Client entertainment of {amt} KRW must be paid with the corporate card — tax law does not accept a personal card above {ecard} KRW. Check whether it went on a corporate card (the employee's own or the department's shared card, §13.1).",
+                 "ko": "{amt}원 접대비는 법인카드로 결제해야 합니다 — {ecard}원을 넘으면 세법상 개인카드는 증빙으로 인정되지 않습니다. 법인카드(직원 본인 카드 또는 부서 공용카드, §13.1)로 결제했는지 확인하세요.",
+                 "zh": "{amt} 韩元的客户招待必须用公司卡支付——超过 {ecard} 韩元时，税法不认可个人卡凭证。请核实是否用公司卡（员工本人的或部门共用卡，§13.1）支付。"},
+    "pa_pending": {"en": "Pre-approval {pa} is still waiting for the manager's approval.",
+                   "ko": "사전 승인 {pa}이(가) 아직 상사의 승인을 기다리고 있습니다.",
+                   "zh": "事前审批 {pa} 仍在等待上级批准。"},
+    "no_lines": {"en": "No expense lines yet (the per diem is added automatically).",
+                 "ko": "아직 경비 항목이 없습니다 (일비는 자동으로 추가됩니다).",
+                 "zh": "还没有费用明细（每日补贴会自动加上）。"},
+}
+_VOICE = contextvars.ContextVar("rules_voice", default="employee")
+
+
+@contextlib.contextmanager
+def voice(who: str):
+    """with rules.voice("approver"): … — check texts rendered inside speak about the employee, not to them."""
+    token = _VOICE.set(who)
+    try:
+        yield
+    finally:
+        _VOICE.reset(token)
+
+
 def render(key: str, vals: dict) -> str:
     v = {**limit_vals(), **(vals or {})}
     for k in TRANSLATED_VALS:
@@ -226,7 +309,7 @@ def render(key: str, vals: dict) -> str:
         v["fields"] = i18n.join(i18n.w(f) for f in v["fields"])
     if isinstance(v.get("items"), list):
         v["items"] = i18n.join(i18n.w(x) for x in v["items"])
-    return i18n.pick(MSG[key]).format(**v)
+    return i18n.pick((_VOICE.get() == "approver" and MSG_APPROVER.get(key)) or MSG[key]).format(**v)
 
 
 def localize(items):
@@ -251,11 +334,72 @@ def _item(i, sev, key, ref, inp=None, **vals):  # noqa: D401 — text is stored 
     return {"id": i, "sev": sev, "key": key, "vals": vals, "text": text, "ref": ref, **({"input": inp} if inp else {})}
 
 
-def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None, payment="personal"):
-    """Checks for one expense line. Returns a list of {id, sev: error|warn|ok|info, key, vals, text, ref, input?}."""
+def _amount(n, cur):
+    return fmt(n) if cur in ("KRW", "JPY") else f"{float(n or 0):,.2f}"
+
+
+def edit_checks(f: dict, read: dict, add):
+    """What the employee changed after the AI (or the PDF text) read the receipt: a raised amount is a warning for the
+    approver and Finance (§21.2), a lowered amount and changed merchant, date or currency are shown as information."""
+    try:
+        rt = float(read.get("total") or 0)
+    except (TypeError, ValueError):
+        return
+    same_cur = (read.get("currency") or "").upper() == (f.get("currency") or "").upper()
+    if same_cur and rt > 0:
+        entered = float(f.get("total") or 0)
+        if entered > rt * 1.01 + 1:
+            add("EDITED_UP", "warn", "edited_up", "§21.2", read=_amount(rt, f["currency"]), entered=_amount(entered, f["currency"]), cur=f["currency"])
+        elif entered < rt * 0.99 - 1:
+            add("EDITED_DOWN", "info", "edited_down", "§21.2", read=_amount(rt, f["currency"]), entered=_amount(entered, f["currency"]), cur=f["currency"])
+    changes = []
+    if read.get("merchant") and (read["merchant"] or "").strip().lower() != (f.get("merchant") or "").strip().lower():
+        changes.append(f"{read['merchant']} → {f.get('merchant') or '—'}")
+    if read.get("date") and read["date"] != f.get("date"):
+        changes.append(f"{read['date']} → {f.get('date') or '—'}")
+    if not same_cur and read.get("currency"):
+        changes.append(f"{_amount(rt, read['currency'])} {read['currency']} → {_amount(f.get('total') or 0, f.get('currency'))} {f.get('currency')}")
+    if changes:
+        add("EDITED_FIELDS", "info", "edited_fields", "§21.2", changes="; ".join(changes))
+
+
+def card_item(kind, tx, f):
+    """The receipt check for the card statement match (cards.match)."""
+    if not kind:
+        return None
+    vals = {"card": (tx or {}).get("last4", ""), "date": (tx or {}).get("tx_date") or f.get("date"), "appr": (tx or {}).get("approval_no") or "—",
+            "tx": fmt((tx or {}).get("amount") or 0), "amt": fmt(f.get("total") or 0), "cur": f.get("currency") or "KRW"}
+    sev, key, iid = {"ok": ("ok", "card_ok", "CARD_OK"), "amount": ("error", "card_amount", "CARD_AMOUNT"),
+                     "personal": ("error", "card_personal", "CARD_PERSONAL"), "missing": ("warn", "card_missing", "CARD_MISSING")}[kind]
+    return _item(iid, sev, key, "§13" if kind != "personal" else "§12.3, §13", "payment" if kind == "personal" else None, **vals)
+
+
+def biz_items(no, valid, status, vat):
+    """Checks for the business registration number on a KRW receipt (biz.py)."""
+    out = []
+    if not no:
+        return out
+    from . import biz as _biz
+    if not valid:
+        out.append(_item("BIZNO_INVALID", "warn", "bizno_invalid", "§9", None, no=_biz.pretty(no)))
+        return out
+    if status and status.get("status") in ("closed", "suspended", "unregistered"):
+        since = f" ({status['closed_on']})" if status.get("closed_on") else ""
+        out.append(_item("BIZNO_CLOSED", "warn", f"bizno_{status['status']}", "§9", None, no=_biz.pretty(no), since=since))
+    if vat and vat[1]:
+        out.append(_item("VAT_SPLIT", "info", "vat_split", "§9", None, no=_biz.pretty(no), vat=fmt(vat[1]), supply=fmt(vat[0])))
+    return out
+
+
+def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None, payment="personal",
+                  read=None):
+    """Checks for one expense line. Returns a list of {id, sev: error|warn|ok|info, key, vals, text, ref, input?}.
+    read: the fields as the receipt reader saw them (AI OCR or the PDF text), to show what the employee changed."""
     out = []
     def add(i, sev, key, ref, inp=None, **vals):
         out.append(_item(i, sev, key, ref, inp, **vals))
+    if read:
+        edit_checks(f, read, add)
     krw = to_krw(f["total"], f["currency"], f["date"])
     if krw is None:
         add("CURRENCY", "error", "currency", "§9.2", cur=f["currency"])
@@ -397,8 +541,9 @@ def chain_for(total_krw: int, late=False):
     return steps
 
 
-def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None, trip=None):
-    """Report-level pre-check (what the approver will see). Returns items, totals and the approval chain."""
+def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None, trip=None, cosign=None):
+    """Report-level pre-check (what the approver will see). Returns items, totals and the approval chain.
+    cosign: the owner of another department's or a project's cost center the report is charged to (services.cost_center_owner)."""
     items = []
     def add(i, sev, key, ref, **vals):
         items.append(_item(i, sev, key, ref, None, **vals))
@@ -408,6 +553,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
         add("FIELDS", "error", "fields", "§11", fields=missing)
     if re.match(r"^CC-\d{4}$", (report.get("cost_center") or "").strip()):
         add("CC_OK", "ok", "cc_ok", "§11", cc=report["cost_center"])
+        if cosign and cosign.get("owner_id") != report.get("user_id"):
+            add("CC_COSIGN", "info", "cc_cosign", "§11", cc=cosign["code"], unit=cosign["unit"], owner=cosign["owner"])
     else:
         add("COST_CENTER", "error", "cost_center", "§11, §13")
     pdiem = per_diem(report)
@@ -418,7 +565,7 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
     payout = total - corporate - advance          # §12.3 corporate card lines are not reimbursed; §12.4 / §14.3 advance first
     pa = (report.get("preapproval") or "").strip().upper()
     pa_ref = "§2.1" if report.get("overseas") else "§2.2"
-    if re.match(r"^PA-\d{4}-\d{3}$", pa):
+    if re.match(r"^PA-\d{4}-\d{3,6}$", pa):
         # the number must be one the system issued (trip pre-approval), approved, for this employee
         if not trip:
             add("PA_UNKNOWN", "error", "pa_unknown", pa_ref, pa=pa)
@@ -466,6 +613,8 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
                 prefix = f"{e.get('merchant') or e.get('category')}: "
                 items.append({**c, "expense_id": e["id"], "prefix": prefix, "text": prefix + c["text"]})
     chain = chain_for(total, late)
+    if cosign and cosign.get("owner_id") != report.get("user_id"):
+        chain.insert(1, ("Cost Center Owner", "cc_owner"))      # charged to someone else's budget: its owner co-signs
     v, errs, warns = verdict(items)
     return {"items": items, "verdict": v, "errors": errs, "warnings": warns, "per_diem": pdiem, "expenses_krw": exp_total,
             "total_krw": total, "corporate_krw": corporate, "advance_krw": advance, "payout_krw": payout,

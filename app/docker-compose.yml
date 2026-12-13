@@ -10,7 +10,10 @@
 # DATABASE_URL=mysql://… in .env uses another server (e.g. Alibaba Cloud RDS); DATABASE_URL=sqlite keeps the SQLite file.
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        PET_ART: ${PET_ART:-1}           # 0 = leave the non-commercial assistant artwork out of the image (update.sh decides)
     image: infraflow-ai:latest
     restart: unless-stopped
     env_file: .env
@@ -25,6 +28,7 @@ services:
       - infraflow-data:/data
       - ./well-known:/well-known:ro      # certificate validation files (/.well-known/pki-validation/...)
       - ./certs:/certs:ro                # only read for Settings → HTTPS certificate (issuer, expiry)
+      - ./deploy/sites:/sites:ro         # only read: Settings → Security names other websites this server also serves
     depends_on:
       mysql:
         condition: service_healthy       # first start: MySQL needs ~30–60 s to set itself up
@@ -43,6 +47,7 @@ services:
       - --performance-schema=OFF
       - --max-connections=120
       - --skip-name-resolve
+      - --log-bin-trust-function-creators=1   # lets the app's own user create the audit log's append-only triggers
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_as_ci
     volumes:
@@ -53,6 +58,14 @@ services:
       timeout: 5s
       retries: 30
       start_period: 40s
+
+  redis:             # optional, for several workers or app servers: docker compose --profile scale up -d, then in .env
+                     # WEB_CONCURRENCY=4 and REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+    image: redis:7-alpine
+    profiles: ["scale"]
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-change-me}", "--save", "", "--appendonly", "no", "--maxmemory", "64mb",
+              "--maxmemory-policy", "volatile-lru"]
 
   ollama:            # optional on-premise model server — needs ≥16 GB RAM (CPU) or a GPU
     image: ollama/ollama:latest

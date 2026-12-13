@@ -19,12 +19,13 @@ import urllib.error
 import urllib.request
 from array import array
 
-from . import config, db
+from . import config, db, tenancy
 
 log = logging.getLogger("infraflow.embed")
 BATCH = 64
 COOLDOWN_S = 120
-_state = {"down_until": 0.0, "error": "", "style": "legacy", "job": None}
+_state = {"down_until": 0.0, "error": "", "style": "legacy"}
+_jobs: dict = {}
 _lock = threading.Lock()
 
 
@@ -186,15 +187,15 @@ def index_async(chunks_fn):
     if not available():
         return
     with _lock:
-        if _state["job"] and _state["job"].is_alive():
+        job = _jobs.get(tenancy.key())
+        if job and job.is_alive():                    # one embedding run at a time per company
             return
         def run():
             try:
                 index(chunks_fn())
             except Exception as e:  # noqa: BLE001 — background job: log and keep the app running
                 log.warning("background embedding stopped: %s", str(e)[:200])
-        _state["job"] = threading.Thread(target=run, daemon=True)
-        _state["job"].start()
+        _jobs[tenancy.key()] = tenancy.spawn(run)
 
 
 def query(question: str):

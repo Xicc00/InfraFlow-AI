@@ -116,6 +116,9 @@ def kst_today():
 
 
 def subtract_business_days(d, n):
+    """The day n business days before d, as the app counts them (on a weekend, up to the last business day)."""
+    if d.weekday() >= 5:
+        n += 1
     while n:
         d -= dt.timedelta(days=1)
         if d.weekday() < 5:
@@ -344,7 +347,7 @@ def demo_checks(data):
     assert ret["ok"] and ret["result"]["receipt_images"] >= 1 and not f.exists(), ret
     assert seeded_img.exists() == bool(call("GET", "/api/reports", tok["jiwoo"]) is not None), "images used by an expense stay"
     jobs = {j["name"]: j for j in call("GET", "/api/admin/jobs", adm)}
-    assert set(jobs) == {"backup", "approvals", "exchange_rates", "advances", "retention", "email_retry", "demo_reset", "demo_uploads"} and not jobs["backup"]["enabled"]
+    assert set(jobs) == {"backup", "approvals", "exchange_rates", "advances", "retention", "email_retry", "demo_reset", "demo_uploads", "health"} and not jobs["backup"]["enabled"]
     print("✓ notifications (bell + read), privacy notice (ko, no AI in offline mode), my-data export, retention removes unused receipt images, jobs")
 
     # ---- ECB rates (mock Frankfurter) ----
@@ -488,14 +491,14 @@ def main():
     fx = HTTPServer(("127.0.0.1", FX_PORT), FX)
     threading.Thread(target=fx.serve_forever, daemon=True).start()
     tmp = tempfile.mkdtemp()
-    srv = start(tmp, DEMO_MODE="true")
+    srv = start(tmp, DEMO_MODE="true", DEMO_LOCKS="false")     # a closed demo: Finance enters rates, the Admin changes limits
     try:
         demo_checks(tmp)
     finally:
         srv.terminate()
         srv.wait()
     tmp = tempfile.mkdtemp()
-    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="it@acme.co.kr", ADMIN_PASSWORD="Acme-Admin-Start-2026",
+    srv = start(tmp, DEMO_MODE="false", SEED_DEMO="false", ADMIN_EMAIL="it@acme.co.kr", ADMIN_PASSWORD="Acme-Admin-Start-2026", REQUIRE_2FA="",
                 SMTP_HOST="127.0.0.1", SMTP_PORT=str(SMTP_PORT), SMTP_SECURITY="none", SMTP_FROM="infraflow@acme.co.kr", APP_URL="https://infraflow.acme.co.kr")
     try:
         pilot_checks(tmp)

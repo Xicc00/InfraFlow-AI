@@ -39,16 +39,25 @@ _lock = threading.Lock()
 CACHE_SECONDS = 30
 
 
+_caches: dict = {}
+
+
+def _mine():
+    from . import tenancy
+    return _caches.setdefault(tenancy.key(), {"v": None, "at": 0.0})           # one cache per company
+
+
 def _values():
     with _lock:
-        if _cache["v"] is None or time.monotonic() - _cache["at"] > CACHE_SECONDS:
+        c = _mine()
+        if c["v"] is None or time.monotonic() - c["at"] > CACHE_SECONDS:
             try:
                 stored = db.get_setting("policy_limits", {}) or {}
             except Exception:          # no database yet (unit tests of the pure rules)
                 stored = {}
-            _cache["v"] = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
-            _cache["at"] = time.monotonic()
-        return _cache["v"]
+            c["v"] = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+            c["at"] = time.monotonic()
+        return c["v"]
 
 
 def get(key):
@@ -56,7 +65,7 @@ def get(key):
 
 
 def invalidate():
-    _cache["v"] = None
+    _mine()["v"] = None
 
 
 def set_values(changes, user_id=None):

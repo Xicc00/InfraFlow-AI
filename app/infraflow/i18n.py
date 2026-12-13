@@ -54,6 +54,7 @@ WORDS = {
     "Expense date outside the trip dates (§1.2)": {"ko": "출장 기간 밖의 지출일 (§1.2)", "zh": "费用日期不在出差期间内（§1.2）"},
     "Required report fields missing (§11)": {"ko": "보고서 필수 항목 누락 (§11)", "zh": "报告缺少必填项（§11）"},
     "Direct Manager": {"ko": "직속 상사", "zh": "直属上级"},
+    "Cost Center Owner": {"ko": "코스트 센터 책임자", "zh": "成本中心负责人"},
     "Department Head": {"ko": "부서장", "zh": "部门负责人"},
     "Finance Director": {"ko": "재무 이사", "zh": "财务总监"},
     "Seoul": {"ko": "서울", "zh": "首尔"},

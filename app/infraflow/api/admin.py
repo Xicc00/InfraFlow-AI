@@ -26,7 +26,7 @@ async def admin_ai(request, user):
             "demo_locks": config.DEMO_LOCKS}
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_ai_set(request, user):
     no_demo()                                   # one visitor must not switch the AI off for everyone
     p = (await body(request)).get("provider")
@@ -41,13 +41,13 @@ async def admin_ai_set(request, user):
     return ai.status()
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_ai_test(request, user):
     p = (await body(request)).get("provider") or ai.active()
     return await run_in_threadpool(ai.test, p)
 
 
-@api(*auth.READ_ALL)
+@api(*auth.SETTINGS)
 async def admin_users(request, user):
     return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,u.corporate_card,
                           u.away_until,u.totp_enabled,(SELECT name FROM users x WHERE x.id=u.delegate_id) AS delegate,
@@ -119,7 +119,7 @@ def _plan_check(kind):
         raise HTTPError(402, str(e), plan_limit=kind)
 
 
-@api(*auth.READ_ALL)
+@api(*auth.SETTINGS)
 async def admin_plan(request, user):
     """Settings → Plan & usage: the plan, its limits, this month's use per department and the AI cost estimate."""
     return {**plan.status(), "usage": plan.usage()}
@@ -166,7 +166,7 @@ async def admin_add_user(request, user):
     return auth.public_user(auth.load_user(uid))
 
 
-@api(*auth.READ_ALL)
+@api(*auth.SETTINGS)
 async def admin_departments(request, user):
     return db.q("""SELECT d.*, m.name AS manager, h.name AS head FROM departments d
                    LEFT JOIN users m ON m.id=d.manager_id LEFT JOIN users h ON h.id=d.head_id ORDER BY d.id""")
@@ -243,7 +243,7 @@ async def admin_backups(request, user):
 
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_backup_now(request, user):
     if config.DEMO_LOCKS and not shared.add("cd:backup", 600):          # each copy is the whole database: not on repeat (all workers)
         raise HTTPError(429, "A backup was just written. In the public demo the next one can start 10 minutes later.")
@@ -252,7 +252,7 @@ async def admin_backup_now(request, user):
     return backup.status()
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_backup_download(request, user):
     no_demo()                                   # a backup is the whole database: every visitor's questions and sign-ins
     p = backup.path_of(request.path_params["name"])
@@ -318,7 +318,7 @@ async def admin_notifications(request, user):
     return notify.status()
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_notifications_test(request, user):
     nid = notify.send(user["id"], "test", link="/settings")
     return {"ok": bool(nid), "status": db.val("SELECT status FROM notifications WHERE id=?", nid) if nid else None}
@@ -329,7 +329,7 @@ async def admin_jobs(request, user):
     return jobs.status()
 
 
-@api(*auth.READ_ALL)
+@api(*auth.SETTINGS)
 async def admin_holidays(request, user):
     """The business calendar (§1.3): public holidays the approval clock, card checks and payday skip."""
     today = db.today()
@@ -338,7 +338,7 @@ async def admin_holidays(request, user):
             "ends_soon": today >= dt.date(last, 10, 1), "last_year": last}
 
 
-@api("admin")
+@api(auth.IT)
 async def admin_job_run(request, user):
     name = request.path_params["name"]
     if name not in jobs.JOBS:
@@ -348,7 +348,7 @@ async def admin_job_run(request, user):
     return {**out, "jobs": jobs.status()}
 
 
-@api(*auth.READ_ALL)
+@api(*auth.SETTINGS)
 async def admin_limits(request, user):
     """Settings → Policy limits: every amount the rules check, next to the number the active policy text states."""
     return {"items": limits.consistency()}

@@ -151,7 +151,7 @@ AI_DAILY_LIMIT = env_int("AI_DAILY_LIMIT", 2000)
 # --- sign-in security ---
 # Two-step sign-in (authenticator app codes) is required for these roles; empty = optional for everyone. The shared
 # one-click demo accounts are never asked. Default: Admins in a real installation, nobody in the public demo.
-REQUIRE_2FA = {r.strip() for r in env("REQUIRE_2FA", "" if DEMO_MODE else "admin").lower().split(",") if r.strip()}
+REQUIRE_2FA = {r.strip() for r in env("REQUIRE_2FA", "" if DEMO_MODE else "admin,it").lower().split(",") if r.strip()}
 MFA_ISSUER = env("MFA_ISSUER", "InfraFlow AI")
 SESSION_COOKIE = "infraflow_session"              # HttpOnly, SameSite=Strict; the web app never sees the token
 # Requests per minute before HTTP 429: per signed-in user, and per public address for requests without a session.

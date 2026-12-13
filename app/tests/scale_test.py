@@ -102,7 +102,7 @@ def cluster(label, **env):
                 break
             time.sleep(0.5)
         time.sleep(3)
-        admins = sql(tmp, "SELECT COUNT(*) AS n FROM users WHERE role='admin' AND active=1")[0]["n"]
+        admins = sql(tmp, "SELECT COUNT(*) AS n FROM users WHERE role IN ('admin','it') AND active=1")[0]["n"]   # whoever runs the technical side
         alerts = sql(tmp, "SELECT COUNT(*) AS n FROM notifications WHERE kind='system_alert' AND subject LIKE '%Disk space%'")[0]["n"]
         assert alerts == admins, (alerts, admins)
         sec = {c["key"]: c for c in call("GET", "/api/admin/security", tok)[1]["checks"]}

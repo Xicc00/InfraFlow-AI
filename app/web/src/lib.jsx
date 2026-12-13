@@ -97,6 +97,11 @@ export const go = (p) => { window.location.hash = p; };
 export const AppCtx = createContext(null);
 export const useApp = () => useContext(AppCtx);
 
+/* What a role may do, as the server says in config.duties (separation of duties, the IT administrator, who pays). */
+const DUTY_DEFAULTS = { finance_view: ["admin", "executive", "finance", "auditor"], settings: ["admin", "executive", "auditor", "it", "finance"],
+  billing: ["admin", "finance", "executive"], it: ["it", "admin"] };
+export const duty = (key, role, duties) => (duties?.[key] || DUTY_DEFAULTS[key] || []).includes(role);
+
 /* ---------------- toast ---------------- */
 let toastFn = () => {};
 export const toast = (msg, kind = "ok") => {
@@ -139,7 +144,7 @@ export function ago(s) {
   const d = Math.round(h / 24);
   return d < 14 ? tr("{n}d ago", { n: d }) : fdate(s);
 }
-export const ROLE_LABEL = { employee: tm("Employee"), manager: tm("Manager"), admin: tm("Admin desk"), executive: tm("Executive"), finance: tm("Finance"), auditor: tm("Auditor") };
+export const ROLE_LABEL = { employee: tm("Employee"), manager: tm("Manager"), admin: tm("Admin desk"), executive: tm("Executive"), finance: tm("Finance"), auditor: tm("Auditor"), it: tm("IT admin") };
 export const REC = {
   approve: { label: "Approve", cls: "ok", text: "All lines pass the policy checks." },
   review: { label: "Review", cls: "warn", text: "Within policy except the warnings below." },

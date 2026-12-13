@@ -95,7 +95,7 @@ def api(*roles):
                                     headers={"Retry-After": str(wait)})
             if roles and not user:
                 return clear_session(JSONResponse({"error": "Please sign in again."}, 401)) if token else JSONResponse({"error": "Please sign in again."}, 401)
-            if roles and "any" not in roles and user["role"] not in roles:
+            if roles and "any" not in roles and user["role"] not in auth.allowed(roles):
                 return JSONResponse({"error": "You don't have access to this."}, 403)
             if user and auth.must_set_up_2fa(user) and not request.url.path.startswith(SETUP_PATHS):
                 return JSONResponse({"error": "Set up two-step sign-in to continue.", "mfa_setup_required": True}, 403)

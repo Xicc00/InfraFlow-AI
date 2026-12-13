@@ -26,7 +26,7 @@ CT = "application/scim+json"
 
 
 # ---------------------------------------------------------------- single sign-on settings
-@api("admin")
+@api(auth.IT)
 async def sso_get(request, user):
     s = sso.settings()
     host = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
@@ -35,7 +35,7 @@ async def sso_get(request, user):
             "departments": db.q("SELECT id, name FROM departments ORDER BY id")}
 
 
-@api("admin")
+@api(auth.IT)
 async def sso_put(request, user):
     no_demo()                                  # one visitor must not point everybody's sign-in somewhere else
     b = await body(request)
@@ -45,7 +45,7 @@ async def sso_put(request, user):
     return {"ok": True, "enabled": sso.enabled()}
 
 
-@api("admin")
+@api(auth.IT)
 async def sso_test(request, user):
     """Read the provider's discovery document: the issuer is right and reachable."""
     try:
@@ -55,7 +55,7 @@ async def sso_test(request, user):
     return {"ok": True, "message": f"{d.get('issuer')} · {d.get('authorization_endpoint')}"}
 
 
-@api("admin")
+@api(auth.IT)
 async def scim_token(request, user):
     no_demo()
     token = "scim_" + secrets.token_urlsafe(32)

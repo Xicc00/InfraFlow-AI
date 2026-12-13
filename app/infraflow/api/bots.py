@@ -7,7 +7,7 @@ import urllib.request
 
 from starlette.responses import JSONResponse, Response
 
-from .. import chat, config, i18n, tenancy
+from .. import auth, chat, config, i18n, tenancy
 from .common import R
 
 
@@ -200,7 +200,7 @@ async def naverworks_callback(request):
 from .common import HTTPError, api, body as read_body, no_demo  # noqa: E402
 
 
-@api("admin")
+@api(auth.IT)
 async def chat_status(request, user):
     """Settings → Chat apps: which are connected and the addresses to register in each platform's admin console."""
     from .. import db
@@ -229,7 +229,7 @@ async def chat_status(request, user):
             "editable": not config.DEMO_MODE}
 
 
-@api("admin")
+@api(auth.IT)
 async def teams_install_all(request, user):
     """Install the company's Teams app for everyone (Microsoft Graph), so approval cards reach people who never opened the bot."""
     no_demo()

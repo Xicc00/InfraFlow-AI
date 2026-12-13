@@ -31,7 +31,8 @@ async def get_config(request, user):
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
-            "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)},
+            "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL),
+                       "it": list(auth.it_roles()), "billing": list(auth.BILLING), "settings": list(auth.SETTINGS)},
             "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public(), "tenant": _tenant()}
 
 

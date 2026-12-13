@@ -109,7 +109,7 @@ def _row(t):
     return row
 
 
-@api("admin")
+@api(*auth.BILLING)
 async def billing_status(request, user):
     t = _tenant_only()
     row = await run_in_threadpool(_row, t)
@@ -123,7 +123,7 @@ async def billing_status(request, user):
             "ends": control.ends(row), "events": await run_in_threadpool(control.events, t.slug, 12, True)}
 
 
-@api("admin")
+@api(*auth.BILLING)
 async def toss_start(request, user):
     t = _tenant_only()
     b = await body(request)
@@ -207,7 +207,7 @@ async def toss_fail(request):
     return RedirectResponse("/#/settings?billing=fail", 302)
 
 
-@api("admin")
+@api(*auth.BILLING)
 async def stripe_checkout(request, user):
     t = _tenant_only()
     b = await body(request)
@@ -219,7 +219,7 @@ async def stripe_checkout(request, user):
     return {"url": url}
 
 
-@api("admin")
+@api(*auth.BILLING)
 async def stripe_portal(request, user):
     t = _tenant_only()
     try:

@@ -40,7 +40,7 @@ export function SecurityCard() {
   );
 }
 
-const ROLE_NAMES = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive" };
+const ROLE_NAMES = { employee: "Employee", manager: "Manager", admin: "Admin desk", executive: "Executive", finance: "Finance", auditor: "Auditor", it: "IT admin" };
 const CHECK_ICON = { ok: [LuCircleCheck, "c-ok"], warn: [LuTriangleAlert, "c-warn"], bad: [LuCircleX, "c-bad"], info: [LuInfo, "c-info"] };
 const CHECK_LABEL = { ok: tm("ok"), warn: tm("to check"), bad: tm("fix before real data"), info: tm("note") };
 

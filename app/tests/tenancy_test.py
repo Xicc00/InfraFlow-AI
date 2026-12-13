@@ -352,6 +352,10 @@ def main():
         code, r = call("POST", "/api/admin/departments", host("acme"), acme, {"name": "Acme D9", "cost_center": "CC-2009"})
         assert code != 200, "the paid plan covers 2 departments"
         assert call("GET", "/api/billing", host("acme"), login("acme", "ada@acme.test"))[0] == 200
+        code, r = call("POST", "/api/admin/users", host("acme"), acme, {"name": "Fran Finance", "email": "fran@acme.test", "role": "finance",
+                                                                        "department_id": 1, "title": "Accountant", "password": PASSWORD})
+        assert code == 200, r
+        assert call("GET", "/api/billing", host("acme"), login("acme", "fran@acme.test"))[0] == 200, "Finance pays the subscription too"
         print("✓ Toss: card window page (own CSP), wrong customer key refused, billing key issued, ₩660,000 (2 departments + VAT) charged,"
               " plan and limits follow")
 

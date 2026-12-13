@@ -186,7 +186,7 @@ def real_installation(tmp):
     sec = call("GET", "/api/admin/security", adm)
     checks = {c["key"]: c["status"] for c in sec["checks"]}
     assert checks["https"] == "bad" and checks["demo"] == "ok" and checks["admin_password"] == "warn" and checks["assistant"] == "ok", checks
-    assert checks["plan"] == "ok" and sec["mfa"]["required_roles"] == ["admin"] and sec["mfa"]["on"] == 1, sec["mfa"]
+    assert checks["plan"] == "ok" and sec["mfa"]["required_roles"] == ["admin", "it"] and sec["mfa"]["on"] == 1, sec["mfa"]
     from infraflow import posture
     for c in sec["checks"]:
         assert c["title"] in {t[0] for t in posture.TEXTS.values()} and c["text"] in {x for t in posture.TEXTS.values() for x in t[1:]}

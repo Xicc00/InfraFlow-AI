@@ -38,8 +38,10 @@ USERS = [  # email, name, role, department, title, pilot
     ("dohyun", "Kwon Dohyun", "manager", "IT", "Head of IT & Operations (Department Head)", 0),
     ("soyeon", "Lim Soyeon", "admin", "Finance & General Affairs", "Finance & GA Help Desk (Admin)", 0),
     ("hana", "Yoon Hana", "executive", "Finance & General Affairs", "CFO · Finance Director", 0),
+    ("jaewon", "Bae Jaewon", "it", "IT", "IT Administrator (systems & integrations)", 0),
 ]
-DEMO_LOGINS = [("minji", "Employee"), ("jiwoo", "Manager · approver"), ("soyeon", "Admin desk"), ("hana", "Executive"), ("seojun", "Department Head")]
+DEMO_LOGINS = [("minji", "Employee"), ("jiwoo", "Manager · approver"), ("soyeon", "Admin desk"), ("hana", "Executive"), ("seojun", "Department Head"),
+               ("jaewon", "IT admin")]
 EMAIL = "{}@infraflow.demo"
 
 # ---- the simulated pilot (identical generator to the static demo, so the numbers match the deck) ----

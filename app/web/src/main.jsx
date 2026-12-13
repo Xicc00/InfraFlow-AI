@@ -6,7 +6,7 @@ import {
   LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
   LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone,
 } from "react-icons/lu";
-import { api, AppCtx, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
+import { api, AppCtx, duty, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
 import { Btn, ErrorBox, Modal, Seal, Spinner } from "./ui.jsx";
 import Home from "./pages/Home.jsx";
@@ -34,12 +34,13 @@ const NAV = [
   { group: "Approve", roles: ["manager", "executive", "admin", "finance"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
   { group: "Admin desk", roles: ["admin"], items: [["desk", "Tickets", LuInbox, "tickets"], ["knowledge", "Knowledge base", LuBookOpen],
     ["quality", "Answer quality", LuShieldCheck, "review"]] },
-  { group: "Management", roles: ["admin", "executive", "manager", "finance", "auditor"], items: [["insights", "Insights", LuChartColumn],
-    ["payments", "Payments", LuBanknote, "payments", "finance_view"], ["settings", "Settings", LuSettings, null, ["admin", "executive", "auditor"]]] },
+  { group: "Management", roles: ["admin", "executive", "manager", "finance", "auditor", "it"], items: [
+    ["insights", "Insights", LuChartColumn, null, ["admin", "executive", "manager", "finance", "auditor"]],
+    ["payments", "Payments", LuBanknote, "payments", "finance_view"], ["settings", "Settings", LuSettings, null, "settings"]] },
 ];
-const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights" };
-/* Who sees Payments follows the server's separation of duties (config.duties.finance_view). */
-const roleOk = (allowed, role, duties) => !allowed || (allowed === "finance_view" ? (duties?.finance_view || ["admin", "executive", "finance", "auditor"]) : allowed).includes(role);
+const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights", it: "/settings" };
+/* Who sees Payments and Settings follows the server (config.duties: separation of duties, the IT administrator). */
+const roleOk = (allowed, role, duties) => !allowed || (typeof allowed === "string" ? duty(allowed, role, duties) : allowed.includes(role));
 /* Pages a role may open: the same list the sidebar shows. A typed URL for any other page goes to the role's start page. */
 const pagesFor = (role, duties) => new Set(["home", ...NAV.filter((g) => !g.roles || g.roles.includes(role))
   .flatMap((g) => g.items.filter((it) => roleOk(it[4], role, duties)).map((it) => it[0]))]);
@@ -299,7 +300,7 @@ function App() {
     </Modal>);
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
   const tenant = config.tenant;
-  if (tenant?.blocked) return <AppCtx.Provider value={ctx}><Paused admin={me.user.role === "admin"} name={config.company} onLogout={logout} /><Toaster /></AppCtx.Provider>;
+  if (tenant?.blocked) return <AppCtx.Provider value={ctx}><Paused admin={duty("billing", me.user.role, config.duties)} name={config.company} onLogout={logout} /><Toaster /></AppCtx.Provider>;
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
@@ -310,7 +311,7 @@ function App() {
             <Logo />
             <span />
           </div>
-          {tenant?.state === "past_due" && <div className="bill-banner" role="status">{me.user.role === "admin"
+          {tenant?.state === "past_due" && <div className="bill-banner" role="status">{duty("billing", me.user.role, config.duties)
             ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings?tab=plan">{t("Settings → Plan & usage")}</a></>
             : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}

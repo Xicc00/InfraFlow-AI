@@ -211,6 +211,6 @@ def link(email, claims, s):
 def password_allowed(email: str, role: str) -> bool:
     """With "SSO only", people in the company's domains sign in through the provider — Admins keep the password as a way in."""
     s = settings()
-    if not (s["sso_only"] and enabled()) or role == "admin":
+    if not (s["sso_only"] and enabled()) or role in ("admin", "it"):
         return True
     return not (s["domains"] and email.split("@", 1)[-1] in s["domains"])

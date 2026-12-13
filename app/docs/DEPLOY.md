@@ -335,6 +335,10 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
 * Register corporate cards in Settings → People (card icon, §13.1); set Finance's exchange rates or `FX_AUTO=true`; set SMTP.
 * People who leave: Settings → People & roles → **Deactivate** (signed out at once). Forgotten password: **Reset password**
   shows a one-time temporary password; everyone changes their own under **My account** (key icon next to Sign out).
+* Give someone the **IT admin** role (Settings → People & roles): from then on the AI engine, single sign-on, chat apps,
+  backups and scheduled jobs are theirs and no longer the Admin desk's (the Admin desk keeps people, roles and policy).
+  Without an active IT admin the Admin desk keeps those settings. Finance opens Settings for its own tabs (limits, exchange
+  rates, cost centers, corporate cards, account mapping) and the plan.
 * Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, keep `ASSISTANT_CHARACTER=simple`, set up
   two-step sign-in for every Admin (required by default), remove `ADMIN_PASSWORD` from `.env` after the first sign-in, and run
   `deploy/harden-ubuntu.sh --apply`. Settings → **Security** then shows every check-up line as ok except the ones you chose.

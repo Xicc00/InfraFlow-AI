@@ -11,7 +11,8 @@ TEXTS = {
     "https": ("HTTPS", "Sign-ins and receipts travel encrypted.", "This server is reached over plain HTTP: passwords and receipts can be read on the way. Set HTTPS_MODE in .env (docs/DEPLOY.md §6)."),
     "demo": ("Demo mode", "Demo mode is off: only real accounts can sign in.", "Demo mode is on: one-click demo accounts with a published password can sign in. For real data set DEMO_MODE=false and SEED_DEMO=false."),
     "secret": ("Signing key", "SECRET_KEY is set in .env.", "SECRET_KEY is not in .env; a random key in the data folder is used. Keep that folder in the backups, or sessions end when it is lost."),
-    "mfa": ("Two-step sign-in", "{on} of {total} Admins and executives use two-step sign-in.", "{on} of {total} Admins and executives use two-step sign-in. Ask the others to turn it on under My account (REQUIRE_2FA=admin,executive makes it compulsory)."),
+    "mfa": ("Two-step sign-in", "{on} of {total} Admins, IT administrators and executives use two-step sign-in.",
+            "{on} of {total} Admins, IT administrators and executives use two-step sign-in. Ask the others to turn it on under My account (REQUIRE_2FA=admin,it,executive makes it compulsory)."),
     "admin_password": ("First admin password", "No admin password is kept in .env.", "ADMIN_PASSWORD is still in .env. Sign in, change the password under My account, then remove it from .env."),
     "backups": ("Backups", "The last backup is {hours} h old.", "No backup in the last 30 hours. Check BACKUPS=true and Settings → Backups, and copy backups off the server regularly."),
     "offsite": ("Off-site backups", "An encrypted copy went to {target} {hours} h ago.", "Backups stay on this server only: a lost disk or server takes them along. Set BACKUP_REMOTE_* and BACKUP_ENCRYPTION_KEY (docs/DEPLOY.md, Backups)."),
@@ -51,7 +52,7 @@ def checklist(request=None):
     out.append(_item("https", "ok" if https else "bad"))
     out.append(_item("demo", "warn" if config.DEMO_MODE else "ok"))
     out.append(_item("secret", "ok" if config.env("SECRET_KEY") not in ("", *config.PLACEHOLDER_SECRETS) and len(config.env("SECRET_KEY")) >= 24 else "info"))
-    leaders = db.q("SELECT totp_enabled, email FROM users WHERE active=1 AND role IN ('admin','executive')")
+    leaders = db.q("SELECT totp_enabled, email FROM users WHERE active=1 AND role IN ('admin','it','executive')")
     real = [u for u in leaders if not (config.DEMO_MODE and u["email"].endswith("@infraflow.demo"))]
     on = sum(1 for u in real if u["totp_enabled"])
     out.append(_item("mfa", "ok" if real and on == len(real) else ("info" if config.DEMO_MODE else "warn"), on=on, total=len(real)))

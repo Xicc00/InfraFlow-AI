@@ -146,7 +146,9 @@ def run(now=None):
                 log.warning("alert webhook failed: %s", e)
                 sent["webhook"] = f"failed: {type(e).__name__}"
         from . import notify
-        for a in db.q("SELECT id FROM users WHERE role='admin' AND active=1"):
+        from . import auth
+        roles = auth.it_roles()
+        for a in db.q(f"SELECT id FROM users WHERE role IN ({','.join('?' * len(roles))}) AND active=1", *roles):
             for p in problems:
                 notify.send(a["id"], "system_alert", link="/settings", check=p["title"], detail=p["text"].format(**p["vars"]))
             sent["admins"] += 1

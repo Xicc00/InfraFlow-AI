@@ -24,13 +24,33 @@ import jwt
 from . import config, db
 from .config import SECRET_KEY, TOKEN_HOURS
 
-ROLES = ("employee", "manager", "admin", "executive", "finance", "auditor")
+ROLES = ("employee", "manager", "admin", "executive", "finance", "auditor", "it")
 # Who may do what with money (config.SEPARATE_DUTIES): pay = mark paid, return to the employee, pay advances, enter
 # exchange rates; finance_view = see the payment queue and export payroll/accounting files; read_all = look at settings,
 # the audit trail and every report without changing anything.
 PAY = ("finance",) if config.SEPARATE_DUTIES else ("admin", "executive", "finance")
 FINANCE_VIEW = ("finance", "executive", "auditor") + (() if config.SEPARATE_DUTIES else ("admin",))
-READ_ALL = ("admin", "executive", "auditor")
+READ_ALL = ("admin", "executive", "auditor", "it")
+SETTINGS = READ_ALL + ("finance",)          # who opens Settings (each sees the tabs of their own work)
+BILLING = ("admin", "finance", "executive")  # who pays the subscription (several companies on one server)
+IT = "@it"                                   # in @api(...): the IT administrator — see it_roles()
+
+
+def it_roles() -> tuple:
+    """Who runs the technical settings (AI engine, single sign-on, chat apps, backups, scheduled jobs, e-mail test):
+    the IT administrator. Until one is appointed — and in a small company without separated duties — the Admin desk
+    keeps them as well, so nobody is locked out when the role first appears."""
+    if not config.SEPARATE_DUTIES:
+        return ("it", "admin")
+    try:
+        has_it = db.val("SELECT COUNT(*) FROM users WHERE role='it' AND active=1")
+    except Exception:  # noqa: BLE001
+        has_it = 0
+    return ("it",) if has_it else ("it", "admin")
+
+
+def allowed(roles) -> tuple:
+    return tuple(r for x in roles for r in (it_roles() if x == IT else (x,)))
 ITER = 600_000
 _DUMMY = None
 

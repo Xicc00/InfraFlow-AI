@@ -47,7 +47,7 @@ def main():
             except OSError:
                 time.sleep(0.25)
         cfg = call("GET", "/api/config")
-        assert cfg["demo_mode"] and len(cfg["demo_accounts"]) == 5, cfg
+        assert cfg["demo_mode"] and len(cfg["demo_accounts"]) == 6, cfg
         call("POST", "/api/auth/login", data={"email": "minji@infraflow.demo", "password": "wrong"}, expect=401)
 
         # --- employee ---

@@ -1,7 +1,7 @@
 import { t } from "../i18n.js";
 import { useEffect, useState } from "react";
 import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuHistory, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
-import { api, ago, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
+import { api, ago, duty, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner, Tabs } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
@@ -31,11 +31,19 @@ function tabFromHash() {
   return m ? m[1] : null;
 }
 
+/* Who sees which tab: Finance its rules and the plan; the IT administrator the technical tabs; read-only roles all but
+   the technical settings they cannot change. */
+const TAB_ROLES = {
+  people: ["admin", "executive", "auditor", "it"], finance: ["admin", "executive", "auditor", "finance"], ai: ["admin", "executive", "auditor", "it"],
+  system: ["admin", "executive", "auditor", "it"], plan: ["admin", "executive", "auditor", "finance", "it"],
+};
+
 export default function Settings() {
-  const { me } = useApp();
-  const admin = me.user.role === "admin";
-  const tabs = TABS.filter(([k]) => k !== "connect" || admin);
-  const [tab, setTab] = useState(() => { const h = tabFromHash(); return tabs.some(([k]) => k === h) ? h : tabs[0][0]; });
+  const { me, config } = useApp();
+  const role = me.user.role;
+  const tabs = TABS.filter(([k]) => (k === "connect" ? duty("it", role, config.duties) : TAB_ROLES[k].includes(role)));
+  const start = { it: "ai", finance: "finance" }[role];               // each role opens Settings where its own work is
+  const [tab, setTab] = useState(() => { const h = tabFromHash() || start; return tabs.some(([k]) => k === h) ? h : tabs[0][0]; });
   const go = (k) => {
     setTab(k);
     try { window.history.replaceState(null, "", `#/settings?tab=${k}`); } catch { /* the address bar is only a convenience */ }
@@ -52,7 +60,7 @@ export default function Settings() {
       {tab === "people" && <PeopleTab />}
       {tab === "finance" && <FinanceTab />}
       {tab === "ai" && <AiTab />}
-      {tab === "connect" && admin && <div className="grid2"><SsoCard edit={admin} /><ChatCard /></div>}
+      {tab === "connect" && duty("it", role, config.duties) && <div className="grid2"><SsoCard edit /><ChatCard /></div>}
       {tab === "system" && <SystemTab />}
       {tab === "plan" && <PlanTab />}
     </>
@@ -60,8 +68,8 @@ export default function Settings() {
 }
 
 function AiTab() {
-  const { me, refresh } = useApp();
-  const admin = me.user.role === "admin";
+  const { me, refresh, config } = useApp();
+  const admin = duty("it", me.user.role, config.duties);              // the IT administrator (or the Admin desk until there is one)
   const ai = useApi("/api/admin/ai");
   const [testing, setTesting] = useState(null);
   const [result, setResult] = useState({});
@@ -187,7 +195,6 @@ function PeopleTab() {
           </div>
         )}
       </Card>
-      <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
       {temp && (
         <Modal title={t("Temporary password for {name}", { name: temp.name })} onClose={() => setTemp(null)} footer={<Btn kind="primary" onClick={() => setTemp(null)}>{t("Done")}</Btn>}>
           <p>{t("Shown only once. Give it to the person privately; they should change it under My account after signing in. Their other sessions were signed out.")}</p>
@@ -209,6 +216,7 @@ function FinanceTab() {
     <>
       <LimitsCard admin={admin} />
       <RatesCard admin={canRates} />
+      <CostCentersCard edit={admin || me.user.role === "finance"} people={users.data} />
       <div className="grid2">
         <CorporateCardsCard edit={canRates} people={users.data} depts={depts.data} />
         <AccountingCard edit={canRates} />
@@ -220,14 +228,15 @@ function FinanceTab() {
 function SystemTab() {
   const { me, config } = useApp();
   const admin = me.user.role === "admin";
+  const it = duty("it", me.user.role, config.duties);                 // backups, jobs and the e-mail test: the IT administrator
   const audit = useApi("/api/admin/audit");
   const [reset, setReset] = useState(false);
   return (
     <>
       <SecurityCard />
       <div className="grid2">
-        <div className="stack"><BackupsCard admin={admin} /><HttpsCard /></div>
-        <div className="stack"><JobsCard admin={admin} /><NotificationsCard admin={admin} /></div>
+        <div className="stack"><BackupsCard admin={it} /><HttpsCard /></div>
+        <div className="stack"><JobsCard admin={it} /><NotificationsCard admin={it} /></div>
       </div>
       <Card title={<><LuHistory /> {t("Audit trail")}</>} sub={t("Who did what — approvals, answers, uploads, settings")} pad={false}>
         <AuditIntegrity />
@@ -249,7 +258,7 @@ function PlanTab() {
   const { me, config } = useApp();
   return (
     <>
-      {me.user.role === "admin" && config.tenant && <BillingCard />}
+      {duty("billing", me.user.role, config.duties) && config.tenant && <BillingCard />}
       <PlanCard />
     </>
   );

@@ -384,7 +384,8 @@ def settings_phase():
         except OSError:
             time.sleep(0.25)
     try:
-        soyeon, minji = login("soyeon@infraflow.demo"), login("minji@infraflow.demo")
+        soyeon, minji = login("jaewon@infraflow.demo"), login("minji@infraflow.demo")    # the IT administrator connects chat apps
+        call("GET", "/api/admin/chat", login("soyeon@infraflow.demo"), expect=403)          # not the Admin desk once there is one
         st = call("GET", "/api/admin/chat", soyeon)
         assert st["editable"] and [p["id"] for p in st["platforms"]] == ["slack", "teams", "kakaowork", "naverworks"]
         nwp = next(p for p in st["platforms"] if p["id"] == "naverworks")
@@ -397,7 +398,7 @@ def settings_phase():
         stored = subprocess.run([sys.executable, "-c", "from infraflow import db; print(db.get_setting('chat_apps'))"], cwd=APP, env=env,
                                 capture_output=True, text=True).stdout
         assert "naverworks" in stored and "nw-bot-secret" not in stored and "PRIVATE KEY" not in stored, "secrets are encrypted in the database"
-        print("✓ Settings → Chat apps: only Admins save; secrets never come back to the browser and are stored encrypted")
+        print("✓ Settings → Chat apps: only the IT administrator saves; secrets never come back to the browser and are stored encrypted")
 
         # ---- NAVER WORKS: signed callbacks only; answers, receipts, approvals
         ev = {"type": "message", "source": {"userId": "nw-minji", "channelId": "c1", "domainId": 1}, "issuedTime": "2026-12-13T05:00:00Z",

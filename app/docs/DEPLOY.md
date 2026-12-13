@@ -367,15 +367,23 @@ Everything here is optional and off until its settings are in `.env` (all listed
    (member / manager / head), title, cost_center, language` (Korean or Chinese headers work too).
 
 ### Chat apps
+Register the addresses shown in Settings → **Chat apps**, then paste each app's keys there with **Connect** (stored
+encrypted; secrets are never shown again). `.env` works too for a single company; Settings win.
 * **Slack**: create an app, bot scopes `chat:write commands users:read users:read.email files:read im:history app_mentions:read`;
   slash command `/infraflow` → `https://<address>/api/bots/slack/commands`; Event Subscriptions →
   `/api/bots/slack/events` (`app_mention`, `message.im`); Interactivity → `/api/bots/slack/interactive`. Then
   `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`.
 * **Microsoft Teams**: an Azure Bot (single tenant) with the messaging endpoint `https://<address>/api/bots/teams/messages`
-  and the Teams channel; `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD`, `TEAMS_TENANT_ID`. Each approver opens a chat with the bot once.
+  and the Teams channel: app ID, client secret, tenant ID. Approval cards reach a person once the app is installed for them:
+  upload the app to the company's Teams app catalog, put its catalog ID in Settings, let the Microsoft 365 administrator
+  grant the bot the Graph application permissions `TeamsAppInstallation.ReadWriteSelfForUser.All` and `User.Read.All`,
+  then **Install for everyone** (otherwise each person opens a chat with the bot once).
 * **KakaoWork**: a bot in the KakaoWork admin centre; `KAKAOWORK_APP_KEY`, a random `KAKAOWORK_CALLBACK_TOKEN`, and the
   Callback / Request URLs `https://<address>/api/bots/kakaowork/callback?token=<that token>` and
   `https://<address>/api/bots/kakaowork/request?token=<that token>`.
+* **NAVER WORKS**: in the Developer Console create an API 2.0 app (scopes `bot` and `user.read`) with a service account
+  and its private key, and a bot (API 2.0) whose Callback URL is `https://<address>/api/bots/naverworks/callback`;
+  add the bot to the company. Then client ID / secret, service account, private key, bot ID and bot secret in Settings.
 * People are matched by e-mail. Settings → **Chat apps** shows which ones are connected.
 
 ### Finance links
@@ -394,6 +402,14 @@ Everything here is optional and off until its settings are in `.env` (all listed
 * `ALERT_WEBHOOK_URL` (Slack/Teams/Discord incoming webhook, or any JSON endpoint) is told when a health check fails or
   recovers. Uptime monitors: `GET /api/health?detail=1` with the header `X-Health-Token: <HEALTH_TOKEN>`.
 * `SEAL_STYLE=local` prints approval seals in the reader's language instead of 승인 / 반려.
+
+### Receipt files in a bucket
+`FILES_STORAGE=s3` keeps receipt images and PDFs in an S3-compatible bucket instead of the data volume — needed when
+several app servers run, useful to keep personal data off the server's disk. With the off-site backup bucket set up, that
+is the only setting (files go under `infraflow-files/`); otherwise set `FILES_S3_*`. `FILES_ENCRYPTION_KEY` encrypts each
+file before upload (keep it safe — without it the files cannot be read). Keep the bucket private. After switching, run
+`docker compose exec app python -m infraflow.storage push` to copy the files already on the volume (until then they are
+still served from the volume and copied when opened).
 
 ### Licence keys (private installations)
 The vendor, on its own computer — never on a customer's server:
@@ -445,5 +461,6 @@ its data stays in the old database; start on a fresh server (or migrate a compan
         -d '{"paid_until":"2028-12-31"}'                                                    # an invoice was paid
    ```
    `status` can be `trial`, `active`, `past_due`, `suspended` or `cancelled` (data kept).
-6. Each company's admin sets its own SSO in Settings → Sign-in. Chat apps (Slack/Teams/KakaoWork) are per installation and
-   stay off in this mode.
+6. Each company's admin connects its own SSO (Settings → Single sign-on) and chat apps (Settings → Chat apps); the
+   server's `.env` values for these are not used in this mode. With several app servers, set `FILES_STORAGE=s3` and
+   `REDIS_URL` (or `SHARED_STATE=db`).

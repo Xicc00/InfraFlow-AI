@@ -7,7 +7,6 @@ refuses the key.
 """
 import base64
 import datetime as dt
-import io
 import json
 import os
 import pathlib
@@ -137,11 +136,12 @@ def py(data_dir, code, **env):
     return out.stdout.strip()
 
 
+SEED_JPEG = (APP / "infraflow" / "seed" / "receipts" / "taxi_seoul.jpg").read_bytes()
+
+
 def jpeg(color):
-    from PIL import Image
-    b = io.BytesIO()
-    Image.new("RGB", (64, 48), color).save(b, "JPEG")
-    return b.getvalue()
+    """A JPEG with its own bytes (and so its own content-addressed name): the seed photo plus a few bytes after its end."""
+    return SEED_JPEG + bytes(color) + b"storage-test"
 
 
 def main():

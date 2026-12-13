@@ -184,7 +184,8 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Single sign-on (v1.7) | OpenID Connect (Microsoft Entra ID, Google Workspace, Okta, Keycloak) with PKCE, state and nonce, keys from the provider's JWKS; e-mail domains limited; optionally SSO only (passwords for Admins only). **SCIM 2.0** lets the directory create, update and deactivate people; a CSV import does the same by hand |
 | AI under your contract (v1.7) | Azure OpenAI, Vertex AI and AWS Bedrock in a Korean region beside Claude, Gemini and on-premise models. Resident numbers, card numbers, phone, passport and account numbers are **masked before text leaves for a cloud model** (`AI_REDACT`); receipt images can be kept on the on-premise model (`AI_VISION_PROVIDER`). Answers stream as they are written. **Golden answers**: 11 fixed questions graded (by rules and an AI judge) after every engine or policy change |
 | Finance links (v1.7) | Corporate-card statements (CSV/XLSX, card company formats) matched to expense lines: missing receipts, amount differences and personal use flagged, holders told. Business numbers checked (check digit, and with the tax office when `NTS_API_KEY` is set: closed or suspended businesses flagged); VAT split by tax type. Journal export for the ERP (Korean general format, SAP Business One, generic) with the company's account mapping |
-| Chat apps (v1.7) | Slack (signed requests, HMAC v0), Microsoft Teams (Bot Framework JWT), KakaoWork (secret callback URL): ask policy questions, send receipts, get notifications and **approve or return** — only the approver can, and the audit trail says which app was used |
+| Chat apps (v1.7) | Slack (signed requests, HMAC v0), Microsoft Teams (Bot Framework JWT; the app can be installed for everyone through Microsoft Graph), NAVER WORKS (HMAC signature, service-account JWT), KakaoWork (secret callback URL): ask policy questions, send receipts, get notifications and **approve** — only the approver can, and the audit trail says which app was used. Keys are entered in Settings (encrypted) — per company on a shared installation |
+| Receipt files (v1.7) | On the data volume, or in an S3-compatible bucket (`FILES_STORAGE=s3`, SigV4, a folder per company), optionally encrypted with AES-256-GCM before upload |
 | Several workers / servers (v1.7) | `WEB_CONCURRENCY` workers; request limits, cooldowns and the scheduler lease are shared through the database or Redis, so limits hold across processes and only one process runs the jobs |
 | Health alerts (v1.7) | Every 10 minutes: database, disk, backups, certificate, AI engine, e-mail, Redis; a change is posted to Slack, Teams, Discord or any JSON webhook. `/api/health?detail=1` with a token for uptime monitors |
 | Several companies (v1.7) | `TENANCY=multi`: each company at its own subdomain with **its own database and folders**; sessions only work for the company that issued them; caches and counters per company. Sign-up with a pilot, **Toss Payments** card billing (자동결제) or **Stripe** subscriptions (signed webhooks), grace days then a pause (sign-in, payment and data export still work; nothing deleted). An operator API lists, suspends and re-plans companies. Caddy gets a certificate per company address only after the app confirms it |
@@ -210,8 +211,9 @@ python tests/controls_test.py  # audit hash chain + triggers, cost-center co-sig
 python tests/enterprise_ai_test.py  # Azure / Vertex / Bedrock requests (SigV4, service-account JWT), masking, streaming, golden answers
 python tests/finance_links_test.py  # card statements and matching, business numbers + tax office, VAT split, ERP journal
 python tests/identity_test.py  # OIDC sign-in against a fake identity provider (PKCE, nonce, key rotation), SSO-only, SCIM 2.0
-python tests/chat_test.py      # Slack, Teams and KakaoWork against fake platforms: signatures, answers, receipts, approvals
+python tests/chat_test.py      # Slack, Teams, KakaoWork and NAVER WORKS against fake platforms: signatures, answers, receipts, approvals, Settings, Graph install
 python tests/scale_test.py     # three workers sharing limits through the database and Redis, one scheduler
+python tests/storage_test.py   # receipt files in a bucket against a fake S3 (every signature recomputed), encryption, retention, push
 python tests/tenancy_test.py   # several companies: sign-up, isolation, Toss and Stripe against fakes, daily billing, suspension, operator API, licence keys
 python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays → trip pre-approval → archive sheet (needs Playwright)
 ```
@@ -244,9 +246,10 @@ Browser (React, built to infraflow/static)  ──JSON/HTTPS──▶  infraflow
                                                               ├─ auth.py      passwords, sessions, throttling, signed links
                                                               ├─ db.py        MySQL / SQLite, one versioned schema; backup.py daily copies, restore
                                                               ├─ ai_cloud.py  Azure OpenAI, Vertex AI, Bedrock; redact.py masking; golden.py
-                                                              ├─ sso.py       OpenID Connect; api/identity.py SCIM 2.0; chat.py Slack/Teams/KakaoWork
+                                                              ├─ sso.py       OpenID Connect; api/identity.py SCIM 2.0; chat.py Slack/Teams/KakaoWork/NAVER WORKS
                                                               ├─ cards.py     card statements; biz.py business numbers, VAT; ledger.py ERP journal
                                                               ├─ health.py    checks + alerts; shared.py state across workers (DB / Redis)
+                                                              ├─ storage.py   receipt files: data volume or S3-compatible bucket
                                                               ├─ tenancy.py   which company a request belongs to; control.py the list of companies
                                                               ├─ billing.py   Toss Payments, Stripe, the daily billing job; license.py licence keys
                                                               └─ MySQL 8.4 (container mysql) + receipt images (DATA_DIR/uploads)
@@ -257,7 +260,7 @@ app/
 ├─ infraflow/            Python package (api/ routes, rules, AI layer, seed data, built web app in static/)
 ├─ web/                  React source (src/: pages/, pages/reports/, pages/receipts/, pages/settings/, styles/ partials), build script
 ├─ tests/                i18n, bundle, smoke, security, quality, finance, ai_mock, kb, css, controls, enterprise_ai,
-│                        finance_links, identity, chat, scale, tenancy, ui_flow
+│                        finance_links, identity, chat, scale, storage, tenancy, ui_flow
 ├─ deploy/               setup-ubuntu.sh, update.sh (picks the HTTPS mode), Caddyfile (domain), Caddyfile.ip (Let's Encrypt IP), Caddyfile.cert (own certificate),
 │                        Caddyfile.multi (several companies: a certificate per company address)
 ├─ Dockerfile, docker-compose.yml, .env.example, requirements.txt
@@ -273,11 +276,9 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 
 * Pilot numbers are **simulated**; real validation needs a real 3-week pilot.
 * Semantic search uses an in-process vector scan (fine for hundreds of sections). Thousands of documents would need a vector index (e.g. sqlite-vec or pgvector).
-* Single sign-on is OpenID Connect only (covers Entra ID, Google Workspace, Okta, Keycloak); SAML is not built. SCIM and the
-  CSV import create people, but managers and department heads are still set in Settings, not read from the HR system.
-* Several companies (`TENANCY=multi`) share one app: chat apps (Slack/Teams/KakaoWork) and the server-wide SSO settings are
-  per installation and stay off there (a company sets its own SSO in Settings). Several app *servers* need the uploads
-  folder on shared storage (NFS / a shared volume); several workers on one server need nothing extra.
+* SCIM and the CSV import create people, but managers and department heads are still set in Settings, not read from the HR system.
+* Several companies (`TENANCY=multi`) share one app; each company connects its own SSO and chat apps in Settings. Several
+  app *servers* need `FILES_STORAGE=s3` (or a shared volume) and shared state (`REDIS_URL` or `SHARED_STATE=db`).
 * Payment providers were tested against fake Toss and Stripe servers built from their public API documentation, not with real
   merchant accounts; Toss card billing needs a 자동결제 (billing) contract with Toss Payments.
 * Licence keys are a contract check: whoever runs the source code can remove it.
@@ -292,12 +293,14 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
   certificate for 127.0.0.1 (HTTP → HTTPS redirect, no-SNI access by IP, HSTS, validation files over HTTP), not on the real server.
 * No live ERP/payroll connection: Finance exports the payroll file and a journal in the ERP's import format (Korean general,
   SAP Business One, generic) and marks reports paid; a direct interface (e.g. Douzone API) would replace the import.
-* Card statements are imported as files (CSV/XLSX); a live feed from the card companies (e.g. through Codef or Popbill) needs
-  a contract with such a service and is not built. Business numbers are checked with the tax office only with `NTS_API_KEY`.
-* Chat apps: Teams can only send an approval card once the approver has opened a personal chat with the bot; KakaoWork
-  callbacks are protected by a secret in the URL (KakaoWork documents no request signature); Naver Works is not built.
+* Card statements are imported as files (CSV/XLSX). A live feed from the card companies (e.g. through CODEF) is not built:
+  CODEF publishes its card-approval API only in its signed-in developer portal, and a contract is needed. Business numbers
+  are checked with the tax office only with `NTS_API_KEY`.
+* Chat apps: Teams reaches a person once the app is installed for them (by them, or for everyone through Graph, which needs
+  the Microsoft 365 administrator's consent); KakaoWork callbacks are protected by a secret in the URL (KakaoWork documents
+  no request signature). Chat apps were tested against fake platforms built from their public documentation.
+* SAML sign-in is not built (OIDC covers Entra ID, Google Workspace, Okta, Keycloak); it needs a vetted XML-signature library.
 * Receipt images are not masked (a picture cannot be masked reliably); keep them on an on-premise model with `AI_VISION_PROVIDER`.
-  AWS Bedrock answers arrive in one piece (no streaming).
 * The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
 * The public demo shares one database between visitors: dangerous actions are locked and the data is restored every night, but visitors still see each other's demo entries during the day (a separate copy per visitor is not built).
 * Each question is answered on its own (no follow-up questions that refer to the previous answer).

@@ -36,7 +36,8 @@ ENV = {**os.environ, "GEMINI_API_KEY": "", "ANTHROPIC_API_KEY": "", "OPENAI_BASE
        "STRIPE_PRICE_DEPARTMENT": "price_dept", "STRIPE_PRICE_COMPANY": "price_co", "STRIPE_API_URL": f"http://127.0.0.1:{FAKE}",
        "OIDC_ISSUER": "https://login.example.com", "OIDC_CLIENT_ID": "server-wide", "OIDC_CLIENT_SECRET": "x",
        "SLACK_BOT_TOKEN": "xoxb-1", "SLACK_SIGNING_SECRET": "s", "SLACK_API_URL": f"http://127.0.0.1:{FAKE}/slack-api", "SCHEDULER_DELAY": "2", "ALERT_DISK_FREE_PCT": "0",
-       "BILLING_HOUR": "24"}   # the test runs the billing job itself
+       "BILLING_HOUR": "24",   # the test runs the billing job itself
+       "BACKUPS": "false"}     # each company's first nightly backup would only slow the scheduler down here
 PASSWORD = "Tenant-pass-2026!"
 TODAY = dt.date.today()
 
@@ -55,6 +56,9 @@ class Fake(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    def do_GET(self):                                     # Slack's users.info for the per-company Slack check: nobody known
+        self._send(200, {"ok": False, "error": "user_not_found"})
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("content-length") or 0))
@@ -438,7 +442,7 @@ control.update('hooli', billing_provider='toss', billing_key='bk_{hooli_ck}', st
               " past grace → suspended")
 
         # ---- each company's own scheduled jobs
-        deadline = time.time() + 30
+        deadline = time.time() + 120                     # the scheduler goes through the companies one after another
         while time.time() < deadline:
             js = {j["name"]: j for j in call("GET", "/api/admin/jobs", host("initech"), login("initech", "ian@initech.test"))[1]}
             if js["health"].get("last_run"):

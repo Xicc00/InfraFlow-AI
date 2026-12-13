@@ -308,14 +308,12 @@ def _flow(rep, steps, sub_at, note="", feedback=None):
 
 def _copy_sample(key):
     import hashlib
-    import shutil
+    from . import storage
     from .tenancy import current
-    UPLOAD_DIR = current().ensure_dirs().upload_dir
-    src = SEED_DIR / "receipts" / f"{key}.jpg"
-    h = hashlib.sha256(src.read_bytes()).hexdigest()
-    name = h[:32] + ".jpg"
-    if not (UPLOAD_DIR / name).exists():
-        shutil.copy(src, UPLOAD_DIR / name)
+    current().ensure_dirs()
+    raw = (SEED_DIR / "receipts" / f"{key}.jpg").read_bytes()
+    name = hashlib.sha256(raw).hexdigest()[:32] + ".jpg"
+    storage.put(name, raw)
     return name
 
 

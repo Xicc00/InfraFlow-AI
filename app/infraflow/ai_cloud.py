@@ -124,3 +124,77 @@ def bedrock_signed(url: str, body: bytes) -> dict:
 
 def bedrock_text(d: dict) -> str:
     return "".join(b.get("text", "") for b in (((d.get("output") or {}).get("message") or {}).get("content") or []))
+
+
+# ---------------------------------------------------------------- AWS event stream (Bedrock ConverseStream)
+class EventStreamError(Exception):
+    pass
+
+
+def _es_headers(buf: bytes) -> dict:
+    """The headers of one event-stream message: name, a type byte, then the value (strings, numbers, bytes, uuid…)."""
+    out, i = {}, 0
+    while i < len(buf):
+        n = buf[i]
+        name = buf[i + 1:i + 1 + n].decode()
+        i += 1 + n
+        kind = buf[i]
+        i += 1
+        if kind in (0, 1):
+            val = kind == 0
+        elif kind in (2, 3, 4, 5, 8):
+            size = {2: 1, 3: 2, 4: 4, 5: 8, 8: 8}[kind]
+            val = int.from_bytes(buf[i:i + size], "big", signed=True)
+            i += size
+        elif kind in (6, 7):
+            size = int.from_bytes(buf[i:i + 2], "big")
+            raw = buf[i + 2:i + 2 + size]
+            val = raw.decode("utf-8", "replace") if kind == 7 else raw
+            i += 2 + size
+        elif kind == 9:
+            val = buf[i:i + 16].hex()
+            i += 16
+        else:
+            raise EventStreamError(f"header type {kind}")
+        out[name] = val
+    return out
+
+
+def event_stream(read):
+    """Messages of an AWS event stream (application/vnd.amazon.eventstream) as (headers, payload bytes), read with
+    read(n). Each message: total length, headers length, a CRC32 of those 8 bytes, the headers, the payload, and a CRC32
+    of everything before it — both checked, so a cut or damaged stream stops instead of yielding garbage."""
+    import zlib
+
+    def exactly(n, start=False):
+        out = b""
+        while len(out) < n:
+            piece = read(n - len(out))
+            if not piece:
+                if start and not out:
+                    return None                        # the stream ended between two messages: done
+                raise EventStreamError("the stream ended inside a message")
+            out += piece
+        return out
+    while True:
+        prelude = exactly(12, start=True)
+        if prelude is None:
+            return
+        total, hlen = int.from_bytes(prelude[:4], "big"), int.from_bytes(prelude[4:8], "big")
+        if zlib.crc32(prelude[:8]) != int.from_bytes(prelude[8:12], "big") or total < 16 or hlen > total - 16:
+            raise EventStreamError("prelude checksum")
+        rest = exactly(total - 12)
+        if zlib.crc32(prelude + rest[:-4]) != int.from_bytes(rest[-4:], "big"):
+            raise EventStreamError("message checksum")
+        yield _es_headers(rest[:hlen]), rest[hlen:-4]
+
+
+def event_message(headers: dict, payload: bytes) -> bytes:
+    """One event-stream message (tests, and the fake Bedrock): string headers only."""
+    import zlib
+    hb = b"".join(bytes([len(k)]) + k.encode() + b"\x07" + len(v.encode()).to_bytes(2, "big") + v.encode() for k, v in headers.items())
+    total = 16 + len(hb) + len(payload)
+    prelude = total.to_bytes(4, "big") + len(hb).to_bytes(4, "big")
+    prelude += zlib.crc32(prelude).to_bytes(4, "big")
+    body = prelude + hb + payload
+    return body + zlib.crc32(body).to_bytes(4, "big")

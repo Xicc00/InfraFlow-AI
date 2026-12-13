@@ -184,11 +184,11 @@ def retention(now=None):
     used = {r["receipt"] for r in db.q("SELECT DISTINCT receipt FROM expenses WHERE receipt IS NOT NULL")}
     cutoff = time.time() - config.ORPHAN_IMAGE_DAYS * 86400
     n = 0
-    from . import tenancy
-    for p in tenancy.current().upload_dir.glob("*"):
-        if p.is_file() and p.name not in used and p.stat().st_mtime < cutoff:
-            p.unlink()
-            db.ex("DELETE FROM ocr_reads WHERE substr(receipt_hash,1,32)=?", p.stem)
+    from . import storage
+    for name, mtime in list(storage.listing()):                # the data volume or the bucket
+        if name not in used and mtime < cutoff:
+            storage.delete(name)
+            db.ex("DELETE FROM ocr_reads WHERE substr(receipt_hash,1,32)=?", name.split(".")[0])
             n += 1
     out["receipt_images"] = n
     # question text after QUESTION_RETENTION_DAYS (aggregate fields stay for the KPIs)

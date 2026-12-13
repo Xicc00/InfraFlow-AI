@@ -3,18 +3,20 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
 import time
 
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 
-from .. import ai, auth, config, db, pdfreceipt, quality, rules, seed, services
+from .. import ai, auth, config, db, pdfreceipt, quality, rules, seed, services, storage
 from .. import tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import editable_report
 
 
+log = logging.getLogger("infraflow.receipts")
 RECEIPT_NAME = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp|pdf)$")       # a stored receipt: photo or PDF e-receipt
 PDF_SAMPLES = {"folio_tokyo": "Hotel folio PDF — Tokyo (minibar on the bill)", "eticket_icn_nrt": "Airline e-ticket PDF — Seoul → Tokyo"}
 
@@ -33,9 +35,16 @@ def save_pdf(data_url: str):
         raise HTTPError(400, "Please upload a PDF file.")
     h = hashlib.sha256(raw).hexdigest()
     name = f"{h[:32]}.pdf"
-    if not (tenancy.current().upload_dir / name).exists():
-        (tenancy.current().upload_dir / name).write_bytes(raw)
+    _keep(name, raw)
     return name, h, raw
+
+
+def _keep(name, raw):
+    try:
+        storage.put(name, raw)
+    except storage.StorageError as e:
+        log.error("storing %s failed: %s", name, e)
+        raise HTTPError(503, "The file could not be stored. Try again in a moment.") from e
 
 
 def image_kind(raw: bytes):
@@ -64,9 +73,7 @@ def save_image(data_url: str):
         raise HTTPError(400, "Please upload a JPG, PNG or WebP image.")
     h = hashlib.sha256(raw).hexdigest()
     name = f"{h[:32]}.{ext}"
-    path = tenancy.current().upload_dir / name
-    if not path.exists():
-        path.write_bytes(raw)
+    _keep(name, raw)
     return name, h
 
 
@@ -165,11 +172,18 @@ async def receipt_file(request):
     qp = request.query_params
     if not RECEIPT_NAME.match(name) or not auth.file_link_ok(name, qp.get("e"), qp.get("s")):
         return JSONResponse({"error": "This link has expired. Reopen the page to get a fresh one."}, 404)
-    p = tenancy.current().upload_dir / name
     left = max(0, int(qp["e"]) - int(time.time()))
-    pdf = {"Content-Disposition": "inline"} if name.endswith(".pdf") else {}      # opens in the browser's PDF viewer
-    return (FileResponse(p, headers={"Cache-Control": f"private, max-age={min(left, 86400)}", **pdf}) if p.exists()
-            else JSONResponse({"error": "Not found."}, 404))
+    head = {"Cache-Control": f"private, max-age={min(left, 86400)}",
+            **({"Content-Disposition": "inline"} if name.endswith(".pdf") else {})}   # opens in the browser's PDF viewer
+    if storage.backend() == "local":
+        p = tenancy.current().upload_dir / name
+        return FileResponse(p, headers=head) if p.exists() else JSONResponse({"error": "Not found."}, 404)
+    try:
+        raw = await run_in_threadpool(storage.get, name)
+    except storage.StorageError as e:
+        log.error("reading %s failed: %s", name, e)
+        return JSONResponse({"error": "The file could not be read. Try again in a moment."}, 503)
+    return Response(raw, media_type=storage.content_type(name), headers=head) if raw is not None else JSONResponse({"error": "Not found."}, 404)
 
 
 @api("any")

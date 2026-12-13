@@ -475,8 +475,37 @@ def _stream_openai_shaped(url_of, headers_of, model_of_):
 
 
 def _stream_bedrock(prompt, max_tokens):
-    text, model = _bedrock(prompt, (), False, max_tokens)   # ConverseStream uses AWS's binary event framing: one piece
-    yield text, model
+    """ConverseStream: AWS's binary event stream (ai_cloud.event_stream), one contentBlockDelta per piece of text."""
+    url = ai_cloud.bedrock_url(stream=True)
+    data = json.dumps(ai_cloud.bedrock_body(prompt, (), False, max_tokens)).encode()
+    headers = {**ai_cloud.bedrock_signed(url, data), "Accept": "application/vnd.amazon.eventstream"}
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **headers})
+    try:
+        r = urllib.request.urlopen(req, timeout=_timeout())
+    except urllib.error.HTTPError as e:
+        raise _http_error(e)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise AIError("unreachable", str(e))
+    with r:
+        try:
+            for head, payload in ai_cloud.event_stream(r.read1 if hasattr(r, "read1") else r.read):
+                _timeout()
+                d = json.loads(payload or b"{}")
+                if head.get(":message-type") == "exception":
+                    kind = head.get(":exception-type", "error")
+                    raise AIError("rate_limited" if "throttl" in kind.lower() else "stream_error", f"{kind}: {d.get('message', '')}"[:300])
+                event = head.get(":event-type")
+                if event == "contentBlockDelta":
+                    piece = (d.get("delta") or {}).get("text")
+                    if piece:
+                        yield piece, config.BEDROCK_MODEL
+                elif event == "metadata":
+                    u = d.get("usage") or {}
+                    _count({"usage": {"input_tokens": u.get("inputTokens") or 0, "output_tokens": u.get("outputTokens") or 0}})
+        except ai_cloud.EventStreamError as e:
+            raise AIError("stream_error", str(e))
+        except (TimeoutError, OSError) as e:
+            raise AIError("unreachable", str(e))
 
 
 STREAMS = {

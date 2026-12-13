@@ -59,6 +59,8 @@ jobs:
           REDIS_TEST_URL: redis://127.0.0.1:6379/0
       - name: Several companies, billing, licence keys
         run: python tests/tenancy_test.py
+      - name: Receipt files in an S3-compatible bucket (fake S3, SigV4 checked)
+        run: python tests/storage_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -116,6 +118,8 @@ jobs:
         run: python tests/scale_test.py
       - name: Several companies, billing, licence keys (MySQL)
         run: python tests/tenancy_test.py
+      - name: Receipt files in a bucket (MySQL)
+        run: python tests/storage_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 

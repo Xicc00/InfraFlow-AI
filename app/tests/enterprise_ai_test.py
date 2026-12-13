@@ -145,11 +145,27 @@ class Fake(BaseHTTPRequestHandler):
             want = offsite.sign("POST", url, "ap-northeast-2", "AKIDBEDROCK", "bedrock-secret", raw, {"content-type": "application/json"},
                                 now=now, service="bedrock")["authorization"]
             assert auth == want, (auth, want)
-            assert "/ap-northeast-2/bedrock/aws4_request" in auth and path.endswith("/converse")
+            assert "/ap-northeast-2/bedrock/aws4_request" in auth and path.endswith(("/converse", "/converse-stream"))
             content = body["messages"][0]["content"]
             prompt = "".join(c.get("text", "") for c in content)
             SEEN.append(("bedrock", prompt, dict(self.headers), path))
             text = RECEIPT if any("image" in c for c in content) else answer_for(prompt)
+            if path.endswith("/converse-stream"):                       # AWS's binary event stream
+                from infraflow.ai_cloud import event_message
+                ev = lambda kind, d: event_message({":event-type": kind, ":content-type": "application/json", ":message-type": "event"},  # noqa: E731
+                                                   json.dumps(d).encode())
+                out = ev("messageStart", {"role": "assistant"})
+                out += b"".join(ev("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": text[i:i + 8]}}) for i in range(0, len(text), 8))
+                out += ev("contentBlockStop", {"contentBlockIndex": 0}) + ev("messageStop", {"stopReason": "end_turn"})
+                out += ev("metadata", {"usage": {"inputTokens": 500, "outputTokens": 40, "totalTokens": 540}, "metrics": {"latencyMs": 300}})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.amazon.eventstream")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                for i in range(0, len(out), 37):                                 # in odd-sized pieces, as a network delivers it
+                    self.wfile.write(out[i:i + 37])
+                    self.wfile.flush()
+                return None
             return self._json({"output": {"message": {"role": "assistant", "content": [{"text": text}]}}, "usage": {"inputTokens": 500, "outputTokens": 40}})
         if path == "/v1/messages":                                                             # Anthropic (streaming)
             prompt = "".join(c.get("text", "") for c in body["messages"][0]["content"])
@@ -255,6 +271,18 @@ def main():
     assert "1234567" not in s and "****-****-****-1111" in s and "+82 10 **** 5678" in s and "M********" in s and "***-***-**7890" in s
     assert all(x in s for x in ("2026-11-28", "PA-2026-1000", "CC-1234", "1,000,000 KRW")), s
     print("✓ masking: resident, card (Luhn), phone, passport and account numbers; dates, report numbers, cost centers and amounts untouched")
+    import io
+    from infraflow import ai_cloud
+    empty = bytes.fromhex("000000100000000005c248eb7d98c8ff")             # the AWS event-stream test vector "empty message"
+    assert list(ai_cloud.event_stream(io.BytesIO(empty).read)) == [({}, b"")] and ai_cloud.event_message({}, b"") == empty
+    msg = ai_cloud.event_message({":event-type": "contentBlockDelta"}, b'{"delta":{"text":"hi"}}')
+    for broken in (msg[:-1], msg[:5] + bytes([msg[5] ^ 1]) + msg[6:], msg[:20] + bytes([msg[20] ^ 1]) + msg[21:]):
+        try:
+            list(ai_cloud.event_stream(io.BytesIO(broken).read))
+            raise SystemExit("a damaged event stream was accepted")
+        except ai_cloud.EventStreamError:
+            pass
+    print("✓ AWS event stream: the AWS test vector, both checksums, cut and damaged messages refused")
 
     fake = ThreadingHTTPServer(("127.0.0.1", FAKE), Fake)
     threading.Thread(target=fake.serve_forever, daemon=True).start()
@@ -275,9 +303,11 @@ def main():
 
     bedrock = {"AI_PROVIDER": "bedrock", "BEDROCK_MODEL": "apac.anthropic.claude-haiku", "BEDROCK_BASE_URL": FAKE_URL,
                "AWS_ACCESS_KEY_ID": "AKIDBEDROCK", "AWS_SECRET_ACCESS_KEY": "bedrock-secret"}
-    text, first, n = check_engine("bedrock", bedrock, "bedrock", stream_ok=False)
+    text, first, n = check_engine("bedrock", bedrock, "bedrock")
     assert "Amazon Web Services (Bedrock)" in text and "ap-northeast-2" in text
-    print("✓ AWS Bedrock: Converse API signed with AWS Signature V4 (signature recomputed by the fake server), tokens counted")
+    assert any(p.endswith("/converse-stream") for e, _, _, p in SEEN if e == "bedrock"), "the streamed answer used ConverseStream"
+    print(f"✓ AWS Bedrock: Converse and ConverseStream ({n} pieces from the binary event stream) signed with AWS Signature V4"
+          " (signature recomputed by the fake server), tokens counted")
 
     local = {"AI_PROVIDER": "openai", "OPENAI_BASE_URL": f"{FAKE_URL}/v1", "OPENAI_MODEL": "qwen3:8b"}
     text, first, n = check_engine("openai", local, "local", masked=False)

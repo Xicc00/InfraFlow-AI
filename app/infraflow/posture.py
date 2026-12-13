@@ -24,6 +24,12 @@ TEXTS = {
                "This server also serves {sites}. A customer's data should be on a server of its own (or move the other websites elsewhere)."),
     "workers": ("Workers", "{n} worker process(es); limits, cooldowns and the scheduler are shared through {backend}.",
                 "{n} worker processes but the shared state is {backend}: set REDIS_URL or SHARED_STATE=db."),
+    "files": ("Receipt files", "Receipt files are kept on this server's data volume.",
+              "Several app servers keep receipt files on their own disks: set FILES_STORAGE=s3 so every server sees the same files."),
+    "files_s3": ("Receipt files", "Receipt files are kept in the bucket {target}.",
+                 "FILES_STORAGE=s3 is set but the bucket settings are incomplete (URL, bucket, key ID, secret)."),
+    "files_s3e": ("Receipt files", "Receipt files are kept in the bucket {target}, encrypted (AES-256-GCM) before they leave the server.",
+                  "FILES_STORAGE=s3 is set but the bucket settings are incomplete (URL, bucket, key ID, secret)."),
     "license": ("Licence", "Licensed to {customer} until {date}.",
                 "The licence key is not valid ({error}). Daily work continues; adding people, departments or documents waits for a new LICENSE_KEY."),
     "tenant": ("Your company's data", "Your company's data is kept in a database and folder of its own on this service.",
@@ -81,6 +87,13 @@ def checklist(request=None):
     b = shared.backend()
     out.append(_item("workers", "ok" if config.WORKERS == 1 or b != "memory" else "bad", n=config.WORKERS,
                      backend={"memory": "memory (one process)", "db": "the database", "redis": "Redis"}[b]))
+    from . import storage
+    st = storage.status()
+    if st["backend"] == "s3":
+        out.append(_item("files_s3e" if st["encrypted"] else "files_s3", "ok" if st["ready"] else "bad", target=st["target"]))
+    else:   # the shared state set up without several workers here: several app servers
+        several = config.SHARED_STATE == "db" or bool(config.REDIS_URL and config.WORKERS == 1)
+        out.append(_item("files", "warn" if several else "ok"))
     sites = other_sites()
     out.append(_item("cohost", "ok" if not sites else ("info" if config.DEMO_MODE else "warn"), sites=", ".join(sites)))
     return out

@@ -253,6 +253,17 @@ BILLING_VAT_PERCENT = env_int("BILLING_VAT_PERCENT", 10)   # Toss charges: the p
 LICENSE_KEY = env("LICENSE_KEY")                           # a private installation's signed licence (license.py)
 LICENSE_PUBLIC_KEY = env("LICENSE_PUBLIC_KEY")             # the vendor's Ed25519 public key (base64), or infraflow/license_public.key
 
+# ---- v1.7: receipt files in a bucket (storage.py); empty bucket settings fall back to BACKUP_REMOTE_*
+FILES_STORAGE = (env("FILES_STORAGE") or "local").lower()   # local | s3
+FILES_S3_URL = env("FILES_S3_URL")
+FILES_S3_BUCKET = env("FILES_S3_BUCKET")
+FILES_S3_REGION = env("FILES_S3_REGION")
+FILES_S3_KEY_ID = env("FILES_S3_KEY_ID")
+FILES_S3_SECRET = env("FILES_S3_SECRET")
+FILES_S3_PREFIX = env("FILES_S3_PREFIX", "infraflow-files/")
+FILES_S3_PATH_STYLE = env_bool("FILES_S3_PATH_STYLE", False)
+FILES_ENCRYPTION_KEY = env("FILES_ENCRYPTION_KEY")          # optional: AES-256-GCM before a file goes to the bucket
+
 # ---- v1.7: several workers / servers
 WORKERS = max(1, env_int("WEB_CONCURRENCY", 1))            # uvicorn worker processes (Dockerfile); >1 → shared state in the DB or Redis
 REDIS_URL = env("REDIS_URL")                                # redis://:password@redis:6379/0 — counters, cooldowns, the scheduler lease

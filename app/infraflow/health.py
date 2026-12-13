@@ -13,6 +13,7 @@ External uptime monitors read GET /api/health?detail=1 with the header X-Health-
 | jobs    | a scheduled job failed on its last run                                        |
 | ai      | in the last hour at least half of 5 or more questions fell back to quotes     |
 | audit   | the audit log's hash chain is broken                                          |
+| files   | receipt files are kept in a bucket (FILES_STORAGE=s3) and it cannot be listed  |
 """
 import datetime as dt
 import json
@@ -35,6 +36,7 @@ TEXTS = {   # key: (title, problem text) — fixed texts with {placeholders}, tr
     "ai": ("AI answers", "{n} of {total} questions in the last hour fell back to policy quotes: check the AI provider."),
     "audit": ("Audit log", "The audit log's hash chain is broken at entry #{id}."),
     "redis": ("Redis", "Redis (shared counters, cooldowns, scheduler lease) does not answer ({detail})."),
+    "files": ("Receipt files", "The bucket for receipt files does not answer ({detail})."),
 }
 
 
@@ -59,6 +61,13 @@ def checks(with_audit=False):
             out.append(_item("redis", ok, detail="PONG" if ok else "no answer"))
         except Exception as e:  # noqa: BLE001
             out.append(_item("redis", False, detail=type(e).__name__))
+    from . import storage
+    if storage.backend() == "s3":
+        try:
+            next(iter(storage.listing()), None)
+            out.append(_item("files", True, detail="ok"))
+        except storage.StorageError as e:
+            out.append(_item("files", False, detail=str(e)[:120]))
     du = shutil.disk_usage(config.DATA_DIR)
     pct = round(du.free * 100 / du.total, 1)
     out.append(_item("disk", pct >= config.ALERT_DISK_FREE_PCT, pct=pct, free=round(du.free / 1e9, 1)))

@@ -9,8 +9,7 @@ import re
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, auth, config, db, finance, i18n, kb
-from ..config import COMPANY
+from .. import ai, auth, config, db, finance, i18n, kb, tenancy
 from .common import HTTPError, ai_message, api, body, R
 
 _HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -172,10 +171,10 @@ def chat_prompt(user, message, history, page, st, chunks):
     convo = "\n".join(f"{'User' if h['role'] == 'user' else PET_NAME}: {ai.mask(h['text'][:700]) if h['role'] == 'user' else h['text'][:700]}"
                       for h in history)
     who = ("the little blue-haired whale maid who lives in the corner of the InfraFlow AI app" if config.ASSISTANT_CHARACTER == "flower"
-           else f"the assistant of {COMPANY}'s InfraFlow AI app")
+           else f"the assistant of {tenancy.company()}'s InfraFlow AI app")
     return f"""You are {PET_NAME}, {who} (your name is written "{PET_NAME}" in every language).
 Personality: warm, cheerful, a bit playful and always honest — a helpful junior colleague at the admin desk. You call the person by name now and then (never "master").
-You are talking with {user['name']} ({user['role']}) of {COMPANY}, who is on the "{PAGE_NAME.get(page, 'Home')}" page. Today is {db.today().isoformat()}.
+You are talking with {user['name']} ({user['role']}) of {tenancy.company()}, who is on the "{PAGE_NAME.get(page, 'Home')}" page. Today is {db.today().isoformat()}.
 
 How to answer:
 1. Reply in the language of the person's latest message (English, Korean or Chinese); if unclear, use {LANG_NAME[i18n.lang()]}.

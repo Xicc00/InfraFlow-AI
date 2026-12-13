@@ -7,8 +7,7 @@ import re
 import time
 import urllib.parse
 
-from . import ai, auth, backup, config, db, notify, redact
-from .config import UPLOAD_DIR
+from . import ai, auth, backup, config, db, notify, redact, tenancy
 
 REMOVED = "[removed after the retention period]"
 WHERE = {
@@ -133,7 +132,7 @@ TEXT = {
 def notice(lang="en"):
     L = TEXT.get(lang, TEXT["en"])
     r = ai_recipient()
-    vals = {"company": config.COMPANY, "contact": config.PRIVACY_CONTACT or {"en": "the Admin desk", "ko": "관리팀", "zh": "行政服务台"}.get(lang, "the Admin desk"),
+    vals = {"company": tenancy.company(), "contact": config.PRIVACY_CONTACT or {"en": "the Admin desk", "ko": "관리팀", "zh": "行政服务台"}.get(lang, "the Admin desk"),
             "years": config.RECORD_RETENTION_YEARS, "qdays": config.QUESTION_RETENTION_DAYS, "odays": config.ORPHAN_IMAGE_DAYS,
             "ndays": config.NOTIFICATION_RETENTION_DAYS, "adays": config.AUDIT_RETENTION_DAYS, "bkeep": config.BACKUP_KEEP}
     where = WHERE.get(r["where"], {}).get(lang, r["where"])          # a host name stays as it is
@@ -165,7 +164,7 @@ def my_data(user_id):
     reports = db.q("SELECT * FROM reports WHERE user_id=? ORDER BY id", user_id)
     for r in reports:
         r.pop("ai_checks", None)
-    return {"exported_at": db.now_s(), "company": config.COMPANY, "profile": u,
+    return {"exported_at": db.now_s(), "company": tenancy.company(), "profile": u,
             "questions": db.q("SELECT id, text, answer, found, csat, created_at FROM questions WHERE user_id=? ORDER BY id", user_id),
             "expenses": db.q("""SELECT id, report_id, merchant, date, time, amount, currency, amount_krw, category, city, nights, persons, payment,
                                        source, created_at FROM expenses WHERE user_id=? ORDER BY id""", user_id),
@@ -185,7 +184,8 @@ def retention(now=None):
     used = {r["receipt"] for r in db.q("SELECT DISTINCT receipt FROM expenses WHERE receipt IS NOT NULL")}
     cutoff = time.time() - config.ORPHAN_IMAGE_DAYS * 86400
     n = 0
-    for p in UPLOAD_DIR.glob("*"):
+    from . import tenancy
+    for p in tenancy.current().upload_dir.glob("*"):
         if p.is_file() and p.name not in used and p.stat().st_mtime < cutoff:
             p.unlink()
             db.ex("DELETE FROM ocr_reads WHERE substr(receipt_hash,1,32)=?", p.stem)

@@ -31,7 +31,8 @@ def hit(user_id, ip: str) -> int:
     a = _addr(ip)
     if not config.RATE_LIMIT_LOCAL and (a is None or a.is_loopback or (user_id is None and not a.is_global)):
         return 0
-    key, limit = (f"ip:{ip}", config.API_RATE_ANON_PER_MIN) if user_id is None else (f"u:{user_id}", config.API_RATE_PER_MIN)
+    from . import tenancy
+    key, limit = (f"ip:{ip}", config.API_RATE_ANON_PER_MIN) if user_id is None else (f"u:{tenancy.key()}:{user_id}", config.API_RATE_PER_MIN)
     if limit <= 0:
         return 0
     from . import shared

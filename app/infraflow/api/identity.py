@@ -14,7 +14,7 @@ import secrets
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
-from .. import auth, config, db, plan, sso
+from .. import auth, config, db, plan, sso, tenancy
 from .common import HTTPError, R, api, body, no_demo
 
 SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User"
@@ -29,7 +29,7 @@ CT = "application/scim+json"
 @api("admin")
 async def sso_get(request, user):
     s = sso.settings()
-    host = config.APP_URL.rstrip("/") if config.APP_URL else f"{request.url.scheme}://{request.headers.get('host')}"
+    host = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
     return {**{k: v for k, v in s.items() if k != "client_secret"}, "client_secret_set": bool(s["client_secret"]), "enabled": sso.enabled(),
             "redirect_uri": host + "/api/auth/sso/callback", "scim_url": host + "/scim/v2", "scim_token_set": bool(db.get_setting("scim_token_hash")),
             "departments": db.q("SELECT id, name FROM departments ORDER BY id")}
@@ -77,7 +77,7 @@ def _authorized(request) -> bool:
 
 
 def _base(request):
-    return (config.APP_URL.rstrip("/") if config.APP_URL else f"{request.url.scheme}://{request.headers.get('host')}") + "/scim/v2"
+    return (tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}") + "/scim/v2"
 
 
 def _user_out(u, request):

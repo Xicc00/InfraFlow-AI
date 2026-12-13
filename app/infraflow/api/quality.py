@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, config, db, golden, kb, quality, rules, seed, shared
+from .. import ai, config, db, golden, kb, quality, rules, seed, shared, tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .receipts import ai_read
 
@@ -103,7 +103,7 @@ async def ocr_benchmark(request, user):
 
     def run_all():
         with ThreadPoolExecutor(max_workers=4) as ex:
-            out = list(ex.map(one, list(seed.SAMPLES)))
+            out = list(ex.map(tenancy.bound(one), list(seed.SAMPLES)))
         results = [r for r, _ in out]
         if all(r.get("error") for r in results):
             raise HTTPError(503, results[0]["error"])

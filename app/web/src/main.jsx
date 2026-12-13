@@ -23,6 +23,9 @@ import Payments from "./pages/Payments.jsx";
 import { AccountModal, MfaSetup } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
 import Pet from "./pet/Pet.jsx";
+import Signup from "./pages/Signup.jsx";
+import BillingCard from "./pages/settings/BillingCard.jsx";
+import { PlanCard } from "./pages/settings/SystemCards.jsx";
 
 const NAV = [
   { group: "Workspace", items: [
@@ -232,6 +235,19 @@ function Sidebar({ open, onClose }) {
   );
 }
 
+/* A company whose subscription has ended (several companies on one server): admins can pay and take the data out,
+   everyone else sees who to ask. Nothing has been deleted. */
+function Paused({ admin, name, onLogout }) {
+  return (
+    <div className="paused">
+      <div className="row between"><Logo /><Btn kind="ghost" icon={LuLogOut} onClick={onLogout}>{t("Sign out")}</Btn></div>
+      <h1>{t("{name}'s InfraFlow AI is paused", { name })}</h1>
+      <p>{admin ? t("The subscription has ended or a payment is overdue. Choose a plan and pay below; everything is back at once. The data is kept and backups can be downloaded under Settings.")
+        : t("The subscription has ended or a payment is overdue. Your administrator can renew it; nothing has been deleted.")}</p>
+      {admin && <><BillingCard /><PlanCard /></>}
+    </div>);
+}
+
 function App() {
   const [config, setConfig] = useState(null);
   const [me, setMe] = useState(null);
@@ -258,11 +274,15 @@ function App() {
     const out = () => setMe(false);
     window.addEventListener("infraflow:logout", out);
     window.addEventListener("infraflow:mfa-setup", refresh);
-    return () => { window.removeEventListener("infraflow:logout", out); window.removeEventListener("infraflow:mfa-setup", refresh); };
+    const paused = () => api("/api/config").then(setConfig).catch(() => {});
+    window.addEventListener("infraflow:paused", paused);
+    return () => { window.removeEventListener("infraflow:logout", out); window.removeEventListener("infraflow:mfa-setup", refresh);
+      window.removeEventListener("infraflow:paused", paused); };
   }, [refresh]);
   useEffect(() => { if (me) refresh(); }, [route.path]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
+  if (config?.site === "signup") return <><Signup config={config} lang={lang} logo={<Logo light />} switcher={<LangSwitch lang={lang} onChange={changeLang} />} /><Toaster /></>;
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
   if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
 
@@ -278,6 +298,8 @@ function App() {
       <MfaSetup onDone={refresh} />
     </Modal>);
   const ctx = { me, config, refresh, logout, page: route.page, route, lang, changeLang };
+  const tenant = config.tenant;
+  if (tenant?.blocked) return <AppCtx.Provider value={ctx}><Paused admin={me.user.role === "admin"} name={config.company} onLogout={logout} /><Toaster /></AppCtx.Provider>;
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
@@ -288,6 +310,9 @@ function App() {
             <Logo />
             <span />
           </div>
+          {tenant?.state === "past_due" && <div className="bill-banner" role="status">{me.user.role === "admin"
+            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings">{t("Settings → Plan & usage")}</a></>
+            : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
             <div className="page-in" key={route.path}>{blocked ? null : !allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (

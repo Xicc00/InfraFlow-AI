@@ -230,6 +230,29 @@ KAKAOWORK_API_URL = env("KAKAOWORK_API_URL", "https://api.kakaowork.com")
 NTS_API_KEY = env("NTS_API_KEY")                                 # data.go.kr service key: business numbers checked with the tax office
 NTS_API_URL = env("NTS_API_URL", "https://api.odcloud.kr/api/nts-businessman/v1/status")
 
+# ---- v1.7: many companies on one installation (tenancy.py)
+TENANCY = (env("TENANCY") or "single").lower()             # single | multi
+BASE_DOMAIN = env("BASE_DOMAIN")                           # multi: <company>.BASE_DOMAIN is each company's address
+PUBLIC_PORT = env("PUBLIC_PORT")                           # only for links when the site is not on 443 (tests)
+SIGNUP_OPEN = env_bool("SIGNUP_OPEN", True)                # multi: companies can start a free pilot themselves
+SIGNUP_CODE = env("SIGNUP_CODE")                           # optional invitation code for the sign-up form
+PLATFORM_TOKEN = env("PLATFORM_TOKEN")                     # the operator's API: /api/platform/* (list, suspend, plan)
+TRIAL_DAYS = env_int("TRIAL_DAYS", 21)
+BILLING_GRACE_DAYS = env_int("BILLING_GRACE_DAYS", 14)     # unpaid after the period: banner, then suspended (data kept)
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")
+STRIPE_PRICE_DEPARTMENT = env("STRIPE_PRICE_DEPARTMENT")   # a monthly price per department (quantity = departments)
+STRIPE_PRICE_COMPANY = env("STRIPE_PRICE_COMPANY")         # a yearly price
+STRIPE_API_URL = env("STRIPE_API_URL", "https://api.stripe.com")
+TOSS_CLIENT_KEY = env("TOSS_CLIENT_KEY")                   # Toss Payments 자동결제 (card billing key)
+TOSS_SECRET_KEY = env("TOSS_SECRET_KEY")
+TOSS_API_URL = env("TOSS_API_URL", "https://api.tosspayments.com")
+TOSS_SDK_URL = env("TOSS_SDK_URL", "https://js.tosspayments.com/v2/standard")
+BILLING_HOUR = env_int("BILLING_HOUR", 2)                  # the daily billing job runs from this hour (local time); 24 = off
+BILLING_VAT_PERCENT = env_int("BILLING_VAT_PERCENT", 10)   # Toss charges: the plan price plus VAT (부가세); Stripe: set in Stripe
+LICENSE_KEY = env("LICENSE_KEY")                           # a private installation's signed licence (license.py)
+LICENSE_PUBLIC_KEY = env("LICENSE_PUBLIC_KEY")             # the vendor's Ed25519 public key (base64), or infraflow/license_public.key
+
 # ---- v1.7: several workers / servers
 WORKERS = max(1, env_int("WEB_CONCURRENCY", 1))            # uvicorn worker processes (Dockerfile); >1 → shared state in the DB or Redis
 REDIS_URL = env("REDIS_URL")                                # redis://:password@redis:6379/0 — counters, cooldowns, the scheduler lease

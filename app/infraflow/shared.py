@@ -101,6 +101,22 @@ def redis():
 
 
 # ---------------------------------------------------------------- the interface
+def _k(key: str) -> str:
+    """Several companies on one installation: every key carries the company (user 7 of one is not user 7 of another)."""
+    from . import tenancy
+    t = tenancy.key()
+    return f"{t}|{key}" if t and not t.startswith("@") else key
+
+
+@__import__("contextlib").contextmanager
+def _home():
+    """The database the shared state lives in: the company's own (one company) or the control database (several)."""
+    from . import tenancy
+    if tenancy.multi():
+        with tenancy.control():
+            yield
+    else:
+        yield
 def _db_get(c, key, now):
     r = c.execute("SELECT value, expires FROM shared_state WHERE k=?", (key,)).fetchone()
     return (dict(r) if r else None) if not r or dict(r)["expires"] > now else None
@@ -108,13 +124,13 @@ def _db_get(c, key, now):
 
 def incr(key: str, ttl: int, by: int = 1) -> int:
     """Add `by` (one); the count starts again after ttl seconds. Returns the new count."""
-    b, now = backend(), time.time()
+    b, now, key = backend(), time.time(), _k(key)
     if b == "redis":
         r = redis()
         r.cmd("SET", key, "0", "EX", str(ttl), "NX")
         return int(r.cmd("INCRBY", key, str(by)))
     if b == "db":
-        with db.tx() as c:
+        with _home(), db.tx() as c:
             row = _db_get(c, key, now)
             n = (int(row["value"]) if row else 0) + by
             c.execute('INSERT OR REPLACE INTO shared_state(k, value, expires) VALUES(?,?,?)', (key, str(n), row["expires"] if row else now + ttl))
@@ -128,11 +144,12 @@ def incr(key: str, ttl: int, by: int = 1) -> int:
 
 
 def get(key: str):
-    b, now = backend(), time.time()
+    b, now, key = backend(), time.time(), _k(key)
     if b == "redis":
         return redis().cmd("GET", key)
     if b == "db":
-        r = db.q1("SELECT value, expires FROM shared_state WHERE k=?", key)
+        with _home():
+            r = db.q1("SELECT value, expires FROM shared_state WHERE k=?", key)
         return r["value"] if r and r["expires"] > now else None
     with _lock:
         v, exp = _mem.get(key, (None, 0))
@@ -141,11 +158,11 @@ def get(key: str):
 
 def add(key: str, ttl: int, value="1") -> bool:
     """Set only if absent (a cooldown, a lock): True when this caller set it."""
-    b, now = backend(), time.time()
+    b, now, key = backend(), time.time(), _k(key)
     if b == "redis":
         return redis().cmd("SET", key, value, "EX", str(ttl), "NX") == "OK"
     if b == "db":
-        with db.tx() as c:
+        with _home(), db.tx() as c:
             if _db_get(c, key, now):
                 return False
             c.execute('INSERT OR REPLACE INTO shared_state(k, value, expires) VALUES(?,?,?)', (key, value, now + ttl))
@@ -158,11 +175,12 @@ def add(key: str, ttl: int, value="1") -> bool:
 
 
 def delete(key: str):
-    b = backend()
+    b, key = backend(), _k(key)
     if b == "redis":
         redis().cmd("DEL", key)
     elif b == "db":
-        db.ex("DELETE FROM shared_state WHERE k=?", key)
+        with _home():
+            db.ex("DELETE FROM shared_state WHERE k=?", key)
     else:
         with _lock:
             _mem.pop(key, None)
@@ -180,7 +198,7 @@ def lease(name: str, ttl: int = 90) -> bool:
             r.cmd("EXPIRE", key, str(ttl))
             return True
         return False
-    with db.tx() as c:
+    with _home(), db.tx() as c:
         row = _db_get(c, key, now)
         if row and row["value"] != NODE:
             return False
@@ -191,7 +209,8 @@ def lease(name: str, ttl: int = 90) -> bool:
 def sweep():
     """Forget expired database rows (a scheduled job calls this; Redis expires keys by itself)."""
     if not config.REDIS_URL:
-        db.ex("DELETE FROM shared_state WHERE expires < ?", time.time())
+        with _home():
+            db.ex("DELETE FROM shared_state WHERE expires < ?", time.time())
 
 
 def window(key: str, limit: int, per: int = 60) -> int:

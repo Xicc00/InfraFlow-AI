@@ -46,16 +46,19 @@ def unseal(blob: str) -> str:
 
 def settings() -> dict:
     s = db.get_setting("sso", {}) or {}
-    secret = config.OIDC_CLIENT_SECRET
+    from . import tenancy
+    env = (lambda v: "" if tenancy.multi() else v)                # several companies: each one's own settings, never the server's
+    secret = env(config.OIDC_CLIENT_SECRET)
     if s.get("client_secret"):
         try:
             secret = unseal(s["client_secret"])
         except Exception:  # noqa: BLE001 — SECRET_KEY changed: the stored secret has to be entered again
             secret = ""
-    domains = s.get("domains") if "domains" in s else [d.strip().lower() for d in config.OIDC_DOMAINS.split(",") if d.strip()]
-    return {"issuer": (s.get("issuer") or config.OIDC_ISSUER).rstrip("/"), "client_id": s.get("client_id") or config.OIDC_CLIENT_ID,
-            "client_secret": secret, "domains": domains, "label": s.get("label") or config.OIDC_LABEL or "your company account",
-            "auto_create": s.get("auto_create", config.OIDC_AUTO_CREATE), "sso_only": s.get("sso_only", config.OIDC_SSO_ONLY),
+    domains = s.get("domains") if "domains" in s else [d.strip().lower() for d in env(config.OIDC_DOMAINS).split(",") if d.strip()]
+    return {"issuer": (s.get("issuer") or env(config.OIDC_ISSUER)).rstrip("/"), "client_id": s.get("client_id") or env(config.OIDC_CLIENT_ID),
+            "client_secret": secret, "domains": domains, "label": s.get("label") or env(config.OIDC_LABEL) or "your company account",
+            "auto_create": s.get("auto_create", config.OIDC_AUTO_CREATE and not tenancy.multi()),
+            "sso_only": s.get("sso_only", config.OIDC_SSO_ONLY and not tenancy.multi()),
             "default_department_id": s.get("default_department_id")}
 
 

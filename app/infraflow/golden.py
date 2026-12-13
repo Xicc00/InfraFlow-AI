@@ -18,11 +18,11 @@ import re
 import threading
 import time
 
-from . import ai, config, db, kb, limits
+from . import ai, config, db, kb, limits, tenancy
 
 log = logging.getLogger("infraflow.golden")
 _lock = threading.Lock()
-_last_auto = {"at": 0.0}
+_last_auto: dict = {}
 
 # limits.PARAMS key → the question an employee would ask (English; the AI answers in the language asked)
 QUESTIONS = {
@@ -149,14 +149,15 @@ def last():
 
 def run_async(trigger, user_id=None):
     """After an AI engine or policy change (GOLDEN_AUTO): in the background, at most once every 10 minutes."""
-    if not config.GOLDEN_AUTO or ai.active() == "offline" or time.time() - _last_auto["at"] < 600:
+    k = tenancy.key()
+    if not config.GOLDEN_AUTO or ai.active() == "offline" or time.time() - _last_auto.get(k, 0) < 600:
         return False
-    _last_auto["at"] = time.time()
+    _last_auto[k] = time.time()
 
     def go():
         try:
             run(trigger, user_id)
         except Exception:  # noqa: BLE001 — never break the request that changed things
             log.exception("golden run failed")
-    threading.Thread(target=go, daemon=True).start()
+    tenancy.spawn(go)
     return True

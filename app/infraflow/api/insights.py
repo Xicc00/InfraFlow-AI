@@ -3,8 +3,7 @@ import json
 
 from starlette.concurrency import run_in_threadpool
 
-from .. import ai, analytics, db, i18n, rules
-from ..config import COMPANY
+from .. import ai, analytics, db, i18n, rules, tenancy
 from .common import api, body, R
 
 
@@ -49,7 +48,7 @@ async def insights_ai(request, user):
         lines.append(i18n.fmt(L["next"], d=i18n.dept(d["first_department"])))
         lines.append(i18n.fmt(L["exec"], c=d["kpis"]["csat"], a=d["kpis"]["accuracy"], r=d["kpis"]["tally_reduction"]))
         return {"text": "\n".join(lines), "mode": "rules"}
-    prompt = f"""You are an analyst helping the Admin and Finance team of {COMPANY}, using data from InfraFlow AI.
+    prompt = f"""You are an analyst helping the Admin and Finance team of {tenancy.company()}, using data from InfraFlow AI.
 Write exactly 3 numbered recommendations. Each is 2 short sentences: (1) the action — add a policy rule or FAQ, train a department, or change a process — naming the policy section and the department; (2) why, quoting numbers from the data.
 Then one line starting with "Next department to onboard:" naming one department and why, in one sentence.
 Then one line starting with "For executives:" summarizing the result in one sentence.

@@ -19,6 +19,7 @@ export async function api(path, { method = "GET", body } = {}) {
   try { data = await r.json(); } catch { /* empty body */ }
   if (r.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("infraflow:logout"));
   if (r.status === 403 && data && data.mfa_setup_required) window.dispatchEvent(new Event("infraflow:mfa-setup"));
+  if (r.status === 402 && data && data.billing_blocked) window.dispatchEvent(new Event("infraflow:paused"));   // the subscription ended meanwhile
   if (!r.ok) throw Object.assign(new Error(tr((data && data.error) || "Request failed ({code})", { code: r.status })), { status: r.status, data });
   return data;
 }

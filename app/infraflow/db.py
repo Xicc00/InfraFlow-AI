@@ -31,7 +31,13 @@ import threading
 import time
 import urllib.parse
 
-from .config import DATABASE_URL, DB_PATH, TZ_OFFSET_HOURS
+from . import tenancy
+from .config import DATABASE_URL, DB_PATH, TZ_OFFSET_HOURS  # noqa: F401 — DB_PATH: the single-company file (scripts); code uses _db_path()
+
+
+def _db_path():
+    """The SQLite file of the current tenant (DATA_DIR/infraflow.db for a single-company installation)."""
+    return tenancy.current().db_path
 
 log = logging.getLogger("infraflow.db")
 MYSQL = DATABASE_URL.startswith(("mysql://", "mysql+pymysql://"))
@@ -250,7 +256,10 @@ SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 # ================================================================== SQLite
 def sqlite_connect(path=None) -> sqlite3.Connection:
-    c = sqlite3.connect(path or DB_PATH, timeout=15, isolation_level=None)   # timeout = busy wait while another write finishes
+    target = path or _db_path()
+    if path is None:
+        __import__("pathlib").Path(target).parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(target, timeout=15, isolation_level=None)   # timeout = busy wait while another write finishes
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.execute("PRAGMA synchronous=NORMAL")      # with WAL: safe against crashes, no disk flush on every single write
@@ -307,6 +316,12 @@ COLLATION = "utf8mb4_0900_as_ci"        # case-insensitive like SQLite's LIKE, a
 WRITE_LOCK = "infraflow_write"          # transactions take it, so they run one at a time (as SQLite's BEGIN IMMEDIATE)
 
 
+def write_lock() -> str:
+    """The write lock of the current company's database (MySQL lock names are server-wide; at most 64 characters)."""
+    k = tenancy.key()
+    return WRITE_LOCK if not k else f"{WRITE_LOCK}_{re.sub(r'[^A-Za-z0-9_]', '_', k)}"[:64]
+
+
 def mysql_params(url=None, database=True) -> dict:
     u = urllib.parse.urlsplit(url or DATABASE_URL)
     qs = dict(urllib.parse.parse_qsl(u.query))
@@ -314,7 +329,7 @@ def mysql_params(url=None, database=True) -> dict:
          "password": urllib.parse.unquote(u.password or ""), "charset": "utf8mb4", "collation": COLLATION, "autocommit": True,
          "connect_timeout": 10, "read_timeout": 120, "write_timeout": 120, "init_command": f"SET SESSION sql_mode='{SQL_MODE}'"}
     if database:
-        p["database"] = urllib.parse.unquote(u.path.lstrip("/")) or "infraflow"
+        p["database"] = (tenancy.current().mysql_db if url is None else "") or urllib.parse.unquote(u.path.lstrip("/")) or "infraflow"
     mode = qs.get("ssl", "on").lower()
     if mode in ("verify", "verify_identity", "required"):        # managed databases (e.g. Alibaba Cloud RDS) with a real certificate
         ctx = ssl_mod.create_default_context(cafile=qs.get("ssl_ca"))
@@ -406,7 +421,8 @@ class MyConn:
     def __init__(self, database=True):
         import pymysql
         self.database = database
-        self.raw = pymysql.connect(**mysql_params(database=database), conv=_conversions())
+        self.params = mysql_params(database=database)          # this tenant's database, also after a reconnect
+        self.raw = pymysql.connect(**self.params, conv=_conversions())
         self.used = time.monotonic()
         self.in_tx = False
 
@@ -445,7 +461,7 @@ class MyConn:
         import pymysql
         with contextlib.suppress(Exception):
             self.raw.close()
-        self.raw = pymysql.connect(**mysql_params(database=self.database), conv=_conversions())
+        self.raw = pymysql.connect(**self.params, conv=_conversions())
         self.used = time.monotonic()
         self.in_tx = False
 
@@ -466,13 +482,16 @@ class MyConn:
             self.raw.close()
 
 
-def mysql_wait(seconds=180):
-    """At start-up the database container may still be starting."""
+def mysql_wait(seconds=180, create=True):
+    """At start-up the database container may still be starting. Creates the current company's database unless create=False."""
     import pymysql
     deadline = time.monotonic() + seconds
     while True:
         try:
             c = MyConn(database=False)
+            if not create:
+                c.close()
+                return
             try:
                 name = mysql_database_name().replace("`", "")
                 c.execute(f"CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE {COLLATION}")
@@ -490,9 +509,17 @@ def mysql_wait(seconds=180):
 @functools.lru_cache(maxsize=1)
 def model_schema() -> dict:
     """The current schema as SQLite builds it (SCHEMA + MIGRATIONS, in memory): {table: {cols, pk, uniques, indexes, fks}}."""
+    return model_of(None)
+
+
+def model_of(sql=None) -> dict:
+    """The tables a schema script builds (None: the app's own SCHEMA + MIGRATIONS), read back from SQLite."""
     with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as c:
         c.row_factory = sqlite3.Row
-        sqlite_prepare(c, quiet=True)
+        if sql is None:
+            sqlite_prepare(c, quiet=True)
+        else:
+            c.executescript(sql)
         out = {}
         for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall():
             cols = [dict(r) for r in c.execute(f'PRAGMA table_info("{t}")')]
@@ -543,12 +570,12 @@ def mysql_create_table(name, t) -> str:
             f"\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE={COLLATION} ROW_FORMAT=DYNAMIC")
 
 
-def mysql_sync(c) -> list:
+def mysql_sync(c, model=None) -> list:
     """Make the MySQL tables match the model schema: create missing tables, columns, indexes and foreign keys.
     Never drops or changes anything that is there."""
     db_name = mysql_database_name()
     have = lambda sql, *a: c.execute(sql, (db_name, *a)).fetchone() is not None   # noqa: E731
-    model, done = model_schema(), []
+    model, done = model or model_schema(), []
     for name, t in model.items():
         if not have("SELECT 1 FROM information_schema.tables WHERE table_schema=? AND table_name=?", name):
             c.execute(mysql_create_table(name, t))
@@ -616,7 +643,7 @@ def import_sqlite(path, conn=None, replace=False):
     Returns {table: rows}, or None when MySQL already holds data and replace is False (nothing is changed)."""
     import pathlib
     import tempfile
-    with tempfile.TemporaryDirectory(dir=pathlib.Path(DB_PATH).parent) as tmpd:
+    with tempfile.TemporaryDirectory(dir=pathlib.Path(_db_path()).parent) as tmpd:
         copy = pathlib.Path(tmpd) / "import.db"
         with contextlib.closing(sqlite3.connect(path)) as orig, contextlib.closing(sqlite3.connect(copy)) as dst:
             orig.backup(dst)                              # consistent, including anything still in the -wal file
@@ -624,7 +651,7 @@ def import_sqlite(path, conn=None, replace=False):
             sqlite_prepare(src)
             c = conn or MyConn()
             try:
-                c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")
+                c.execute(f"SELECT GET_LOCK('{write_lock()}', 60)")
                 busy = [t for t in model_schema() if c.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone()]
                 if busy and not replace:
                     log.warning("not importing %s: MySQL already has data in %s", path, ", ".join(busy))
@@ -651,7 +678,7 @@ def import_sqlite(path, conn=None, replace=False):
             finally:
                 with contextlib.suppress(Exception):
                     c.execute("SET FOREIGN_KEY_CHECKS=1")
-                    c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+                    c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
                 if conn is None:
                     c.close()
     return counts
@@ -661,7 +688,7 @@ def _mysql_init():
     import pathlib
     mysql_wait()
     with contextlib.closing(MyConn()) as c:
-        c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 60)")       # two app processes may start together
+        c.execute(f"SELECT GET_LOCK('{write_lock()}', 60)")       # two app processes may start together
         try:
             changed = mysql_sync(c)
             if changed:
@@ -670,8 +697,8 @@ def _mysql_init():
                 c.execute("UPDATE schema_info SET version=?", (SCHEMA_VERSION,))
             empty = c.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 0
         finally:
-            c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
-        src = pathlib.Path(DB_PATH)
+            c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
+        src = pathlib.Path(_db_path())
         if not (empty and src.is_file() and src.stat().st_size > 0):
             return
         try:
@@ -709,12 +736,20 @@ def connect():
 _local = threading.local()
 
 
+def _conns() -> dict:
+    d = getattr(_local, "conns", None)
+    if d is None:
+        d = _local.conns = {}
+    return d
+
+
 def _conn():
-    """One connection per thread for single statements (q, q1, ex), opened once instead of on every query.
+    """One connection per thread and tenant for single statements (q, q1, ex), opened once instead of on every query.
     Transactions (tx) get their own connection."""
-    c = getattr(_local, "c", None)
+    d, k = _conns(), tenancy.key()
+    c = d.get(k)
     if c is None:
-        c = _local.c = connect()
+        c = d[k] = connect()
     elif MYSQL:
         c.fresh()
     return c
@@ -735,7 +770,7 @@ def info() -> dict:
         return {"engine": "MySQL", "server": server, "where": f"{p['host']}:{p['port']}/{p['database']}", "size": size,
                 "tls": isinstance(sock, ssl_mod.SSLSocket), "schema_version": version()}
     import pathlib
-    p = pathlib.Path(DB_PATH)
+    p = pathlib.Path(_db_path())
     return {"engine": "SQLite", "server": sqlite3.sqlite_version, "where": p.name, "size": p.stat().st_size if p.exists() else 0,
             "tls": None, "schema_version": version()}
 
@@ -764,7 +799,9 @@ def migrate() -> list:
 def named_lock(name: str, timeout: int = 180):
     """One process at a time, across workers (a lock file in the data folder) and, on MySQL, across servers (GET_LOCK)."""
     import pathlib
-    f = open(pathlib.Path(DB_PATH).parent / f".{name}.lock", "a+")
+    from .config import DATA_DIR
+    f = open(pathlib.Path(DATA_DIR) / f".{re.sub(r'[^A-Za-z0-9_-]', '_', name)}.lock", "a+")
+    lock = ("infraflow_" + re.sub(r"[^A-Za-z0-9_]", "_", name))[:64]          # MySQL lock names: at most 64 characters
     try:
         try:
             import fcntl
@@ -773,15 +810,15 @@ def named_lock(name: str, timeout: int = 180):
             pass
         c = None
         if MYSQL:
-            mysql_wait()
-            c = MyConn()
-            c.execute(f"SELECT GET_LOCK('infraflow_{name}', {int(timeout)}) AS got")
+            mysql_wait(create=False)
+            c = MyConn(database=False)                         # a server-wide lock: no database needed
+            c.execute(f"SELECT GET_LOCK('{lock}', {int(timeout)}) AS got")
         try:
             yield
         finally:
             if c is not None:
                 with contextlib.suppress(Exception):
-                    c.execute(f"SELECT RELEASE_LOCK('infraflow_{name}')")
+                    c.execute(f"SELECT RELEASE_LOCK('{lock}')")
                 c.close()
     finally:
         f.close()                                             # closing the file releases the flock
@@ -860,12 +897,13 @@ def tx():
     """A write transaction on its own connection; one at a time (SQLite: BEGIN IMMEDIATE; MySQL: a named lock, so a
     read-then-write inside it cannot interleave with another one, as on SQLite). On MySQL each thread keeps its transaction
     connection for the next transaction instead of logging in again."""
-    spare = _local.__dict__.pop("spare", None) if MYSQL else None
+    spares = _local.__dict__.setdefault("spares", {})
+    spare = spares.pop(tenancy.key(), None) if MYSQL else None
     c = spare.fresh() if spare else connect()
     clean = False
     try:
         if MYSQL:
-            if not c.execute(f"SELECT GET_LOCK('{WRITE_LOCK}', 30) AS got").fetchone()["got"]:
+            if not c.execute(f"SELECT GET_LOCK('{write_lock()}', 30) AS got").fetchone()["got"]:
                 # Never go ahead unprotected: a number read here could be issued twice. Transactions take milliseconds, and
                 # MySQL frees the lock when a connection dies, so 30 s busy means something is wrong — fail this one request.
                 log.error("write lock busy for 30 s; this change was not saved")
@@ -884,11 +922,11 @@ def tx():
     finally:
         if MYSQL:
             try:
-                c.execute(f"SELECT RELEASE_LOCK('{WRITE_LOCK}')")
+                c.execute(f"SELECT RELEASE_LOCK('{write_lock()}')")
             except Exception:
                 clean = False
-        if MYSQL and clean and "spare" not in _local.__dict__:
-            _local.spare = c
+        if MYSQL and clean and tenancy.key() not in spares:
+            spares[tenancy.key()] = c
         else:
             c.close()
 
@@ -1017,22 +1055,22 @@ def audit_guard(on=True, c=None) -> bool:
             if not on:
                 c.execute("DROP TRIGGER IF EXISTS audit_append_only_u")
                 c.execute("DROP TRIGGER IF EXISTS audit_append_only_d")
-        _guard_state.update(on=on, error="")
+        _guard_state.setdefault(tenancy.key(), {}).update(on=on, error="")
         return True
     except Exception as e:  # noqa: BLE001 — e.g. MySQL without the TRIGGER privilege: the hash chain still shows any change
         log.warning("audit log guard not %s: %s", "set" if on else "lifted", e)
-        _guard_state.update(on=False, error=str(e)[:200])
+        _guard_state.setdefault(tenancy.key(), {}).update(on=False, error=str(e)[:200])
         return False
     finally:
         if own:
             c.close()
 
 
-_guard_state = {"on": False, "error": ""}
+_guard_state: dict = {}         # company → {"on", "error"}
 
 
 def audit_guard_state() -> dict:
-    return dict(_guard_state)
+    return dict(_guard_state.get(tenancy.key()) or {"on": False, "error": ""})
 
 
 @contextlib.contextmanager

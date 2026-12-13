@@ -24,6 +24,10 @@ TEXTS = {
                "This server also serves {sites}. A customer's data should be on a server of its own (or move the other websites elsewhere)."),
     "workers": ("Workers", "{n} worker process(es); limits, cooldowns and the scheduler are shared through {backend}.",
                 "{n} worker processes but the shared state is {backend}: set REDIS_URL or SHARED_STATE=db."),
+    "license": ("Licence", "Licensed to {customer} until {date}.",
+                "The licence key is not valid ({error}). Daily work continues; adding people, departments or documents waits for a new LICENSE_KEY."),
+    "tenant": ("Your company's data", "Your company's data is kept in a database and folder of its own on this service.",
+               "Several companies run on this server but BASE_DOMAIN is not set."),
     "requests": ("Request limits", "{user} requests per minute per person, {addr} per public address; sign-ins and AI calls have their own limits.", "Request limits are switched off (API_RATE_PER_MIN=0)."),
 }
 LABELS = {"ok": "ok", "warn": "to check", "bad": "fix before real data", "info": "note"}
@@ -60,6 +64,13 @@ def checklist(request=None):
     if config.SMTP_HOST:
         out.append(_item("smtp", "bad" if config.SMTP_SECURITY == "none" else "ok", mode=config.SMTP_SECURITY))
     out.append(_item("assistant", "ok" if config.ASSISTANT_CHARACTER != "flower" else ("info" if config.DEMO_MODE else "bad")))
+    from . import license, tenancy
+    lic = license.current()
+    if lic["key"]:
+        out.append(_item("license", "ok" if lic["ok"] else "bad", customer=lic["payload"].get("customer") or "—",
+                         date=lic["payload"].get("expires") or "—", error=lic["error"] or "—"))
+    if tenancy.multi():
+        out.append(_item("tenant", "info" if config.BASE_DOMAIN else "bad"))
     ps = plan.status()
     out.append(_item("plan", "warn" if ps["ended"] or any(v["state"] == "over" for v in ps["items"].values()) else "ok", name=ps["name"]))
     out.append(_item("requests", "ok" if config.API_RATE_PER_MIN > 0 else "warn", user=config.API_RATE_PER_MIN, addr=config.API_RATE_ANON_PER_MIN))

@@ -116,6 +116,9 @@ def kst_today():
 
 
 def subtract_business_days(d, n):
+    """The day n business days before d, as the app counts them (on a weekend, up to the last business day)."""
+    if d.weekday() >= 5:
+        n += 1
     while n:
         d -= dt.timedelta(days=1)
         if d.weekday() < 5:

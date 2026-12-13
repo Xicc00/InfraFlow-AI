@@ -5,8 +5,8 @@ import json
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services, sso
-from ..config import COMPANY, DEMO_MODE
+from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services, sso, tenancy
+from ..config import DEMO_MODE
 from .common import HTTPError, api, bearer, body, clear_session, client_ip, set_session, R
 
 TOO_MANY = {"en": "Too many sign-in attempts. Try again in {n} min.", "ko": "로그인 시도가 너무 많습니다. {n}분 후에 다시 시도하세요.",
@@ -15,6 +15,9 @@ TOO_MANY = {"en": "Too many sign-in attempts. Try again in {n} min.", "ko": "로
 
 @api()
 async def get_config(request, user):
+    if tenancy.multi() and tenancy.current() is tenancy.CONTROL:      # the main domain: the sign-up site
+        from .platform import signup_config
+        return signup_config()
     demo = []
     if DEMO_MODE:
         for key, label in seed.DEMO_LOGINS:
@@ -24,12 +27,24 @@ async def get_config(request, user):
                 demo.append({**u, "label": label})
     st = ai.status()
     today = db.today().isoformat()
-    return {"company": COMPANY, "demo_mode": DEMO_MODE, "demo_locks": config.DEMO_LOCKS, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
+    return {"company": tenancy.company(), "demo_mode": DEMO_MODE, "demo_locks": config.DEMO_LOCKS, "demo_password": config.DEMO_PASSWORD if DEMO_MODE else None,
             "demo_accounts": demo, "ai": {"active": st["active"], "label": st["label"]}, "version": config.VERSION,
             "currencies": fx.currencies(), "rates": {c: fx.rate(c, today) for c in fx.currencies()},
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
             "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL)},
-            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public()}
+            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public(), "tenant": _tenant()}
+
+
+def _tenant():
+    """Several companies: this company's address and subscription state (the app shows a banner when payment is due)."""
+    t = tenancy.current()
+    if not tenancy.multi() or not t.slug or t.slug.startswith("@"):
+        return None
+    from .. import control
+    r = t.record or control.record(t.slug) or {}
+    state = control.effective(r) if r else "cancelled"
+    return {"slug": t.slug, "status": r.get("status"), "state": state, "blocked": state in control.BLOCKED, "plan": r.get("plan"),
+            "ends": control.ends(r), "base_domain": config.BASE_DOMAIN}
 
 
 @api()
@@ -70,7 +85,7 @@ SSO_COOKIE = "infraflow_sso"
 
 
 def _redirect_uri(request) -> str:
-    base = config.APP_URL.rstrip("/") if config.APP_URL else f"{request.url.scheme}://{request.headers.get('host')}"
+    base = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
     return base + "/api/auth/sso/callback"
 
 
@@ -334,6 +349,10 @@ async def health(request):
     import hmac
     from starlette.concurrency import run_in_threadpool
     from .. import health as hc
+    if tenancy.multi() and tenancy.current() is tenancy.CONTROL:     # the main domain or a bare address: the installation itself
+        from .. import control
+        n = await run_in_threadpool(lambda: len(control.tenants()))
+        return JSONResponse({"ok": True, "version": config.VERSION, "tenancy": "multi", "companies": n})
     out = {"ok": True, "version": config.VERSION, "schema": db.version(), "ai": ai.active()}
     if request.query_params.get("detail") and config.HEALTH_TOKEN and \
             hmac.compare_digest(request.headers.get("x-health-token", ""), config.HEALTH_TOKEN):

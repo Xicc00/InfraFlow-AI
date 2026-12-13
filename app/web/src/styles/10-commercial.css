@@ -85,3 +85,24 @@ input.acct { width: 90px; }
 .chat-platform { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .chat-platform:last-of-type { border-bottom: 0; }
 .chat-platform p { margin: 3px 0; overflow-wrap: anywhere; }
+
+/* ---- v1.7: several companies — sign-up, subscription, paused service ---- */
+.signup-points { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 8px; }
+.signup-points li { display: flex; gap: 8px; align-items: flex-start; }
+.signup-points svg { flex: none; margin-top: 3px; }
+.addr-input { display: flex; align-items: stretch; }
+.addr-input input { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.addr-suffix { display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0; border-radius: 0 8px 8px 0;
+  background: var(--line-2); color: var(--muted); font-size: 13px; white-space: nowrap; }
+.signup-url { overflow-wrap: anywhere; }
+.bill-head { margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+.bill-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 10px 0 12px; }
+.bill-plan { position: relative; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.bill-plan.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; }
+.bill-plan input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.bill-n { width: 64px; }
+.bill-total { font-size: 18px; margin-right: 6px; }
+.bill-banner { padding: 8px 28px; background: #FFF4E5; border-bottom: 1px solid #F3D3A3; color: #7A4B00; font-size: 13px; }
+.bill-banner a { font-weight: 600; }
+.paused { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; display: grid; gap: 16px; }
+.paused h1 { margin: 12px 0 0; font-size: 24px; }

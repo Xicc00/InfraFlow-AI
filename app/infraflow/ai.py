@@ -103,7 +103,7 @@ def vision_provider() -> str:
 # ---------- usage limits (protect the API key on a public demo server) ----------
 _lock = threading.Lock()
 _user_hits: dict = {}
-_day = {"date": "", "n": 0}
+_days: dict = {}      # company → {"date", "n"}
 
 
 def _check_limits(user_id):
@@ -114,19 +114,22 @@ def _check_limits(user_id):
         if shared.incr(f"ai:day:{db.today().isoformat()}", 90000) > config.AI_DAILY_LIMIT:
             raise AIError("rate_limited", "Daily AI limit for this server reached.")
         return
+    from . import tenancy
+    user_id = (tenancy.key(), user_id)                 # user 7 of one company is not user 7 of another
     with _lock:
         t = time.time()
         hits = [h for h in _user_hits.get(user_id, []) if t - h < 3600]
         if len(hits) >= config.AI_USER_HOURLY_LIMIT:
             raise AIError("rate_limited", "Hourly AI limit reached for this user. Try again later.")
         d = db.today().isoformat()
-        if _day["date"] != d:
-            _day.update(date=d, n=0)
-        if _day["n"] >= config.AI_DAILY_LIMIT:
+        day = _days.setdefault(user_id[0], {"date": "", "n": 0})          # the daily cap counts per company
+        if day["date"] != d:
+            day.update(date=d, n=0)
+        if day["n"] >= config.AI_DAILY_LIMIT:
             raise AIError("rate_limited", "Daily AI limit for this server reached.")
         hits.append(t)
         _user_hits[user_id] = hits
-        _day["n"] += 1
+        day["n"] += 1
 
 
 # One AI call runs in one thread (complete() → engine → _post), so its time budget and token count live in a thread-local.

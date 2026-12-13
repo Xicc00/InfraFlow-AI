@@ -17,7 +17,7 @@ import os
 import re
 import sqlite3
 
-from . import config, db, offsite
+from . import config, db, offsite, tenancy
 
 log = logging.getLogger("infraflow.backup")
 NAME_RE = re.compile(r"^infraflow-(\d{8}-\d{6})-([a-z0-9-]{1,40})\.db$")
@@ -25,8 +25,9 @@ KEEP = {"daily": config.BACKUP_KEEP, "manual": 10}      # every other label (bef
 
 
 def _dir():
-    config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    return config.BACKUP_DIR
+    d = tenancy.current().backup_dir
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def create(label="manual"):
@@ -38,7 +39,7 @@ def create(label="manual"):
     if db.MYSQL:
         _export_mysql(tmp)
     else:
-        with contextlib.closing(sqlite3.connect(config.DB_PATH, timeout=30)) as src, contextlib.closing(sqlite3.connect(tmp)) as dst:
+        with contextlib.closing(sqlite3.connect(tenancy.current().db_path, timeout=30)) as src, contextlib.closing(sqlite3.connect(tmp)) as dst:
             src.backup(dst)
     os.replace(tmp, path)
     prune()
@@ -70,9 +71,9 @@ def info(path):
 
 
 def listing():
-    if not config.BACKUP_DIR.exists():
+    if not _dir().exists():
         return []
-    files = [p for p in config.BACKUP_DIR.iterdir() if NAME_RE.match(p.name)]
+    files = [p for p in _dir().iterdir() if NAME_RE.match(p.name)]
     return [info(p) for p in sorted(files, key=lambda p: p.name, reverse=True)]
 
 
@@ -84,14 +85,14 @@ def prune():
     for k, items in groups.items():
         for b in items[KEEP.get(k, 5):]:
             with contextlib.suppress(OSError):
-                (config.BACKUP_DIR / b["name"]).unlink()
+                (_dir() / b["name"]).unlink()
 
 
 def path_of(name):
     """The file for a listed backup name, or None (no path tricks: the name must match the pattern exactly)."""
     if not NAME_RE.match(name or ""):
         return None
-    p = config.BACKUP_DIR / name
+    p = _dir() / name
     return p if p.is_file() else None
 
 
@@ -125,7 +126,7 @@ def restore(name_or_path):
     if db.MYSQL:
         counts = db.import_sqlite(src, replace=True)
     else:
-        with contextlib.closing(sqlite3.connect(src)) as s, contextlib.closing(sqlite3.connect(config.DB_PATH, timeout=30)) as live:
+        with contextlib.closing(sqlite3.connect(src)) as s, contextlib.closing(sqlite3.connect(tenancy.current().db_path, timeout=30)) as live:
             s.backup(live)                     # online: page by page into the live file, under its write lock
         db.migrate()
         db.audit_guard(True)                   # a backup from before v1.7 has no append-only triggers yet
@@ -139,7 +140,7 @@ def main(argv=None):
     import sys
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["list"] or not args:
-        print(f"Database: {db.engine()}    Backups in {config.BACKUP_DIR}")
+        print(f"Database: {db.engine()}    Backups in {_dir()}")
         for b in listing():
             print(f"  {b['name']}  {b['size'] / 1048576:7.2f} MB")
     elif args[:1] == ["create"]:
@@ -159,7 +160,7 @@ def main(argv=None):
         if not items or not offsite.configured():
             print("No backup yet, or the off-site settings (BACKUP_REMOTE_*, BACKUP_ENCRYPTION_KEY) are incomplete.")
             return 2
-        print(offsite.upload(config.BACKUP_DIR / items[0]["name"]))
+        print(offsite.upload(_dir() / items[0]["name"]))
     else:
         print("usage: python -m infraflow.backup [list | create [label] | restore <backup name or file> | upload | decrypt <file.enc> <out.db>]")
         return 2
@@ -174,7 +175,7 @@ def take_lock():
     Linux/macOS: flock; Windows (running on a laptop): msvcrt.locking on the same file."""
     global _lock_file
     try:
-        f = open(_dir() / ".scheduler.lock", "a+")
+        f = open(config.DATA_DIR / ".scheduler.lock", "a+")
     except OSError:
         return False
     try:

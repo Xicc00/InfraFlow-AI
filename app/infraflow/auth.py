@@ -77,9 +77,11 @@ def password_problem(pw: str):
 # ---------------- sessions ----------------
 def make_token(user_id: int, tv: int = 0, amr: str = "") -> str:
     """amr: how the person proved who they are — "sso" for a sign-in through the company's identity provider."""
+    from . import tenancy
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=TOKEN_HOURS)
-    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv, **({"amr": amr} if amr else {})},
-                      SECRET_KEY, algorithm="HS256")
+    t = tenancy.key()                                  # several companies: a token works only for the company that issued it
+    return jwt.encode({"sub": str(user_id), "exp": exp, "jti": secrets.token_hex(12), "tv": tv, **({"amr": amr} if amr else {}),
+                       **({"tid": t} if t else {})}, SECRET_KEY, algorithm="HS256")
 
 
 def decode(token: str):
@@ -89,9 +91,14 @@ def decode(token: str):
         return None
 
 
+def same_tenant(data) -> bool:
+    from . import tenancy
+    return (data or {}).get("tid", "") == tenancy.key()
+
+
 def user_from_token(token: str):
     data = decode(token)
-    if not data or data.get("purpose"):            # an unfinished two-step sign-in is not a session
+    if not data or data.get("purpose") or not same_tenant(data):   # an unfinished two-step sign-in is not a session
         return None
     if data.get("jti") and db.q1("SELECT 1 AS x FROM revoked_tokens WHERE jti=?", data["jti"]):
         return None
@@ -141,8 +148,10 @@ MFA_MINUTES = 5
 
 def mfa_ticket(user_id: int, tv: int = 0) -> str:
     """Proof that the password was right, valid for a few minutes, exchanged for a session with the authenticator code."""
+    from . import tenancy
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=MFA_MINUTES)
-    return jwt.encode({"sub": str(user_id), "exp": exp, "tv": tv, "purpose": "mfa"}, SECRET_KEY, algorithm="HS256")
+    t = tenancy.key()
+    return jwt.encode({"sub": str(user_id), "exp": exp, "tv": tv, "purpose": "mfa", **({"tid": t} if t else {})}, SECRET_KEY, algorithm="HS256")
 
 
 def user_from_mfa_ticket(ticket: str):
@@ -150,7 +159,7 @@ def user_from_mfa_ticket(ticket: str):
         data = jwt.decode(ticket or "", SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
     except jwt.PyJWTError:
         return None
-    if data.get("purpose") != "mfa":
+    if data.get("purpose") != "mfa" or not same_tenant(data):
         return None
     u = db.q1("SELECT * FROM users WHERE id=?", int(data["sub"]))
     if not u or not u["active"] or int(data.get("tv", 0)) != int(u.get("tv") or 0) or not u.get("totp_enabled"):

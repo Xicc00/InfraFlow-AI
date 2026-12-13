@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 
 from .. import ai, auth, config, db, pdfreceipt, quality, rules, seed, services
-from ..config import UPLOAD_DIR
+from .. import tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import editable_report
 
@@ -33,8 +33,8 @@ def save_pdf(data_url: str):
         raise HTTPError(400, "Please upload a PDF file.")
     h = hashlib.sha256(raw).hexdigest()
     name = f"{h[:32]}.pdf"
-    if not (UPLOAD_DIR / name).exists():
-        (UPLOAD_DIR / name).write_bytes(raw)
+    if not (tenancy.current().upload_dir / name).exists():
+        (tenancy.current().upload_dir / name).write_bytes(raw)
     return name, h, raw
 
 
@@ -64,7 +64,7 @@ def save_image(data_url: str):
         raise HTTPError(400, "Please upload a JPG, PNG or WebP image.")
     h = hashlib.sha256(raw).hexdigest()
     name = f"{h[:32]}.{ext}"
-    path = UPLOAD_DIR / name
+    path = tenancy.current().upload_dir / name
     if not path.exists():
         path.write_bytes(raw)
     return name, h
@@ -165,7 +165,7 @@ async def receipt_file(request):
     qp = request.query_params
     if not RECEIPT_NAME.match(name) or not auth.file_link_ok(name, qp.get("e"), qp.get("s")):
         return JSONResponse({"error": "This link has expired. Reopen the page to get a fresh one."}, 404)
-    p = UPLOAD_DIR / name
+    p = tenancy.current().upload_dir / name
     left = max(0, int(qp["e"]) - int(time.time()))
     pdf = {"Content-Disposition": "inline"} if name.endswith(".pdf") else {}      # opens in the browser's PDF viewer
     return (FileResponse(p, headers={"Cache-Control": f"private, max-age={min(left, 86400)}", **pdf}) if p.exists()

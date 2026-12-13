@@ -10,11 +10,10 @@ import json
 import logging
 import smtplib
 import ssl
-import threading
 from email.message import EmailMessage
 from email.utils import formataddr
 
-from . import config, db, i18n
+from . import config, db, i18n, tenancy
 
 log = logging.getLogger("infraflow.notify")
 SILENT = {"on": False}            # the demo seed writes history without notifications
@@ -165,7 +164,7 @@ def send(user_id, kind, link="", at=None, **vals):
         nid = db.insert("notifications", user_id=u["id"], kind=kind, subject=subject, body=text, link=link, email=u["email"],
                         status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
-            threading.Thread(target=_deliver, args=(nid,), daemon=True).start()
+            tenancy.spawn(_deliver, nid)
         from . import chat
         chat.push_async(nid)                                # and to Slack / Teams / KakaoWork, when the person is there
         return nid
@@ -182,8 +181,9 @@ def _deliver(nid):
     msg["Subject"] = n["subject"]
     msg["From"] = formataddr((config.SMTP_FROM_NAME, config.SMTP_FROM))
     msg["To"] = n["email"]
-    link = f"\n\n{config.APP_URL.rstrip('/')}/#{n['link']}" if config.APP_URL and n["link"] else ""
-    msg.set_content(f"{n['body']}{link}\n\n— InfraFlow AI · {config.COMPANY}")
+    base = tenancy.app_url()
+    link = f"\n\n{base}/#{n['link']}" if base and n["link"] else ""
+    msg.set_content(f"{n['body']}{link}\n\n— InfraFlow AI · {tenancy.company()}")
     try:
         if config.SMTP_SECURITY == "ssl":
             s = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15, context=ssl.create_default_context())

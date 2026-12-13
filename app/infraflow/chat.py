@@ -20,19 +20,22 @@ import hmac
 import json
 import logging
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 
 import jwt
 
-from . import ai, config, db, i18n, kb, services
+from . import ai, config, db, i18n, kb, services, tenancy
 
 log = logging.getLogger("infraflow.chat")
 
 
 def configured() -> list:
+    """Chat apps are set up per installation (.env); with several companies on one server they stay off — a dedicated
+    instance (or a company-specific app) connects its own workspace."""
+    if config.TENANCY == "multi":
+        return []
     out = []
     if config.SLACK_BOT_TOKEN and config.SLACK_SIGNING_SECRET:
         out.append("slack")
@@ -187,7 +190,7 @@ def push(nid):
 
 def push_async(nid):
     if configured():
-        threading.Thread(target=push, args=(nid,), daemon=True).start()
+        tenancy.spawn(push, nid)
 
 
 # ================================================================ Slack

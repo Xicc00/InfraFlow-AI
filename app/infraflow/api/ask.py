@@ -9,15 +9,14 @@ import re
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
-from .. import ai, db, i18n, kb, rules
-from ..config import COMPANY
+from .. import ai, db, i18n, kb, rules, tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import decide
 
 
 def ask_prompt(question, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text']}" for c in chunks)
-    return f"""You are InfraFlow AI, the admin assistant for {COMPANY} employees.
+    return f"""You are InfraFlow AI, the admin assistant for {tenancy.company()} employees.
 Answer ONLY from the company document excerpts provided below (Travel & Expense Policy, General Affairs Guide, Admin FAQ). Do not use outside knowledge.
 
 Rules:

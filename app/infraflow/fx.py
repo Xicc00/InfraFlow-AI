@@ -41,19 +41,28 @@ def ensure_defaults():
     invalidate()
 
 
+def _mine():
+    from . import tenancy
+    return _caches.setdefault(tenancy.key(), {"rows": None, "at": 0.0})       # one cache per company
+
+
+_caches: dict = {}
+
+
 def invalidate():
-    _cache["rows"] = None
+    _mine()["rows"] = None
 
 
 def _rows():
     with _lock:
-        if _cache["rows"] is None or time.monotonic() - _cache["at"] > CACHE_SECONDS:
-            _cache["at"] = time.monotonic()
+        c = _mine()
+        if c["rows"] is None or time.monotonic() - c["at"] > CACHE_SECONDS:
+            c["at"] = time.monotonic()
             rows = {}
             for r in db.q("SELECT currency, valid_from, krw_per_unit, source FROM fx_rates ORDER BY currency, valid_from"):
                 rows.setdefault(r["currency"], []).append(r)
-            _cache["rows"] = rows
-        return _cache["rows"]
+            c["rows"] = rows
+        return c["rows"]
 
 
 def rate_info(currency, on=None):

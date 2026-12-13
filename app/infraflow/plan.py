@@ -45,10 +45,34 @@ def _plan_key():
     return config.PLAN if config.PLAN in PLANS else "company"
 
 
+def source() -> dict:
+    """Where the plan comes from: the company's subscription (several companies on this server), a licence key
+    (a private installation), or .env (PLAN, PLAN_DEPARTMENTS, …)."""
+    from . import license, tenancy
+    t = tenancy.current()
+    if tenancy.multi() and t.slug and not t.slug.startswith("@"):
+        from . import control
+        r = t.record or control.record(t.slug) or {}
+        state, ends = (control.effective(r) if r else "cancelled"), control.ends(r)
+        if state in control.BLOCKED and (not ends or ends >= db.today().isoformat()):     # paused by the operator before its date
+            ends = (db.today() - dt.timedelta(days=1)).isoformat()
+        return {"from": "subscription", "plan": r.get("plan") or "pilot", "departments": r.get("departments"), "seats": r.get("seats"),
+                "documents": r.get("documents"), "ends": ends, "status": state}
+    lic = license.current()
+    if lic["key"]:
+        d = lic["payload"]
+        return {"from": "license", "plan": d.get("plan") or "company", "departments": d.get("departments"), "seats": d.get("seats"),
+                "documents": d.get("documents"), "customer": d.get("customer"),
+                "ends": d.get("expires") if lic["ok"] else (db.today() - dt.timedelta(days=1)).isoformat(), "error": lic["error"]}
+    return {"from": "env", "plan": _plan_key(), "departments": config.PLAN_DEPARTMENTS or None, "seats": config.PLAN_SEATS or None,
+            "documents": config.PLAN_DOCUMENTS or None, "ends": config.PLAN_ENDS or None}
+
+
 def limits() -> dict:
-    key = _plan_key()
+    src = source()
+    key = src["plan"] if src["plan"] in PLANS else "company"
     p = PLANS[key]
-    depts = config.PLAN_DEPARTMENTS or p.get("departments")
+    depts = src["departments"] or p.get("departments")
     if key == "department":
         seats = depts * p["seats_per_department"]
         docs = depts * p["documents_per_department"]
@@ -57,16 +81,18 @@ def limits() -> dict:
         seats, docs = p.get("seats"), p.get("documents")
         price_month = p.get("price_month_krw", (p["price_year_krw"] // 12) if p.get("price_year_krw") else None)
     ends = None
-    if config.PLAN_ENDS:
+    if src["ends"]:
         try:
-            ends = dt.date.fromisoformat(config.PLAN_ENDS)
+            ends = dt.date.fromisoformat(src["ends"])
         except ValueError:
             ends = None
-    elif key == "pilot":
+    elif key == "pilot" and src["from"] == "env":
         start = db.get_setting("pilot_start") or db.today().isoformat()
         ends = dt.date.fromisoformat(start) + dt.timedelta(days=p["days"])
-    return {"plan": key, "name": p["name"], "departments": depts, "seats": config.PLAN_SEATS or seats,
-            "documents": config.PLAN_DOCUMENTS or docs, "ends": ends.isoformat() if ends else None, "price_month_krw": price_month}
+    extra = {k: src[k] for k in ("status", "customer", "error") if src.get(k) is not None}
+    return {"plan": key, "name": p["name"], "departments": depts, "seats": src["seats"] or seats,
+            "documents": src["documents"] or docs, "ends": ends.isoformat() if ends else None, "price_month_krw": price_month,
+            "source": src["from"], **extra}
 
 
 def counts() -> dict:

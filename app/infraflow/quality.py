@@ -15,7 +15,7 @@ import json
 import re
 import threading
 
-from . import analytics, db, kb
+from . import analytics, db, kb, tenancy
 
 REASONS = {
     "wrong_section": "Found the wrong section",
@@ -74,7 +74,7 @@ def run_regression(trigger="Manual run", user_id=None):
 
 
 def run_regression_async(trigger, user_id=None):
-    threading.Thread(target=_safe_run, args=(trigger, user_id), daemon=True).start()
+    tenancy.spawn(_safe_run, trigger, user_id)
 
 
 def _safe_run(trigger, user_id):

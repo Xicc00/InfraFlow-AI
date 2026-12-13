@@ -1,0 +1,28 @@
+# Several companies on one server (HTTPS_MODE=multi, TENANCY=multi and BASE_DOMAIN in .env), started by deploy/update.sh.
+# DNS: an A record for BASE_DOMAIN and a wildcard A record *.BASE_DOMAIN, both pointing to this server.
+#   BASE_DOMAIN            the sign-up site, the Stripe webhook and the operator's API
+#   <company>.BASE_DOMAIN  each company's own address
+# Caddy gets a certificate for each address the first time it is opened (on-demand TLS, HTTP-01 — no DNS plugin needed).
+# Before that it asks the app, which says yes only for the main domain and registered companies, so strangers cannot
+# make this server request certificates for names of their choosing.
+{
+	on_demand_tls {
+		ask http://app:8000/api/tls/allowed
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	header ?Strict-Transport-Security "max-age=31536000"
+	encode gzip
+	reverse_proxy {$UPSTREAM:app:8000}
+}
+
+http:// {
+	redir https://{host}{uri} 308
+}
+
+# More websites on this server, one file per domain (deploy/add-site.sh writes them; none → only a warning in the log)
+import /etc/caddy/sites/*.caddy

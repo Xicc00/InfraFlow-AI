@@ -2,18 +2,17 @@
 background, because Slack waits 3 seconds and the Bot Framework 15 at most; the answer is posted back when it is ready."""
 import base64
 import json
-import threading
 import urllib.parse
 import urllib.request
 
 from starlette.responses import JSONResponse, Response
 
-from .. import chat, config, i18n
+from .. import chat, config, i18n, tenancy
 from .common import R
 
 
 def _bg(fn, *a):
-    threading.Thread(target=_safe, args=(fn, *a), daemon=True).start()
+    tenancy.spawn(_safe, fn, *a)
 
 
 def _safe(fn, *a):
@@ -188,7 +187,7 @@ from .common import api  # noqa: E402
 async def chat_status(request, user):
     """Settings → Chat apps: which are connected and the addresses to register in each platform's admin console."""
     from .. import db
-    host = config.APP_URL.rstrip("/") if config.APP_URL else f"{request.url.scheme}://{request.headers.get('host')}"
+    host = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
     on = chat.configured()
     linked = {r["platform"]: r["n"] for r in db.q("SELECT platform, COUNT(*) AS n FROM chat_links GROUP BY platform")}
     tok = "?token=…" if config.KAKAOWORK_CALLBACK_TOKEN else "?token=<KAKAOWORK_CALLBACK_TOKEN>"

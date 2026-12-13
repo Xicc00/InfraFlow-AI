@@ -16,7 +16,7 @@ import datetime as dt
 import logging
 import threading
 
-from . import backup, config, db, finance, fx, health, notify, privacy, seed, services
+from . import backup, config, db, finance, fx, health, notify, privacy, seed, services, tenancy
 
 log = logging.getLogger("infraflow.jobs")
 _run_lock = threading.Lock()
@@ -122,10 +122,34 @@ async def scheduler(first_delay=None):
             await asyncio.sleep(60)
             continue
         now = db.now()
-        for name in JOBS:
-            try:
-                if due(name, now):
-                    await asyncio.to_thread(run, name)
-            except Exception:
-                log.exception("scheduler: %s", name)
+        if tenancy.multi():
+            await _each_company(now)
+        else:
+            await _due_jobs(now)
         await asyncio.sleep(60)
+
+
+async def _due_jobs(now):
+    for name in JOBS:
+        try:
+            if due(name, now):
+                await asyncio.to_thread(run, name)
+        except Exception:
+            log.exception("scheduler: %s", name)
+
+
+async def _each_company(now):
+    """Several companies: the billing job once a day (the control database), then each company's own jobs in its own database."""
+    from . import billing, control, shared
+    try:
+        if now.hour >= config.BILLING_HOUR and await asyncio.to_thread(shared.add, f"job:billing:{now.date().isoformat()}", 2 * 86400):
+            log.info("billing: %s", await asyncio.to_thread(billing.daily))
+    except Exception:
+        log.exception("scheduler: billing")
+    for row in await asyncio.to_thread(control.tenants, ("trial", "active", "past_due", "suspended")):
+        try:
+            t = await asyncio.to_thread(control.open_tenant, row["slug"], row)
+            with tenancy.use(t):
+                await _due_jobs(now)
+        except Exception:
+            log.exception("scheduler: company %s", row["slug"])

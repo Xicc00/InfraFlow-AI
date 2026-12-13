@@ -77,7 +77,9 @@ def configured() -> bool:
 
 def object_url(name: str) -> str:
     base = urllib.parse.urlsplit(config.BACKUP_REMOTE_URL.rstrip("/"))
-    key = urllib.parse.quote(f"{config.BACKUP_REMOTE_PREFIX}{name}", safe="/-_.~")
+    from . import tenancy
+    slug = tenancy.key()                                  # several companies on one installation: a folder each
+    key = urllib.parse.quote(f"{config.BACKUP_REMOTE_PREFIX}{slug + '/' if slug else ''}{name}", safe="/-_.~")
     if config.BACKUP_REMOTE_PATH_STYLE:                   # MinIO and other self-hosted stores
         return f"{base.scheme}://{base.netloc}/{config.BACKUP_REMOTE_BUCKET}/{key}"
     return f"{base.scheme}://{config.BACKUP_REMOTE_BUCKET}.{base.netloc}/{key}"

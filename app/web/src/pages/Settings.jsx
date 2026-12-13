@@ -6,6 +6,7 @@ import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../u
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
 import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
 import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
+import BillingCard from "./settings/BillingCard.jsx";
 
 /* Schema updates are logged as "database schema v4: <what changed>"; both parts are translated. */
 const auditDetail = (d) => {
@@ -91,6 +92,7 @@ export default function Settings() {
           </>
         )}
       </Card>
+      {admin && config.tenant && <BillingCard />}
       <PlanCard />
       <div className="grid2">
         <Card title={<><LuUsers /> {t("People & roles")}</>} pad={false} action={admin && <span className="row gap">

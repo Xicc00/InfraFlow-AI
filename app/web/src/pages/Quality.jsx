@@ -220,7 +220,7 @@ function Ocr({ d, admin, onRun }) {
     <>
       <Card title={<><LuTarget /> {t("Benchmark: sample receipts with known values")}</>}
         sub={t("The current AI model reads each sample receipt; every field is compared with the value printed on it. Meal and Client Entertainment count as the same category — the employee chooses.")}
-        action={admin && <Btn size="sm" icon={LuScanLine} loading={busy} disabled={offline} onClick={run} title={offline ? t("Needs an AI model (Settings → AI engine)") : ""}>{t(b ? "Run again" : "Run benchmark")}</Btn>}>
+        action={admin && <Btn size="sm" icon={LuScanLine} loading={busy} disabled={offline} onClick={run} title={offline ? t("Needs an AI model (System → AI engine)") : ""}>{t(b ? "Run again" : "Run benchmark")}</Btn>}>
         {!b ? <Empty title={t(offline ? "Needs an AI model (Settings → AI engine)" : "Not run yet")} /> : (
           <>
             <p className="small muted">{t("{p} of {n} fields right ({r}%) · {m} · {when}", { p: b.passed, n: b.total, r: b.rate, m: b.provider, when: ago(b.created_at) })}</p>

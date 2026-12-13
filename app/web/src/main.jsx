@@ -2,10 +2,7 @@ import { t, tj } from "./i18n.js";
 import { createRoot } from "react-dom/client";
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
-import {
-  LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn,
-  LuSettings, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone,
-} from "react-icons/lu";
+import { LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone, LuUsers, LuScale, LuCalculator, LuHistory, LuCreditCard, LuPlug, LuServerCog } from "react-icons/lu";
 import { api, AppCtx, duty, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
 import { Btn, ErrorBox, Modal, Seal, Spinner } from "./ui.jsx";
@@ -18,7 +15,7 @@ import { MyRequests, Desk } from "./pages/Tickets.jsx";
 import Knowledge from "./pages/Knowledge.jsx";
 import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
-import Settings from "./pages/Settings.jsx";
+import { AccountingPage, AiPage, AuditPage, IntegrationsPage, PeoplePage, PlanPage, PolicyPage, SystemPage } from "./pages/Settings.jsx";
 import Payments from "./pages/Payments.jsx";
 import { AccountModal, MfaSetup } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
@@ -34,11 +31,31 @@ const NAV = [
   { group: "Approve", roles: ["manager", "executive", "admin", "finance"], items: [["approvals", "Approvals", LuCheckCheck, "approvals"]] },
   { group: "Admin desk", roles: ["admin"], items: [["desk", "Tickets", LuInbox, "tickets"], ["knowledge", "Knowledge base", LuBookOpen],
     ["quality", "Answer quality", LuShieldCheck, "review"]] },
-  { group: "Management", roles: ["admin", "executive", "manager", "finance", "auditor", "it"], items: [
+  { group: "Organisation", items: [
+    ["people", "People & organisation", LuUsers, null, ["admin", "executive", "auditor", "it"]],
+    ["policy", "Policy limits", LuScale, null, ["admin", "executive", "auditor", "finance"]]] },
+  { group: "Finance", items: [
+    ["payments", "Payments", LuBanknote, "payments", "finance_view"],
+    ["accounting", "Accounting setup", LuCalculator, null, ["admin", "executive", "auditor", "finance"]]] },
+  { group: "Management", items: [
     ["insights", "Insights", LuChartColumn, null, ["admin", "executive", "manager", "finance", "auditor"]],
-    ["payments", "Payments", LuBanknote, "payments", "finance_view"], ["settings", "Settings", LuSettings, null, "settings"]] },
+    ["audit", "Audit trail", LuHistory, null, ["admin", "executive", "auditor", "it"]],
+    ["plan", "Plan & billing", LuCreditCard, null, "settings"]] },
+  { group: "System", items: [
+    ["ai", "AI engine", LuBot, null, ["admin", "executive", "auditor", "it"]],
+    ["integrations", "Sign-in & chat apps", LuPlug, null, "it"],
+    ["system", "Security & operations", LuServerCog, null, ["admin", "executive", "auditor", "it"]]] },
 ];
-const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights", it: "/settings" };
+const HOME_OF = { employee: "/home", manager: "/approvals", admin: "/desk", executive: "/insights", finance: "/payments", auditor: "/insights", it: "/system" };
+/* Links from before the split (#/settings?tab=…, e-mails, payment pages) open the page that now holds that part. */
+const LEGACY_SETTINGS = { people: "/people", finance: "/accounting", ai: "/ai", connect: "/integrations", system: "/system", plan: "/plan" };
+function legacySettings(role) {
+  const h = window.location.hash;
+  const billing = h.match(/[?&]billing=(\w+)/);
+  if (billing) return `/plan?billing=${billing[1]}`;
+  const tab = h.match(/[?&]tab=([a-z]+)/);
+  return (tab && LEGACY_SETTINGS[tab[1]]) || { finance: "/accounting", it: "/system" }[role] || "/system";
+}
 /* Who sees Payments and Settings follows the server (config.duties: separation of duties, the IT administrator). */
 const roleOk = (allowed, role, duties) => !allowed || (typeof allowed === "string" ? duty(allowed, role, duties) : allowed.includes(role));
 /* Pages a role may open: the same list the sidebar shows. A typed URL for any other page goes to the role's start page. */
@@ -57,7 +74,8 @@ class PageBoundary extends Component {
   }
 }
 const PAGES = { home: Home, ask: Ask, receipts: Receipts, reports: ReportList, approvals: Approvals, requests: MyRequests, desk: Desk,
-  knowledge: Knowledge, quality: Quality, insights: Insights, settings: Settings, payments: Payments };
+  knowledge: Knowledge, quality: Quality, insights: Insights, payments: Payments, people: PeoplePage, policy: PolicyPage,
+  accounting: AccountingPage, audit: AuditPage, plan: PlanPage, ai: AiPage, integrations: IntegrationsPage, system: SystemPage };
 
 export function Mark({ size = 30 }) {
   return (
@@ -208,7 +226,7 @@ function Sidebar({ open, onClose }) {
           </span></div>
         <nav ref={nav}>
           {ind && <span className="nav-ind" style={{ transform: `translateY(${ind.y}px)`, height: ind.h }} aria-hidden="true" />}
-          {NAV.filter((g) => !g.roles || g.roles.includes(u.role)).map((g) => (
+          {NAV.filter((g) => (!g.roles || g.roles.includes(u.role)) && g.items.some((it) => roleOk(it[4], u.role, config.duties))).map((g) => (
             <div key={g.group} className="nav-g">
               <div className="nav-h">{t(g.group)}</div>
               {g.items.filter((it) => roleOk(it[4], u.role, config.duties)).map(([k, label, I, badge]) => (
@@ -243,7 +261,7 @@ function Paused({ admin, name, onLogout }) {
     <div className="paused">
       <div className="row between"><Logo /><Btn kind="ghost" icon={LuLogOut} onClick={onLogout}>{t("Sign out")}</Btn></div>
       <h1>{t("{name}'s InfraFlow AI is paused", { name })}</h1>
-      <p>{admin ? t("The subscription has ended or a payment is overdue. Choose a plan and pay below; everything is back at once. The data is kept and backups can be downloaded under Settings.")
+      <p>{admin ? t("The subscription has ended or a payment is overdue. Choose a plan and pay below; everything is back at once. The data is kept and backups can be downloaded under Security & operations.")
         : t("The subscription has ended or a payment is overdue. Your administrator can renew it; nothing has been deleted.")}</p>
       {admin && <><BillingCard /><PlanCard /></>}
     </div>);
@@ -289,6 +307,7 @@ function App() {
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
   const Page = PAGES[route.page] || Home;
+  if (route.page === "settings") return <Redirect to={legacySettings(me.user.role)} />;
   const allowed = pagesFor(me.user.role, config.duties).has(route.page);
   const privacyGate = me.user.privacy_required && <PrivacyModal ack onAck={refresh} />;
   // REQUIRE_2FA: this role signs in with a code from an authenticator app — set it up before anything else
@@ -312,7 +331,7 @@ function App() {
             <span />
           </div>
           {tenant?.state === "past_due" && <div className="bill-banner" role="status">{duty("billing", me.user.role, config.duties)
-            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings?tab=plan">{t("Settings → Plan & usage")}</a></>
+            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/plan">{t("Plan & billing")}</a></>
             : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">

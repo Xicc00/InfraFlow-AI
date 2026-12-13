@@ -83,7 +83,7 @@ async def submit_report(request, user):
         services.recheck_expense(e["id"])
     pre = services.precheck(r)
     if any(i["id"] == "CURRENCY" for i in pre["items"]):          # a line without an exchange rate would count as 0 KRW
-        raise HTTPError(422, "A line has a currency without an exchange rate. Correct the currency, or ask Finance to add the rate (Settings → Exchange rates).", precheck=pre)
+        raise HTTPError(422, "A line has a currency without an exchange rate. Correct the currency, or ask Finance to add the rate (Accounting setup → Exchange rates).", precheck=pre)
     if pre["errors"] and len(note) < 5:
         raise HTTPError(422, f"{pre['errors']} error(s) found. Fix them, or explain in a note to your approver.", precheck=pre)
     await run_in_threadpool(services.submit, r, user, note)

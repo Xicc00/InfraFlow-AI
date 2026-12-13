@@ -53,7 +53,7 @@ ROOT_API = ("/api/config", "/api/health", "/api/signup", "/api/billing/stripe/we
 # A company whose subscription ended (suspended, cancelled): sign in, see the plan and pay, take the data out.
 OPEN_WHEN_BLOCKED = ("/api/config", "/api/health", "/api/me", "/api/auth/", "/api/billing", "/api/admin/plan", "/api/privacy",
                      "/api/admin/backups")
-BLOCKED_MSG = "This company's subscription has ended. An administrator can renew it in Settings → Plan & usage; the data is kept."
+BLOCKED_MSG = "This company's subscription has ended. An administrator can renew it under Plan & billing; the data is kept."
 
 
 async def _json(send, status, data):

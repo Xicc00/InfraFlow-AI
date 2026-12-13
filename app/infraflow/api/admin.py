@@ -320,7 +320,7 @@ async def admin_notifications(request, user):
 
 @api(auth.IT)
 async def admin_notifications_test(request, user):
-    nid = notify.send(user["id"], "test", link="/settings")
+    nid = notify.send(user["id"], "test", link="/system")
     return {"ok": bool(nid), "status": db.val("SELECT status FROM notifications WHERE id=?", nid) if nid else None}
 
 

@@ -33,7 +33,7 @@ export function CardStatement({ canPay }) {
         action={canPay && <span className="row gap">
           {d.sample && <Btn size="sm" kind="ghost" loading={busy} onClick={sample}>{t("Try a sample statement")}</Btn>}
           <label className={`btn sm ${busy ? "disabled" : ""}`}><LuFileUp /> {t("Choose a file")}<input type="file" hidden accept=".csv,.xlsx,text/csv" onChange={(e) => { upload(e.target.files[0]); e.target.value = ""; }} /></label></span>}>
-        {!d.cards && <p className="warn-c small">{t("No corporate cards are registered yet: add them in Settings → Corporate cards, with the last four digits.")}</p>}
+        {!d.cards && <p className="warn-c small">{t("No corporate cards are registered yet: add them in Accounting setup → Corporate cards, with the last four digits.")}</p>}
         {last && <p className="small">{t("{rows} lines read ({period}): {a} new, {dup} already imported, {m} matched, {f} flagged, {o} without a receipt.", { rows: last.rows, period: last.period.join(" – "), a: last.added, dup: last.duplicates, m: last.matched, f: last.flagged, o: last.without_receipt })}
           {last.unknown_cards.length > 0 && <span className="warn-c"> {t("Cards not registered: {list}.", { list: last.unknown_cards.map((x) => "…" + x).join(", ") })}</span>}</p>}
         {d.imports.length > 0 && <p className="muted small">{t("Last import: {name}, {when}", { name: d.imports[0].filename, when: fdate(d.imports[0].created_at, true) })}</p>}

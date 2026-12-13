@@ -311,7 +311,7 @@ function App() {
             <span />
           </div>
           {tenant?.state === "past_due" && <div className="bill-banner" role="status">{me.user.role === "admin"
-            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings">{t("Settings → Plan & usage")}</a></>
+            ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/settings?tab=plan">{t("Settings → Plan & usage")}</a></>
             : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
           {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">

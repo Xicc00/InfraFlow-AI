@@ -37,8 +37,10 @@ def drain_first():
 def options() -> dict:
     workers = max(1, int(os.environ.get("WEB_CONCURRENCY") or 2))
     os.environ["WEB_CONCURRENCY"] = str(workers)          # the workers read it (config.WORKERS → shared state)
-    opts = {"host": os.environ.get("HOST", "0.0.0.0"), "port": int(os.environ.get("APP_PORT") or 8000), "proxy_headers": True,
-            "workers": workers, "timeout_graceful_shutdown": 30}
+    # inside the container: every interface of the container, reached only through Caddy / the published port
+    host = os.environ.get("HOST", "0.0.0.0")  # nosec B104 # see the line above
+    opts = {"host": host, "port": int(os.environ.get("APP_PORT") or 8000), "proxy_headers": True, "workers": workers,
+            "timeout_graceful_shutdown": 30}
     if workers > 1:
         opts["timeout_worker_healthcheck"] = 5               # a worker whose process stops answering: killed and replaced
     return opts

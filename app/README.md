@@ -23,25 +23,25 @@ Password for every demo account: `demo1234` (change `DEMO_PASSWORD`, or set `DEM
 
 ### Flower — the assistant in the corner
 
-A little whale maid, Flower, lives in the bottom corner of every page. She greets you whenever the page is opened or you come
-back to it — an offer to help, a casual hello for the time of day, or the most useful next step. Click her to
+Flower, a little paper plane in InfraFlow's colours, hovers in the bottom corner of every page. It greets you whenever the
+page is opened or you come back to it — an offer to help, a casual hello for the time of day, or the most useful next step. Click it to
 **chat** — about this project and its business model, the travel policy (answers cite the section), the person's own
 tasks, or anything else — or open **Tasks**: open work per role with rolling counters, every trip and report on a
 four-step line (pre-approval → report → approval → payment) and suggested next steps with a button to go there.
-When nobody touches the page for a while she **suggests the next step** (e.g. "Reports waiting for your approval: 3"),
-then falls asleep and talks in her sleep; any activity wakes her. Drag and throw her (gravity, bounce, dizzy on a hard
-landing), drop her near a side and she snaps to the edge facing the page, rub her head and she giggles, right-click or
-long-press for the menu (sleep, a trick, quiet mode, size, hide, character credits). On phones she stands on the Ask AI question box
-instead of covering its send button, and steps aside while the menu or a dialog is open. She cheers when something succeeds and sighs at an
-error, thinks while the AI answers and talks while the reply types out. Works with the keyboard, on phones, and in
+When nobody touches the page for a while it **suggests the next step** (e.g. "Reports waiting for your approval: 3"),
+then lands for a nap and talks in its sleep; any activity wakes it. Drag and throw it (gravity, bounce, dizzy on a hard
+landing), drop it near a side and it snaps to the edge facing the page, rub its wing and it giggles, right-click or
+long-press for the menu (sleep, a trick, quiet mode, size, hide). On phones it hovers over the Ask AI question box
+instead of covering its send button, and steps aside while the menu or a dialog is open. It does a loop-the-loop when something succeeds
+and sighs at an error, thinks while the AI answers and talks while the reply types out. Works with the keyboard, on phones, and in
 English / Korean / Chinese; without a model she still shows tasks, quotes the policy and answers small talk.
 
-Character and animations come from **[dsh-pet](https://github.com/PC2005-cloud/dsh-pet)** (the community "大肥鱼"
-whale maid: prototype 溟月 by @上善无形, maid version by @ZipZipPipe — not an official DeepSeek image), licensed
-**CC BY-NC-SA 4.0: non-commercial only** — a paying installation runs `ASSISTANT_CHARACTER=simple` (the default whenever `DEMO_MODE=false`): a plain assistant button with the same chat and tasks, and the artwork is not served (`infraflow/pet/LICENSE.md`). 45 of the 115
-animations are converted by `web/tools/pet_assets.py` into 7 MB of H.264 "stacked alpha" video that a WebGL canvas
-shows with transparency in every browser, Safari included. Interaction ideas also follow the DeepSeek Balance Whale
-Widget (edge snap, mirrored on the left, squishy press, rolling digits); none of its art is used.
+The character and its 33 animations are **original artwork made for InfraFlow AI**: `web/tools/plane_assets.py` draws them
+in code (no third-party pictures) into 1.5 MB of H.264 "stacked alpha" video that a WebGL canvas shows with transparency in
+every browser, Safari included — part of the product, fine for paying customers (`infraflow/pet/LICENSE.md`).
+`ASSISTANT_CHARACTER=simple` shows a plain assistant button with the same chat and tasks instead. The behaviour follows
+the ideas of dsh-pet and the DeepSeek Balance Whale Widget (idle cycle, drag-and-throw, sleep, edge snap, squishy
+press, rolling digits); no art from either is used.
 
 ![The assistant: tasks and trips at a glance](../assets/screenshots/app-assistant.png)
 
@@ -53,7 +53,7 @@ Widget (edge snap, mirrored on the left, squishy press, rolling digits); none of
 | Expensify (SmartScan) | Receipt OCR from a phone photo; receipt inbox; auto-match a receipt to the report whose trip dates contain it; duplicate detection |
 | Moveworks, Zendesk AI | If the AI can't answer → ticket to a human with the AI's attempt; the human's answer is published back to the knowledge base |
 | Allganize, Glean | Answers only from company documents, with citations and highlighted source passages; document upload; retrieval test |
-| dsh-pet, DeepSeek Balance Whale Widget | A desktop-pet assistant in the corner: animation chain, drag-and-throw physics, sleep, edge snap and mirroring, rolling counters, chat |
+| dsh-pet, DeepSeek Balance Whale Widget | A desktop-pet assistant in the corner: animation chain, drag-and-throw physics, sleep, edge snap and mirroring, rolling counters, chat (ideas only; the paper plane is our own artwork) |
 | Korean expense tools (Bizplay, Spendit) | Mobile-first receipt flow and KRW-first amounts for Korean companies; here also the cross-department glossary ("budget code" = Cost Center Code) |
 
 ## How the AI is used — and where it is not
@@ -174,7 +174,9 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Receipt images | Links are HMAC-signed and expire after 12 h (like pre-signed S3 links) |
 | Client address | X-Forwarded-For is trusted only from the proxy on the private network, so it cannot be faked |
 | Database | **MySQL 8.4** in its own container (InnoDB, utf8mb4, strict mode, TLS on the Docker network, no public port; passwords generated into `.env`), or a managed MySQL via `DATABASE_URL`. The MySQL tables are derived from the one versioned schema in `db.py`; writes that belong together run in one transaction. An older SQLite database moves in by itself on the first start (row counts checked, file kept unchanged). Without `DATABASE_URL` (laptop, tests) the same code runs on SQLite in WAL mode. Daily backup from one consistent snapshot, 14 kept, downloadable by the Admin, restorable into either engine (`python -m infraflow.backup restore …`) |
-| Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting or switching off the core policy, deactivating or re-roling the seeded people, changing policy limits, exchange rates or department heads, resetting more than once in 5 minutes, the OCR benchmark more than once in 10, backups more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false` |
+| Public demo | `DEMO_MODE` keeps one-click accounts, but whatever would change things for every visitor is refused: downloading backups, switching the AI engine, deleting or switching off the core policy, deactivating or re-roling the seeded people, changing policy limits, exchange rates or department heads, resetting more than once in 5 minutes, the OCR benchmark more than once in 10, backups more than once in 10. Addresses in the log and in "my data" are shortened (180.71.\*.\*); visitors' uploads are removed after 2 h and the demo data is restored every night (`DEMO_RESET_HOUR`). A closed classroom server can set `DEMO_LOCKS=false`. **Each visitor works in a copy of the demo company of their own** (`DEMO_SANDBOX`): made at the first sign-in (SQLite's online backup, or a MySQL database `<name>_d_<id>`), chosen by a signed cookie, the same copy for every demo person the visitor signs in as, removed after `DEMO_SANDBOX_HOURS` (12); at most `DEMO_SANDBOX_MAX` (100) copies and `DEMO_SANDBOX_PER_HOUR` (20) per address, then the shared demo |
+| Who may call what (v1.7) | `tests/access_test.py` reads every route from the app: each is behind `@api` with its roles, or one of the reviewed public routes, or one of the reviewed routes that check their caller themselves (signatures, signed links, tokens) — a new route nobody reviewed fails. Every role-limited route is called as each of the 7 roles and without a session (556 calls), and colleagues of the same and of another department and a manager of another department try 225 ways to read or change one employee's records |
+| Packages and code scanned (v1.7) | Every push: `pip-audit` (known vulnerabilities in the pinned Python packages), `npm audit` (web packages) and `bandit` (static scan of the server code; each accepted finding is marked with its reason in the code). Every outgoing request goes through one function that refuses schemes other than http(s) |
 | Exports | Payroll and accounting CSV cells that Excel would run as a formula (`=`, `+`, `-`, `@` …) are written as text (OWASP CSV injection) |
 | HTTPS | **One app container behind Caddy** in every mode: your own IP certificate (e.g. ZeroSSL, 90 days), an automatic Let's Encrypt IP certificate (6-day, renewed by itself) or a domain. HTTP is redirected to HTTPS (validation files under `/.well-known` stay reachable), HSTS is sent; Settings shows issuer, expiry, browser trust and whether it renews itself |
 | Audit | Sign-ins, lockouts, approvals, escalations, payments, exports, uploads, fixes, role changes, backups and migrations are logged |
@@ -182,7 +184,7 @@ Step-by-step for Alibaba Cloud ECS (region, image, size, security group, HTTPS, 
 | Scheduled jobs | Backups, approval reminders/escalation, ECB rates, unsettled advances, retention, e-mail retries, health checks — run inside the app by one process (several workers or servers: one holds the scheduler lease); Settings shows the last run and has **Run now** |
 | Audit trail (v1.7) | Every audit entry carries the SHA-256 hash of the one before (a chain); database triggers refuse to change or delete entries, and Audit trail → **Verify** recomputes the chain. Retention prunes old entries behind a signed anchor, so the rest still verifies |
 | Cost-center co-sign (v1.7) | A report charged to another department's cost center needs that cost center's owner as the second approver (Accounting setup → Cost centers) |
-| Single sign-on (v1.7) | OpenID Connect (Microsoft Entra ID, Google Workspace, Okta, Keycloak) with PKCE, state and nonce, keys from the provider's JWKS; e-mail domains limited; optionally SSO only (passwords for Admins only). **SCIM 2.0** lets the directory create, update and deactivate people; a CSV import does the same by hand |
+| Single sign-on (v1.7) | OpenID Connect (Microsoft Entra ID, Google Workspace, Okta, Keycloak) with PKCE, state and nonce, keys from the provider's JWKS — or **SAML 2.0** for providers that speak only SAML (AD FS, groupware and HR suites): no DTD or entities, one signed assertion, exclusive canonicalisation and SHA-256 or better only, the configured certificate only, everything read from the signed bytes (signature wrapping and comment truncation fail), audience, recipient, times, a request ID used once and assertion IDs remembered (replay). E-mail domains limited; optionally SSO only (passwords for Admins only). **SCIM 2.0** lets the directory create, update and deactivate people; a CSV import does the same by hand |
 | AI under your contract (v1.7) | Azure OpenAI, Vertex AI and AWS Bedrock in a Korean region beside Claude, Gemini and on-premise models. Resident numbers, card numbers, phone, passport and account numbers are **masked before text leaves for a cloud model** (`AI_REDACT`); receipt images can be kept on the on-premise model (`AI_VISION_PROVIDER`). Answers stream as they are written. **Golden answers**: 11 fixed questions graded (by rules and an AI judge) after every engine or policy change |
 | Finance links (v1.7) | Corporate-card statements (CSV/XLSX, card company formats) matched to expense lines: missing receipts, amount differences and personal use flagged, holders told. Business numbers checked (check digit, and with the tax office when `NTS_API_KEY` is set: closed or suspended businesses flagged); VAT split by tax type. Journal export for the ERP (Korean general format, SAP Business One, generic) with the company's account mapping |
 | Chat apps (v1.7) | Slack (signed requests, HMAC v0), Microsoft Teams (Bot Framework JWT; the app can be installed for everyone through Microsoft Graph), NAVER WORKS (HMAC signature, service-account JWT), KakaoWork (secret callback URL): ask policy questions, send receipts, get notifications and **approve** — only the approver can, and the audit trail says which app was used. Keys are entered in Settings (encrypted) — per company on a shared installation |
@@ -216,6 +218,10 @@ python tests/chat_test.py      # Slack, Teams, KakaoWork and NAVER WORKS against
 python tests/scale_test.py     # three workers sharing limits through the database and Redis, one scheduler
 python tests/storage_test.py   # receipt files in a bucket against a fake S3 (every signature recomputed), encryption, retention, push
 python tests/tenancy_test.py   # several companies: sign-up, isolation, Toss and Stripe against fakes, daily billing, suspension, operator API, licence keys
+python tests/roles_test.py     # IT administrator, Admin desk and Finance: who changes which settings
+python tests/access_test.py    # every route × every role, and one person's records stay theirs (225 attempts by colleagues)
+python tests/sandbox_test.py   # the public demo: a copy per visitor, the limits, removal after DEMO_SANDBOX_HOURS
+python tests/saml_test.py      # SAML 2.0 signed by the JDK's XML-signature code; wrapping, comments, replay and other attacks refused
 python tests/ui_flow_test.py   # browser: scan → report → submit → approve → fix a wrong answer → Finance pays → trip pre-approval → archive sheet (needs Playwright)
 ```
 
@@ -300,10 +306,13 @@ Rebuild the web app after changing `web/src` (Node 18+): `cd web && npm install 
 * Chat apps: Teams reaches a person once the app is installed for them (by them, or for everyone through Graph, which needs
   the Microsoft 365 administrator's consent); KakaoWork callbacks are protected by a secret in the URL (KakaoWork documents
   no request signature). Chat apps were tested against fake platforms built from their public documentation.
-* SAML sign-in is not built (OIDC covers Entra ID, Google Workspace, Okta, Keycloak); it needs a vetted XML-signature library.
+* SAML sign-in accepts a narrow profile (enveloped signatures, exclusive canonicalisation, SHA-256 or better, no encrypted assertions,
+  no IdP-initiated sign-in). It was tested against signatures made by the JDK's XML-signature implementation and the known
+  attacks, not yet against a customer's own identity provider — try it there before switching off passwords.
+* No external penetration test has been done; the tests above are the project's own. Before real customer data, have one done.
 * Receipt images are not masked (a picture cannot be masked reliably); keep them on an on-premise model with `AI_VISION_PROVIDER`.
 * The built-in exchange rates are **demo reference rates**; a real installation enters Finance's rates or sets `FX_AUTO=true`.
-* The public demo shares one database between visitors: dangerous actions are locked and the data is restored every night, but visitors still see each other's demo entries during the day (a separate copy per visitor is not built).
+* The public demo's copies per visitor need local file storage (`FILES_STORAGE=local`); with S3 receipt storage every visitor uses the shared demo.
 * Each question is answered on its own (no follow-up questions that refer to the previous answer).
 * Receipts are scanned one at a time (no batch upload).
 * Korean public holidays are built in for 2026 and 2027 (from the government almanac). Later years, and one-off holidays such as an election day, go in `HOLIDAYS_EXTRA`; Security & operations warns from October of the last covered year.

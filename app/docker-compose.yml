@@ -12,8 +12,6 @@ services:
   app:
     build:
       context: .
-      args:
-        PET_ART: ${PET_ART:-1}           # 0 = leave the non-commercial assistant artwork out of the image (update.sh decides)
     image: infraflow-ai:latest
     restart: unless-stopped
     env_file: .env

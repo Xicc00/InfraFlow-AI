@@ -1,8 +1,8 @@
-/* Flower — the assistant who lives in the bottom corner of the app.
-   Click: chat · drag/throw: she flies and bounces · right-click / long-press: menu · rub her head: she giggles.
-   She shows open tasks and suggests the next step when nobody has touched the page for a while, falls asleep after a few
-   minutes, wakes up on activity, and reacts to what happens in the app (thinking while answering, cheering on success).
-   Character and animations: dsh-pet (CC BY-NC-SA 4.0) — see infraflow/pet/LICENSE.md. */
+/* Flower — the paper plane that lives in the bottom corner of the app.
+   Click: chat · drag/throw: it flies and bounces · right-click / long-press: menu · rub its wing: it giggles.
+   It shows open tasks and suggests the next step when nobody has touched the page for a while, lands for a nap after a
+   few minutes, wakes up on activity, and reacts to what happens in the app (thinking while answering, a loop-the-loop on
+   success). Original artwork drawn by web/tools/plane_assets.py — see infraflow/pet/LICENSE.md. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LuBot } from "react-icons/lu";
@@ -28,8 +28,8 @@ function readPrefs() {
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { return def; }
 }
 
-/* ASSISTANT_CHARACTER=simple (any commercial installation): the same chat and tasks behind a plain button — the
-   dsh-pet artwork is licensed for non-commercial use only and is then neither shown nor served. */
+/* ASSISTANT_CHARACTER=simple: the same chat and tasks behind a plain button, for a company that prefers no character
+   (the paper plane's artwork is then neither shown nor served). */
 export default function Pet({ character = "flower", ...props }) {
   return character === "simple" ? <SimpleAssistant {...props} /> : <Flower {...props} />;
 }
@@ -117,7 +117,7 @@ function Flower({ user, page = "home", aiOn = false }) {
     let first = true;
     try { first = sessionStorage.getItem("infraflow-pet-hi") !== (user ? String(user.id) : "out"); } catch { /* private mode */ }
     try { sessionStorage.setItem("infraflow-pet-hi", user ? String(user.id) : "out"); } catch { /* private mode */ }
-    e.start(first ? "curtsy" : prefs.calm ? null : "click-wave");
+    e.start(first ? "bow" : prefs.calm ? null : "click-wave");
     const greetT = setTimeout(() => greet(first ? "intro" : "hello"), first ? 900 : 1500);
     ["idle", "click-hop", "click-wave", "dragged", "thinking", "chat-screen"].forEach((n) => load(n).catch(() => {}));   // warm the cache
     let hiddenAt = 0;
@@ -268,8 +268,6 @@ function Flower({ user, page = "home", aiOn = false }) {
     [t("Size: {s}", { s: { s: t("Small"), m: t("Medium"), l: t("Large") }[prefs.size] }), () => setPrefs({ size: { s: "m", m: "l", l: "s" }[prefs.size] || "m" })],
     [t("Back to the corner"), () => eng.current.backToCorner()],
     [t("Hide {pet}", { pet: name }), () => { setPanel(null); setPrefs({ hidden: true }); }],
-    // the licence (CC BY-NC-SA 4.0) asks for credit: kept here, out of the way, and in infraflow/pet/LICENSE.md
-    [t("Character credits"), () => say(t("Character art: {credit}", { credit: "溟月 (@上善无形, @ZipZipPipe) · dsh-pet · CC BY-NC-SA 4.0" }), { ms: 9000 })],
   ].filter(Boolean);
 
   return (

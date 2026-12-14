@@ -187,21 +187,16 @@ jobs:
           npm run build
           test -f ../infraflow/static/index.html
 
-  docker:             # the image builds the web app from source; PET_ART=0 leaves the non-commercial artwork out
+  docker:             # the image builds the web app from source and carries the assistant's animations (original artwork)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Image for the course demo (with the assistant artwork)
+      - name: The image
         working-directory: app
         run: |
           docker build -t infraflow-demo .
-          docker run --rm infraflow-demo sh -c 'test -f infraflow/pet/avatar.png && ls infraflow/static/app-*.js && python -c "import json; print(json.load(open(\"infraflow/static/build-info.json\"))[\"files\"])"'
-      - name: Image for a paying customer (PET_ART=0)
-        working-directory: app
-        run: |
-          docker build --build-arg PET_ART=0 -t infraflow-commercial .
-          docker run --rm infraflow-commercial sh -c '! ls infraflow/pet/*.mp4 2>/dev/null && ! test -f infraflow/pet/avatar.png && test -f infraflow/pet/LICENSE.md'
-          docker run --rm -e DEMO_MODE=true -e ASSISTANT_CHARACTER=flower infraflow-commercial python -c "from infraflow import config; assert config.ASSISTANT_CHARACTER == 'simple', config.ASSISTANT_CHARACTER; print('falls back to the plain button')"
+          docker run --rm infraflow-demo sh -c 'test -f infraflow/pet/avatar.png && ls infraflow/pet/*.mp4 | wc -l && ls infraflow/static/app-*.js && python -c "import json; print(json.load(open(\"infraflow/static/build-info.json\"))[\"files\"])"'
+          docker run --rm -e DEMO_MODE=false -e ASSISTANT_CHARACTER=simple infraflow-demo python -c "from infraflow import config; assert config.ASSISTANT_CHARACTER == 'simple'; print('the plain button when asked for')"
       - name: The app starts from the image
         run: |
           docker run -d --name ift -p 8090:8000 -e DEMO_MODE=true infraflow-demo

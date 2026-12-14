@@ -1,17 +1,12 @@
-# The assistant's animations — credits and licence
+# The assistant's animations
 
-The files in this folder (`*.mp4`, `avatar.png`) show the community "大肥鱼" whale maid (called **Flower** in InfraFlow AI), and come from
-**dsh-pet** by PC2005-cloud — <https://github.com/PC2005-cloud/dsh-pet>.
+Flower, the paper plane in the corner of the app, and every animation in this folder (`*.mp4`, `avatar.png`) are
+original artwork made for InfraFlow AI: drawn by `web/tools/plane_assets.py` (shapes and motion written in code, no
+third-party pictures, fonts or animation) and part of InfraFlow AI under the same terms as the rest of the product —
+it can be shipped to paying customers.
 
-* Character prototype 溟月 by [@上善无形](https://space.bilibili.com/4456176); DeepSeek maid-whale version by
-  [@ZipZipPipe](https://space.bilibili.com/4168597). A community fan character, **not an official DeepSeek image**.
-* Licence: **CC BY-NC-SA 4.0** (attribution · non-commercial · share-alike) —
-  <https://creativecommons.org/licenses/by-nc-sa/4.0/>. These files may not be used commercially; if InfraFlow AI is ever
-  sold, replace them.
-* Changes made here: 45 of the 115 animations selected; each cropped to 448×352, scaled to 336×264 and re-encoded as
-  H.264 with the transparency stored below the picture ("stacked alpha"); `avatar.png` cut from the first idle frame.
-  Made with `web/tools/pet_assets.py`; served at /pet by the app. The adapted files are shared under the same licence.
+Rebuild after a change to the script: `python web/tools/plane_assets.py` (needs OpenCV, NumPy and ffmpeg); it writes
+the MP4 files and `avatar.png` here and `web/src/pet/manifest.json`, then rebuild the web app.
 
-The code that plays them (web/src/pet) is part of InfraFlow AI; its behaviour follows dsh-pet and the DeepSeek Balance
-Whale Widget (<https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget>, MIT code). No image, sound or animation from
-the whale widget is used — its art is not licensed for reuse.
+The way the assistant behaves (idle cycle, drag-and-throw, sleep, snapping to the edge) follows the ideas of dsh-pet and
+the DeepSeek Balance Whale Widget (MIT code); no picture, sound or animation from either project is used.

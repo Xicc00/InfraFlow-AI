@@ -1,6 +1,7 @@
 """Sign-in and sign-out, the signed-in user's own data and password, and the public config/health endpoints."""
 import base64
 import json
+import urllib.parse
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, RedirectResponse, Response
@@ -99,9 +100,10 @@ SAML_COOKIE = "infraflow_saml"
 
 async def saml_acs(request):
     """POST from the identity provider (SAML HTTP-POST binding): the signed Response."""
-    form = await request.form()
+    raw = await request.body()                     # an urlencoded form; parsed here (no multipart library needed)
+    form = urllib.parse.parse_qs(raw[:2 * saml.MAX_RESPONSE].decode("latin-1")) if len(raw) <= 2 * saml.MAX_RESPONSE else {}
     try:
-        u = await run_in_threadpool(saml.finish, str(form.get("SAMLResponse") or ""), request.cookies.get(SAML_COOKIE) or "", _base(request),
+        u = await run_in_threadpool(saml.finish, (form.get("SAMLResponse") or [""])[0], request.cookies.get(SAML_COOKIE) or "", _base(request),
                                     request.url.scheme == "https")
     except sso.SSOError as e:
         db.audit(None, "sso_failed", "user", None, f"SAML {e.code}: {str(e)[:150]}")

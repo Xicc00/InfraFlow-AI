@@ -180,11 +180,11 @@ PLAN_ENDS = env("PLAN_ENDS")                       # YYYY-MM-DD; empty = the pil
 AI_COST_TEXT_KRW = env_int("AI_COST_TEXT_KRW", 10)      # estimated model cost per answer (the canvas: ≈ ₩10)
 AI_COST_VISION_KRW = env_int("AI_COST_VISION_KRW", 5)   # per receipt read (≈ ₩5)
 
-# --- the assistant in the corner: "flower" uses the dsh-pet animations (CC BY-NC-SA 4.0 — non-commercial only);
-# "simple" is a plain button with the same chat and tasks, for any commercial installation. ---
-ASSISTANT_CHARACTER = env("ASSISTANT_CHARACTER", "flower" if DEMO_MODE else "simple").lower()
+# --- the assistant in the corner: "flower" is Flower the paper plane (original artwork, infraflow/pet/LICENSE.md — fine for
+# paying customers); "simple" is a plain button with the same chat and tasks, for a company that prefers it. ---
+ASSISTANT_CHARACTER = env("ASSISTANT_CHARACTER", "flower").lower()
 if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists():
-    ASSISTANT_CHARACTER = "simple"                   # an image built without the artwork (PET_ART=0) shows the plain button
+    ASSISTANT_CHARACTER = "simple"                   # a copy without the animations (infraflow/pet) shows the plain button
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves

@@ -94,8 +94,8 @@ def real_installation(tmp):
     _, h = req("GET", "/api/config")
     assert h["cache-control"] == "no-store", "API answers stay out of shared caches"
     cfg = call("GET", "/api/config")
-    assert cfg["assistant"] == "simple" and not cfg["demo_mode"], cfg
-    _, h = req("GET", "/pet/avatar.png", expect=404)
+    assert cfg["assistant"] == "flower" and not cfg["demo_mode"], cfg   # the paper plane is original artwork: also for customers
+    _, h = req("GET", "/pet/avatar.png")
     print("✓ headers: strict CSP (base-uri, form-action, no plugins), COOP, CORP, Permissions-Policy, no-store on the API")
 
     # ---- cookie session + CSRF + required two-step sign-in ----
@@ -185,12 +185,12 @@ def real_installation(tmp):
     # ---- security check-up ----
     sec = call("GET", "/api/admin/security", adm)
     checks = {c["key"]: c["status"] for c in sec["checks"]}
-    assert checks["https"] == "bad" and checks["demo"] == "ok" and checks["admin_password"] == "warn" and checks["assistant"] == "ok", checks
+    assert checks["https"] == "bad" and checks["demo"] == "ok" and checks["admin_password"] == "warn" and "assistant" not in checks, checks
     assert checks["plan"] == "ok" and sec["mfa"]["required_roles"] == ["admin", "it"] and sec["mfa"]["on"] == 1, sec["mfa"]
     from infraflow import posture
     for c in sec["checks"]:
         assert c["title"] in {t[0] for t in posture.TEXTS.values()} and c["text"] in {x for t in posture.TEXTS.values() for x in t[1:]}
-    print("✓ security check-up: HTTPS, demo mode, signing key, two-step coverage, first-admin password, backups, artwork, plan")
+    print("✓ security check-up: HTTPS, demo mode, signing key, two-step coverage, first-admin password, backups, plan")
 
     # ---- request limits ----
     for _ in range(40):
@@ -211,7 +211,7 @@ def demo_installation(tmp):
     soyeon = call("POST", "/api/auth/login", data={"email": "soyeon@infraflow.demo", "password": "demo1234"})["token"]
     assert not call("GET", "/api/me", soyeon)["user"]["mfa_setup_required"]
     checks = {c["key"]: c["status"] for c in call("GET", "/api/admin/security", soyeon)["checks"]}
-    assert checks["demo"] == "warn" and checks["assistant"] == "info", checks
+    assert checks["demo"] == "warn", checks
     p = call("GET", "/api/admin/plan", soyeon)
     assert p["plan"] == "company" and p["items"]["departments"]["used"] == 5 and p["items"]["departments"]["limit"] == 10, p["items"]
     print("✓ demo: the assistant's artwork is served, demo accounts skip two-step sign-in, check-up flags demo mode, Company Package")

@@ -150,10 +150,12 @@ def unit_checks():
         assert out.returncode == 0, out.stderr[-800:]
         return out.stdout
     real, demo = brief(DEMO_MODE="false"), brief(DEMO_MODE="true")
-    for word in ("demo1234", "OUYUANHUA", "final-term", "₩300,000", "dsh-pet", "SQLite) server"):
+    for word in ("demo1234", "OUYUANHUA", "final-term", "₩300,000", "SQLite) server"):
         assert word not in real, f"a customer's assistant must not know {word!r}"
-    assert "demo1234" in demo and "OUYUANHUA" in demo and "dsh-pet" in demo and "MySQL" in real and "Auditor" in real
-    print("✓ the assistant's notes: product manual everywhere; course, demo passwords, pricing and artwork only in the demo")
+    assert "demo1234" in demo and "OUYUANHUA" in demo and "MySQL" in real and "Auditor" in real
+    assert "paper plane" in real and "paper plane" in demo and "paper plane" not in brief(DEMO_MODE="false", ASSISTANT_CHARACTER="simple")
+    print("✓ the assistant's notes: product manual everywhere; course, demo passwords and pricing only in the demo;"
+          " the paper plane's character only when it is shown")
 
 
 def mysql_reconnect():

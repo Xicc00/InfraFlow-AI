@@ -131,6 +131,15 @@ once in 10 minutes. Sign-in addresses in the log are shortened (`180.71.*.*`); d
 2 hours; the demo data is restored every night at `DEMO_RESET_HOUR` (05:00 Korean time; `-1` = never). With a cloud AI key on a
 public server, also lower `AI_DAILY_LIMIT` (e.g. 300 calls a day). For a closed classroom server you can set `DEMO_LOCKS=false`.
 
+**A copy per visitor** (`DEMO_SANDBOX`, on with `DEMO_MODE=true`): when a browser signs in for the first time it gets its own
+copy of the demo company, and everything that visitor does stays in that copy — another visitor sees the untouched demo.
+The visitor can sign in as each demo person in turn inside the same copy (the employee submits, the manager approves). On
+SQLite the copy is a file under `DATA_DIR/sandboxes/`; on MySQL a database `infraflow_d_<id>` — the grant `deploy/update.sh`
+gives the app (`infraflow\_%`) covers it. Copies are removed after `DEMO_SANDBOX_HOURS` (12) by the hourly job; at most
+`DEMO_SANDBOX_MAX` (100) exist (making one more removes the oldest), and one address starts at most `DEMO_SANDBOX_PER_HOUR`
+(20) an hour — after that it uses the shared demo, which still works. Needs `FILES_STORAGE=local`. `DEMO_SANDBOX=false`
+goes back to one shared demo.
+
 ### Policy limits
 
 **Policy limits** lists every amount the rule engine checks next to the number written in the active policy
@@ -208,12 +217,11 @@ actually counted — for billing and for the customer's value report.
 
 ### The assistant's artwork
 
-Flower's animations come from dsh-pet and are licensed **CC BY-NC-SA 4.0 — non-commercial only**. `ASSISTANT_CHARACTER=simple`
-(the default whenever `DEMO_MODE=false`) shows a plain assistant button with the same chat and tasks, and the server stops
-serving the artwork. Keep `flower` only for the course demo. `deploy/update.sh` then also builds the Docker image with
-`PET_ART=0`, so the artwork is not even inside the image a customer runs. The assistant's notes follow the same split: the
-product manual (`pet_brief.md`) everywhere, the course and demo accounts (`pet_demo.md`) only with `DEMO_MODE=true`, the
-artwork credits (`pet_character.md`) only with `flower`.
+Flower, the paper plane, is original artwork made for InfraFlow AI (`web/tools/plane_assets.py`, `infraflow/pet/LICENSE.md`)
+and can be shipped to paying customers; it is the default (`ASSISTANT_CHARACTER=flower`). A company that prefers no
+character sets `ASSISTANT_CHARACTER=simple`: a plain assistant button with the same chat and tasks, and the server stops
+serving the animations. The assistant's notes follow the same split: the product manual (`pet_brief.md`) everywhere, the
+course and demo accounts (`pet_demo.md`) only with `DEMO_MODE=true`, the character (`pet_character.md`) only with `flower`.
 
 ### Hardening the server itself
 
@@ -339,7 +347,7 @@ Use `qwen3-vl:4b` on machines with 8 GB RAM (slower, less accurate on receipts).
   backups and scheduled jobs are theirs and no longer the Admin desk's (the Admin desk keeps people, roles and policy).
   Without an active IT admin the Admin desk keeps those settings. Finance gets its own pages (policy limits to read, and Accounting setup: exchange
   rates, cost centers, corporate cards, account mapping) and the plan.
-* Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, keep `ASSISTANT_CHARACTER=simple`, set up
+* Set `PLAN` (and `PLAN_DEPARTMENTS` / `PLAN_ENDS`) to what the customer bought, choose the assistant (`ASSISTANT_CHARACTER=flower` or `simple`), set up
   two-step sign-in for every Admin (required by default), remove `ADMIN_PASSWORD` from `.env` after the first sign-in, and run
   `deploy/harden-ubuntu.sh --apply`. **Security & operations** then shows every check-up line as ok except the ones you chose.
 
@@ -369,6 +377,11 @@ Everything here is optional and off until its settings are in `.env` (all listed
    `https://<your address>/scim/v2` and that token. People are created, updated and deactivated by the directory.
 4. Without a directory: People & organisation → **Import CSV** with the columns `email, name, role, department, position
    (member / manager / head), title, cost_center, language` (Korean or Chinese headers work too).
+5. **SAML 2.0** instead of OpenID Connect (AD FS, groupware or HR suites that speak only SAML): Sign-in & chat apps → Single
+   sign-on → **SAML 2.0**. Give the provider the Entity ID, the Reply URL (ACS) and the metadata address shown there; enter
+   the provider's entity ID (Issuer), sign-in address and signing certificate → **Check the certificate** → save. The
+   provider must sign the assertion (or the response) with SHA-256 or better and must not encrypt the assertion; sign-in
+   starts from InfraFlow (IdP-initiated sign-in is refused). The NameID or an `email` attribute gives the address.
 
 ### Chat apps
 Register the addresses shown in Sign-in & chat apps → **Chat apps**, then paste each app's keys there with **Connect** (stored

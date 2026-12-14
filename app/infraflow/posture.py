@@ -17,7 +17,6 @@ TEXTS = {
     "backups": ("Backups", "The last backup is {hours} h old.", "No backup in the last 30 hours. Check BACKUPS=true and Security & operations → Backups, and copy backups off the server regularly."),
     "offsite": ("Off-site backups", "An encrypted copy went to {target} {hours} h ago.", "Backups stay on this server only: a lost disk or server takes them along. Set BACKUP_REMOTE_* and BACKUP_ENCRYPTION_KEY (docs/DEPLOY.md, Backups)."),
     "smtp": ("E-mail", "Notification e-mails are sent encrypted ({mode}).", "Notification e-mails are sent without encryption (SMTP_SECURITY=none). Use starttls or ssl."),
-    "assistant": ("Assistant artwork", "The assistant uses the plain button (no third-party artwork).", "The assistant's animations are licensed for non-commercial use only (CC BY-NC-SA 4.0). Set ASSISTANT_CHARACTER=simple for a paying customer."),
     "plan": ("Plan", "{name}: within its limits.", "{name}: a limit is reached or the plan has ended — see Plan & usage."),
     "audit": ("Audit log", "{rows} entries, hash chain intact; changes and deletions are refused by the database.",
               "The audit log's hash chain is broken at entry #{id}, or the database refuses the append-only guard ({error}). Compare with an off-site backup."),
@@ -70,7 +69,6 @@ def checklist(request=None):
                      target=off["target"] or "—", hours=round(off_age) if off_age is not None else "—"))
     if config.SMTP_HOST:
         out.append(_item("smtp", "bad" if config.SMTP_SECURITY == "none" else "ok", mode=config.SMTP_SECURITY))
-    out.append(_item("assistant", "ok" if config.ASSISTANT_CHARACTER != "flower" else ("info" if config.DEMO_MODE else "bad")))
     from . import license, tenancy
     lic = license.current()
     if lic["key"]:

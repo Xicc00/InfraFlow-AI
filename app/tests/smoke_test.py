@@ -157,7 +157,7 @@ def main():
         assert "250 USD" in pol["reply"] and pol["sources"][0]["ref"] == "§5", pol
         call("POST", "/api/pet/chat", emp, {"message": "  "}, expect=400)
         with urllib.request.urlopen(BASE + "/pet/idle.mp4") as r:
-            assert r.headers["content-type"] == "video/mp4" and "max-age" in r.headers["cache-control"] and len(r.read()) > 50000
+            assert r.headers["content-type"] == "video/mp4" and "max-age" in r.headers["cache-control"] and len(r.read()) > 10000
             assert "media-src 'self' blob:" in r.headers["content-security-policy"]
         print("✓ assistant: tasks, trips on a four-step line and suggestions per role; offline chat (Chinese greeting, tasks, policy quote); animations served\nALL SMOKE TESTS PASSED")
     finally:

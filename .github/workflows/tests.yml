@@ -63,6 +63,8 @@ jobs:
         run: python tests/storage_test.py
       - name: Roles (IT administrator, Admin desk, Finance)
         run: python tests/roles_test.py
+      - name: Who may call what (every route × every role, one person's records stay theirs)
+        run: python tests/access_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -124,8 +126,34 @@ jobs:
         run: python tests/storage_test.py
       - name: Roles (MySQL)
         run: python tests/roles_test.py
+      - name: Who may call what (MySQL)
+        run: python tests/access_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
+
+  security:           # known vulnerabilities in the pinned packages, and a static scan of the server code
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install pip-audit bandit
+      - name: Python packages have no known vulnerabilities (PyPI advisory database / OSV)
+        run: pip-audit -r requirements.txt --progress-spinner off
+      - name: Web packages have no known high or critical vulnerabilities (npm advisories)
+        working-directory: app/web
+        run: |
+          npm install --no-fund --package-lock-only
+          npm audit --audit-level=high
+      - name: Static scan of the server code (bandit; medium and high findings fail, each accepted one is marked with its reason)
+        run: bandit -r infraflow -c bandit.yaml --severity-level medium --confidence-level medium
 
   web:
     runs-on: ubuntu-latest

@@ -164,7 +164,7 @@ async def toss_page(request):
     if not _in_tenant():
         return NOT_FOUND()
     data = auth.user_from_token(bearer(request)) if bearer(request) else None
-    if not data or data["role"] != "admin" or "toss" not in billing.providers():
+    if not data or data["role"] not in auth.BILLING or "toss" not in billing.providers():     # the same people as /toss/start
         return RedirectResponse("/#/plan", 302)
     row = control.record(tenancy.current().slug, fresh=True)
     plan_key, n = billing._wanted(row)

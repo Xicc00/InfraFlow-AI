@@ -317,6 +317,7 @@ async def expense_csat(request, user):
     b = await body(request)
     if b.get("csat") not in ("sat", "neu", "unsat"):
         raise HTTPError(400, "Invalid rating.")
+    must(db.q1("SELECT id FROM expenses WHERE id=? AND user_id=?", pid(request), user["id"]))   # someone else's: 404, not a silent "ok"
     db.ex("UPDATE checks_log SET csat=? WHERE expense_id=? AND user_id=?", b["csat"], pid(request), user["id"])
     return {"ok": True}
 

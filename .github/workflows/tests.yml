@@ -148,11 +148,13 @@ jobs:
       - name: Python packages have no known vulnerabilities (PyPI advisory database / OSV)
         run: pip-audit -r requirements.txt --progress-spinner off
       - name: Web packages have no known high or critical vulnerabilities (npm advisories)
+        if: ${{ !cancelled() }}
         working-directory: app/web
         run: |
           npm install --no-fund --package-lock-only
           npm audit --audit-level=high
       - name: Static scan of the server code (bandit; medium and high findings fail, each accepted one is marked with its reason)
+        if: ${{ !cancelled() }}
         run: bandit -r infraflow -c bandit.yaml --severity-level medium --confidence-level medium
 
   web:

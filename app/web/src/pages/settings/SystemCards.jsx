@@ -211,6 +211,7 @@ export function NotificationsCard({ admin }) {
 const JOB = { backup: "Database backup", approvals: "Approval reminders & escalation (§3.1)", exchange_rates: "ECB exchange rates (§9.2)",
   advances: "Unsettled travel advances (§14.4)", retention: "Delete data past its retention period", email_retry: "Retry failed e-mails",
   demo_reset: "Restore the demo data (public demo)", demo_uploads: "Remove visitors' uploads after 2 h (public demo)",
+  demo_sandboxes: "Remove visitors' own demo copies after 12 h (public demo)",
   health: "Health checks and alerts" };
 
 /* §1.3: business days skip Korean public holidays — the approval clock, card checks and payday use this calendar. */

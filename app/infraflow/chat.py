@@ -33,7 +33,7 @@ import urllib.request
 
 import jwt
 
-from . import ai, config, db, i18n, kb, services, tenancy
+from . import ai, config, db, i18n, kb, net, services, tenancy
 
 log = logging.getLogger("infraflow.chat")
 
@@ -133,7 +133,7 @@ def _http(url, data=None, headers=None, method=None, form=False):
     body = None if data is None else (urllib.parse.urlencode(data).encode() if form else json.dumps(data, ensure_ascii=False).encode())
     h = {"Content-Type": "application/x-www-form-urlencoded" if form else "application/json; charset=utf-8", **(headers or {})}
     req = urllib.request.Request(url, data=body, headers=h, method=method or ("POST" if data is not None else "GET"))
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with net.urlopen(req, timeout=15) as r:
         raw = r.read()
     return json.loads(raw) if raw[:1] in (b"{", b"[") else {}
 
@@ -407,7 +407,7 @@ def teams_install(email: str) -> str:
                                  data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {teams_token(GRAPH_SCOPE)}"})
     try:
-        with urllib.request.urlopen(req, timeout=20):
+        with net.urlopen(req, timeout=20):
             return "installed"
     except urllib.error.HTTPError as e:
         if e.code == 409:
@@ -501,7 +501,7 @@ def teams_handle(activity):
         else:
             mime = "image/png" if name.endswith(".png") else "image/jpeg"
         req = urllib.request.Request(url, headers={"Authorization": f"Bearer {teams_token()}"} if "botframework" in url or "trafficmanager" in url else {})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             raw = r.read(12_000_000)
         rec = receipt(f"data:{mime};base64," + base64.b64encode(raw).decode(), full_user(u))
         f2 = rec["fields"]
@@ -658,7 +658,7 @@ def naverworks_handle(ev):
         url = (f"{config.NAVERWORKS_API_URL.rstrip('/')}/bots/{urllib.parse.quote(str(setting('naverworks', 'bot_id')), safe='')}"
                f"/attachments/{urllib.parse.quote(content['fileId'], safe='')}")
         req = urllib.request.Request(url, headers={"Authorization": f"Bearer {naverworks_token()}"})
-        with urllib.request.urlopen(req, timeout=20) as r:              # answered with a redirect to the file: followed
+        with net.urlopen(req, timeout=20) as r:              # answered with a redirect to the file: followed
             raw = r.read(12_000_000)
         from .api.receipts import image_kind
         kind = "pdf" if raw.startswith(b"%PDF") else image_kind(raw)

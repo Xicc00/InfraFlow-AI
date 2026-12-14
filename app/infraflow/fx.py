@@ -11,9 +11,8 @@ import json
 import logging
 import threading
 import time
-import urllib.request
 
-from . import config, db
+from . import config, db, net
 
 log = logging.getLogger("infraflow.fx")
 
@@ -118,7 +117,7 @@ def update_from_ecb(day=None):
     """Daily ECB reference rates via Frankfurter (base KRW → KRW per unit). Returns the number of currencies stored."""
     path = "latest" if not day else str(day)
     url = f"{config.FX_URL.rstrip('/')}/{path}?from=KRW"
-    with urllib.request.urlopen(url, timeout=10) as r:
+    with net.urlopen(url, timeout=10) as r:
         data = json.loads(r.read())
     rates, when = {}, data.get("date") or str(db.today())
     if isinstance(data.get("rates"), dict):                      # v1: {"base":"KRW","date":"…","rates":{"USD":0.00068,…}}

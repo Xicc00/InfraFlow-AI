@@ -14,7 +14,7 @@ import logging
 import re
 import urllib.request
 
-from . import config, db
+from . import config, db, net
 
 log = logging.getLogger("infraflow.biz")
 W = (1, 3, 7, 1, 3, 7, 1, 3, 5)
@@ -53,7 +53,7 @@ def status(bno):
     url = f"{config.NTS_API_URL}?serviceKey={urllib.request.quote(config.NTS_API_KEY, safe='%')}&returnType=JSON"
     req = urllib.request.Request(url, data=json.dumps({"b_no": [d]}).encode(), headers={"Content-Type": "application/json", "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with net.urlopen(req, timeout=5) as r:
             data = (json.loads(r.read()).get("data") or [{}])[0]
     except Exception as e:  # noqa: BLE001 — the tax office being slow never blocks a receipt
         log.warning("NTS status for %s failed: %s", d, e)

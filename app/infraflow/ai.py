@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import ai_cloud, config, db, redact
+from . import ai_cloud, config, db, net, redact
 
 log = logging.getLogger("infraflow.ai")
 
@@ -176,7 +176,7 @@ def _post(url, body, headers, data=None):
                                  headers={"Content-Type": "application/json", **headers})
     timeout = _timeout()                                    # the whole call (fallback models included) has a budget
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             d = json.loads(r.read().decode())
             _count(d)
             return d
@@ -370,7 +370,7 @@ def _sse(url, body, headers):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json",
                                                                                "Accept": "text/event-stream", **headers})
     try:
-        r = urllib.request.urlopen(req, timeout=_timeout())
+        r = net.urlopen(req, timeout=_timeout())
     except urllib.error.HTTPError as e:
         raise _http_error(e)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -481,7 +481,7 @@ def _stream_bedrock(prompt, max_tokens):
     headers = {**ai_cloud.bedrock_signed(url, data), "Accept": "application/vnd.amazon.eventstream"}
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **headers})
     try:
-        r = urllib.request.urlopen(req, timeout=_timeout())
+        r = net.urlopen(req, timeout=_timeout())
     except urllib.error.HTTPError as e:
         raise _http_error(e)
     except (urllib.error.URLError, TimeoutError, OSError) as e:

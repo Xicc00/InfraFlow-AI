@@ -36,7 +36,6 @@ RAW = {
     "/api/health": "public status; the details need HEALTH_TOKEN",
     "/api/auth/sso/start": "starts the single sign-on redirect (state, PKCE, nonce)",
     "/api/auth/sso/callback": "single sign-on: state, PKCE, nonce and the provider's signed ID token",
-    "/api/auth/saml/start": "starts the SAML redirect (a stored request ID)",
     "/api/auth/saml/acs": "SAML: the provider's signature, audience, recipient, times and the stored request ID",
     "/api/auth/saml/metadata": "public SAML service-provider metadata (no secrets)",
     "/api/samples/{key}.jpg": "the public demo's sample receipts (fictional pictures)",
@@ -128,7 +127,7 @@ def inventory(table):
             assert not unknown, (path, unknown)
             n_roles += len(methods)
     stale = set(RAW) - {p for _, p, r in table if r is None}
-    assert not stale - {"/api/auth/saml/start", "/api/auth/saml/acs", "/api/auth/saml/metadata", "/api/demo/start"}, stale
+    assert not stale, f"listed in RAW but not a route any more: {stale}"
     print(f"✓ inventory: {n_roles} role-limited route methods, {n_public} reviewed public ones, {n_raw} reviewed routes that check"
           " their caller themselves — no unreviewed route")
 

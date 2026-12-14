@@ -20,9 +20,9 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET                # the bucket's XML answers: no entities, no external references
 
-from . import config, tenancy
+from . import config, net, tenancy
 
 log = logging.getLogger("infraflow.storage")
 MAGIC = b"IFF1"                       # an encrypted file: MAGIC + 12-byte nonce + AES-GCM ciphertext
@@ -92,7 +92,7 @@ def _s3(method: str, url: str, body: bytes = b"", headers=None):
     h.pop("host", None)
     req = urllib.request.Request(url, data=body if method in ("PUT", "POST") else None, method=method, headers=h)
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with net.urlopen(req, timeout=60) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         if e.code == 404:

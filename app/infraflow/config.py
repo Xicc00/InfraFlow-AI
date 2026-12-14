@@ -64,6 +64,12 @@ DEMO_LOCKS = env_bool("DEMO_LOCKS", DEMO_MODE)
 # Public demo: the demo data is restored every night at this hour (Korean time); -1 = never
 DEMO_RESET_HOUR = env_int("DEMO_RESET_HOUR", 5)
 DEMO_PASSWORD = env("DEMO_PASSWORD", "demo1234")
+# Public demo: each browser works in a copy of the demo company of its own (sandbox.py), removed after DEMO_SANDBOX_HOURS;
+# at most DEMO_SANDBOX_MAX copies (the oldest goes first), DEMO_SANDBOX_PER_HOUR new ones per address an hour
+DEMO_SANDBOX = env_bool("DEMO_SANDBOX", DEMO_MODE)
+DEMO_SANDBOX_HOURS = env_int("DEMO_SANDBOX_HOURS", 12)
+DEMO_SANDBOX_MAX = max(1, env_int("DEMO_SANDBOX_MAX", 100))
+DEMO_SANDBOX_PER_HOUR = env_int("DEMO_SANDBOX_PER_HOUR", 20)
 ADMIN_EMAIL = env("ADMIN_EMAIL").lower()        # first admin for a real (non-demo) installation
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
 TZ_OFFSET_HOURS = env_int("TZ_OFFSET_HOURS", 9)  # Korea Standard Time

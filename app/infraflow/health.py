@@ -22,7 +22,7 @@ import shutil
 import time
 import urllib.request
 
-from . import backup, config, db
+from . import backup, config, db, net
 
 log = logging.getLogger("infraflow.health")
 
@@ -123,7 +123,7 @@ def _webhook_payload(url, problems, recovered):
 def post_webhook(url, payload):
     req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": f"InfraFlow-AI/{config.VERSION}"})
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with net.urlopen(req, timeout=10) as r:
         return r.status
 
 

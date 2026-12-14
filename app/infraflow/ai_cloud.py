@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from . import config
+from . import config, net
 
 # --------------------------------------------------------------------------------------------------- Azure OpenAI
 def azure_url() -> str:
@@ -70,7 +70,7 @@ def vertex_token() -> str:
     else:
         req = urllib.request.Request("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
                                      headers={"Metadata-Flavor": "Google"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with net.urlopen(req, timeout=15) as r:
         d = json.loads(r.read())
     _token.update(value=d["access_token"], exp=time.time() + int(d.get("expires_in") or 3600))
     return _token["value"]

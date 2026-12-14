@@ -7,7 +7,7 @@ import urllib.request
 
 from starlette.responses import JSONResponse, Response
 
-from .. import auth, chat, config, i18n, tenancy
+from .. import auth, chat, config, i18n, net, tenancy
 from .common import R
 
 
@@ -29,7 +29,7 @@ def _slack_ok(request, body):
 
 def _post_json(url, data):
     req = urllib.request.Request(url, data=json.dumps(data, ensure_ascii=False).encode(), headers={"Content-Type": "application/json"})
-    urllib.request.urlopen(req, timeout=15).read()
+    net.urlopen(req, timeout=15).read()
 
 
 async def slack_command(request):
@@ -86,7 +86,7 @@ def _slack_event(ev):
         f = files[0]
         req = urllib.request.Request(f["url_private_download"] if f.get("url_private_download") else f["url_private"],
                                      headers={"Authorization": f"Bearer {chat.setting('slack', 'bot_token')}"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with net.urlopen(req, timeout=20) as r:
             raw = r.read(12_000_000)
         rec = chat.receipt(f"data:{f['mimetype']};base64," + base64.b64encode(raw).decode(), chat.full_user(u))
         fl = rec["fields"]

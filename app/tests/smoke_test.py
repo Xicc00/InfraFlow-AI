@@ -2,6 +2,7 @@
 
     cd app && python tests/smoke_test.py          (uses the offline AI mode, no API key needed)
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -156,10 +157,17 @@ def main():
         pol = call("POST", "/api/pet/chat", emp, {"message": "What is the hotel limit in Tokyo?"})
         assert "250 USD" in pol["reply"] and pol["sources"][0]["ref"] == "§5", pol
         call("POST", "/api/pet/chat", emp, {"message": "  "}, expect=400)
-        with urllib.request.urlopen(BASE + "/pet/idle.mp4") as r:
-            assert r.headers["content-type"] == "video/mp4" and "max-age" in r.headers["cache-control"] and len(r.read()) > 10000
+        manifest = json.loads((APP / "web" / "src" / "pet" / "manifest.json").read_text())
+        for name, a in manifest["anims"].items():                     # every animation the app asks for, under its fingerprint
+            assert (APP / "infraflow" / "pet" / f"{name}.mp4").is_file(), name
+            assert hashlib.sha1((APP / "infraflow" / "pet" / f"{name}.mp4").read_bytes()).hexdigest()[:10] == a["v"], f"{name}: manifest is stale"
+        with urllib.request.urlopen(BASE + f"/pet/idle.mp4?v={manifest['anims']['idle']['v']}") as r:
+            assert r.headers["content-type"] == "video/mp4" and "immutable" in r.headers["cache-control"] and len(r.read()) > 10000
             assert "media-src 'self' blob:" in r.headers["content-security-policy"]
-        print("✓ assistant: tasks, trips on a four-step line and suggestions per role; offline chat (Chinese greeting, tasks, policy quote); animations served\nALL SMOKE TESTS PASSED")
+        with urllib.request.urlopen(BASE + "/pet/idle.mp4") as r:       # an old address: the browser checks back every time
+            assert r.headers["cache-control"] == "no-cache", r.headers["cache-control"]
+        print("✓ assistant: tasks, trips on a four-step line and suggestions per role; offline chat (Chinese greeting, tasks, policy quote);"
+              " animations served under their fingerprints, so no browser keeps an older picture\nALL SMOKE TESTS PASSED")
     finally:
         srv.terminate()
         srv.wait(5)

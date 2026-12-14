@@ -7,135 +7,169 @@
  "anims": {
   "idle": {
    "role": "idle",
-   "sec": 6.0
+   "sec": 6.0,
+   "v": "1648820250"
   },
   "look-around": {
    "role": "turn",
-   "sec": 3.583
+   "sec": 3.583,
+   "v": "2dcf988474"
   },
   "dragged": {
    "role": "drag",
-   "sec": 2.0
+   "sec": 2.0,
+   "v": "667167832f"
   },
   "click-hop": {
    "role": "click",
-   "sec": 1.583
+   "sec": 1.583,
+   "v": "00568fd60c"
   },
   "click-wave": {
    "role": "click",
-   "sec": 2.0
+   "sec": 2.0,
+   "v": "6bed03d4a0"
   },
   "click-giggle": {
    "role": "click",
-   "sec": 2.0
+   "sec": 2.0,
+   "v": "f860f2adb5"
   },
   "click-shy": {
    "role": "click",
-   "sec": 2.0
+   "sec": 2.0,
+   "v": "485c6d0f02"
   },
   "bump-dizzy": {
    "role": "impact",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "345a64072d"
   },
   "glide": {
    "role": "move",
-   "sec": 3.792
+   "sec": 3.792,
+   "v": "850c524ae6"
   },
   "hop-along": {
    "role": "move",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "007ca1177d"
   },
   "swoop": {
    "role": "move",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "88233005dd"
   },
   "thinking": {
    "role": "work",
-   "sec": 3.583
+   "sec": 3.583,
+   "v": "e1f22018c6"
   },
   "busy": {
    "role": "work",
-   "sec": 3.792
+   "sec": 3.792,
+   "v": "2b5432fcc0"
   },
   "filing": {
    "role": "work",
-   "sec": 4.208
+   "sec": 4.208,
+   "v": "0ca4ab280c"
   },
   "waiting": {
    "role": "work",
-   "sec": 3.583
+   "sec": 3.583,
+   "v": "ab2157c47c"
   },
   "celebrate": {
    "role": "work",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "adacc58990"
   },
   "sigh": {
    "role": "work",
-   "sec": 2.583
+   "sec": 2.583,
+   "v": "915ddb7ec1"
   },
   "chat-screen": {
    "role": "whisper",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "d00ca3b91f"
   },
   "chat-daydream": {
    "role": "whisper",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "979310f812"
   },
   "sleep-start": {
    "role": "sleep",
-   "sec": 2.417
+   "sec": 2.417,
+   "v": "dc464fdf8c"
   },
   "sleep-loop": {
    "role": "sleep",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "f609956f26"
   },
   "sleep-end": {
    "role": "sleep",
-   "sec": 2.417
+   "sec": 2.417,
+   "v": "c720f783ba"
   },
   "bow": {
    "role": "greet",
-   "sec": 2.417
+   "sec": 2.417,
+   "v": "874ebc8a83"
   },
   "twirl": {
    "role": "small",
-   "sec": 2.0
+   "sec": 2.0,
+   "v": "a88d000ba7"
   },
   "stretch": {
    "role": "small",
-   "sec": 2.583
+   "sec": 2.583,
+   "v": "09ea9a4b22"
   },
   "yawn": {
    "role": "small",
-   "sec": 2.583
+   "sec": 2.583,
+   "v": "b2eab5fcd3"
   },
   "notes": {
    "role": "small",
-   "sec": 3.0
+   "sec": 3.0,
+   "v": "eab564ff8d"
   },
   "startled": {
    "role": "small",
-   "sec": 1.792
+   "sec": 1.792,
+   "v": "2fd224f15f"
   },
   "loop-the-loop": {
    "role": "play",
-   "sec": 2.792
+   "sec": 2.792,
+   "v": "8319d60597"
   },
   "heart-trail": {
    "role": "play",
-   "sec": 3.792
+   "sec": 3.792,
+   "v": "18c4be1583"
   },
   "bloom": {
    "role": "play",
-   "sec": 3.208
+   "sec": 3.208,
+   "v": "633f757f8e"
   },
   "coffee": {
    "role": "snack",
-   "sec": 3.583
+   "sec": 3.583,
+   "v": "23ed3eefbb"
   },
   "snow": {
    "role": "winter",
-   "sec": 3.583
+   "sec": 3.583,
+   "v": "6e907d094b"
   }
- }
+ },
+ "avatar": "7125e3e78c"
 }

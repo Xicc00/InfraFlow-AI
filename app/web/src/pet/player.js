@@ -3,11 +3,12 @@
    (WebGL; a 2D-canvas fallback where WebGL is off). Two <video> elements take turns, so the next animation is already
    playing before it replaces the current one — no blank frame between clips. Files are fetched once into blob URLs
    (no byte-range requests needed, which Safari would otherwise require for video). */
+import { animUrl } from "./anims.js";
 
 const cache = new Map();          // name → Promise<blob URL>
 export function load(name) {
   if (!cache.has(name)) {
-    cache.set(name, fetch(`/pet/${name}.mp4`).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+    cache.set(name, fetch(animUrl(name)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
       .then((b) => URL.createObjectURL(b)).catch((e) => { cache.delete(name); throw e; }));
   }
   return cache.get(name);

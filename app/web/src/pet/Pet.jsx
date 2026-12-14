@@ -10,7 +10,7 @@ import { getLang, t } from "../i18n.js";
 import { api, go } from "../lib.jsx";
 import PetEngine from "./engine.js";
 import PetPanel from "./PetPanel.jsx";
-import { BODY_L, BODY_R, BODY_T, FEET, VH, VW } from "./anims.js";
+import { AVATAR, BODY_L, BODY_R, BODY_T, FEET, VH, VW } from "./anims.js";
 import { load } from "./player.js";
 import { fill, HELLO, LINES, PAGE_TIP, PET_NAME, SUGGEST } from "./texts.js";
 
@@ -253,7 +253,7 @@ function Flower({ user, page = "home", aiOn = false }) {
 
   if (prefs.hidden) {
     return <button className="pet-restore" onClick={() => setPrefs({ hidden: false })} title={t("Show {pet}", { pet: name })} aria-label={t("Show {pet}", { pet: name })}>
-      <img src="/pet/avatar.png" alt="" /></button>;
+      <img src={AVATAR} alt="" /></button>;
   }
 
   const k = SIZES[prefs.size] || SIZES.m, W = VW * k, H = VH * k;

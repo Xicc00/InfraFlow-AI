@@ -8,6 +8,7 @@ Format ("stacked alpha", as web/src/pet/player.js plays it): an H.264 MP4 twice 
 transparency below — drawn into one transparent WebGL canvas, in every browser including Safari/iOS.
 The plane faces left (the app mirrors it); it hovers above a ground line at FEET of the picture height.
 """
+import hashlib
 import json
 import math
 import pathlib
@@ -706,11 +707,15 @@ def main():
     only = [a for a in sys.argv[1:] if not a.startswith("-")]
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = {"size": [W, H], "fps": FPS, "anims": {}}
+    version = lambda f: hashlib.sha1((OUT / f).read_bytes()).hexdigest()[:10]      # noqa: E731
     for name, (role, sec, fn) in CLIPS.items():
         if not only or name in only:
             encode(name, fn, sec)
-        manifest["anims"][name] = {"role": role, "sec": round(round(sec * FPS) / FPS, 3)}
+        # v: the file's own fingerprint, in its address (/pet/idle.mp4?v=…) — a browser that kept an older picture under
+        # the same name (a week's cache) fetches the new one at once
+        manifest["anims"][name] = {"role": role, "sec": round(round(sec * FPS) / FPS, 3), "v": version(f"{name}.mp4")}
     avatar()
+    manifest["avatar"] = version("avatar.png")
     (WEB / "src" / "pet" / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(CLIPS)} animations → {OUT}")
 

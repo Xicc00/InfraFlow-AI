@@ -6,7 +6,7 @@ import { LuSend, LuX, LuEllipsis, LuArrowRight, LuMessageCircle, LuListChecks, L
 import { t } from "../i18n.js";
 import { api, go } from "../lib.jsx";
 import { CHIPS, fill, JOURNEY, PET_NAME, STAGES, SUGGEST, TILE, TILES_BY_ROLE } from "./texts.js";
-import { BODY_L, BODY_R, BODY_T } from "./anims.js";
+import { AVATAR, BODY_L, BODY_R, BODY_T } from "./anims.js";
 
 /* ---------------- chat store (module level, so a reply that arrives after the window closed is kept) ---------------- */
 const store = { uid: null, msgs: [], pending: false, subs: new Set(), seen: new Set() };
@@ -163,7 +163,7 @@ export default function PetPanel({ tab, setTab, onClose, user, page, aiOn, statu
   return (
     <div className="pet-panel" role="dialog" aria-label={t("Chat with {pet}", { pet: PET_NAME })} style={style} ref={box}>
       <header>
-        {simple ? <span className="pet-av plain" aria-hidden="true"><LuBot /></span> : <img src="/pet/avatar.png" alt="" className="pet-av" />}
+        {simple ? <span className="pet-av plain" aria-hidden="true"><LuBot /></span> : <img src={AVATAR} alt="" className="pet-av" />}
         <div className="pet-who"><b>{PET_NAME}</b><small><i className={aiOn ? "on" : "off"} />{aiOn ? t("InfraFlow assistant") : t("AI offline")}</small></div>
         <div className="pet-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "chat"} className={tab === "chat" ? "on" : ""} onClick={() => setTab("chat")}><LuMessageCircle /><span>{t("Chat")}</span></button>

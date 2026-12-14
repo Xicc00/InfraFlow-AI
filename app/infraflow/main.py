@@ -168,7 +168,11 @@ class SecurityHeaders:
                     h.append((b"cache-control", b"no-cache"))
                 elif HASHED.match(path):                # app-<hash>.js / style-<hash>.css never change under the same name
                     h.append((b"cache-control", b"public, max-age=31536000, immutable"))
-                elif path.startswith(("/fonts/", "/pet/")):     # fonts and the assistant's animations
+                elif path.startswith("/pet/") and b"v=" in scope.get("query_string", b""):
+                    h.append((b"cache-control", b"public, max-age=31536000, immutable"))   # the address names the file's version
+                elif path.startswith("/pet/"):                  # an address without the version: check with the server each time
+                    h.append((b"cache-control", b"no-cache"))
+                elif path.startswith("/fonts/"):
                     h.append((b"cache-control", b"public, max-age=604800"))
             await send(msg)
         await self.app(scope, receive, send_wrap)

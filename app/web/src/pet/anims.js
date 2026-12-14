@@ -3,6 +3,9 @@
 import manifest from "./manifest.json";
 
 export const ANIMS = manifest.anims;
+// each file's fingerprint is part of its address, so a browser never shows an older picture it kept under the same name
+export const animUrl = (name) => `/pet/${name}.mp4?v=${ANIMS[name]?.v || ""}`;
+export const AVATAR = `/pet/avatar.png?v=${manifest.avatar || ""}`;
 export const [VW, VH] = manifest.size;          // 336 × 264 picture
 export const FEET = 0.94, BODY_L = 0.22, BODY_R = 0.78, BODY_T = 0.38;   // the paper plane: x 76–262, top 102, shadow 248
 

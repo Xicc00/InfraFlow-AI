@@ -19,7 +19,7 @@ COPY infraflow /code/infraflow
 
 # 3. The image that runs
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data \
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data WEB_CONCURRENCY=2 \
     FORWARDED_ALLOW_IPS="127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 # ↑ uvicorn trusts X-Forwarded-For only from these addresses (Caddy on the Docker network), so callers cannot fake their IP
 WORKDIR /app
@@ -31,6 +31,7 @@ RUN useradd --system --uid 10001 app && mkdir -p /data && chown app /data
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
-# WEB_CONCURRENCY worker processes (default 1). With more than one, counters and cooldowns live in the database, or in
-# Redis with REDIS_URL (docker compose --profile scale); the scheduled jobs still run in one process only.
-CMD ["sh", "-c", "exec uvicorn infraflow.main:app --host 0.0.0.0 --port 8000 --proxy-headers --workers ${WEB_CONCURRENCY:-1}"]
+# infraflow/serve.py: WEB_CONCURRENCY worker processes (2). A worker that dies, stops answering, gets stuck (watchdog.py)
+# or grows too big is replaced while the other serves; counters and cooldowns live in the database, or in Redis with
+# REDIS_URL (docker compose --profile scale); the scheduled jobs run in one process only.
+CMD ["python", "-m", "infraflow.serve"]

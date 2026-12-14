@@ -73,6 +73,10 @@ jobs:
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in, signed by the JDK's XML-signature implementation, and the attacks it must refuse
         run: python tests/saml_test.py
+      - name: Workers stuck or worn out are replaced, no request lost
+        run: python tests/stability_test.py
+      - name: Load (SQLite, two workers)
+        run: python tests/load_test.py
       - name: Browser flow
         run: |
           python -m playwright install --with-deps chromium
@@ -144,6 +148,10 @@ jobs:
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in (MySQL)
         run: python tests/saml_test.py
+      - name: Workers stuck or worn out are replaced (MySQL)
+        run: python tests/stability_test.py
+      - name: Load (MySQL, two workers)
+        run: python tests/load_test.py
       - name: Knowledge base and retrieval (MySQL)
         run: python tests/kb_test.py
 

@@ -13,12 +13,13 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import config, control, db, fx, jobs, sandbox, seed, tenancy
+from . import config, control, db, fx, jobs, sandbox, seed, serve, tenancy, watchdog
 from .api import (account, accounting, admin, ask, bots, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
                   tickets, trips)
 from .config import COMPANY, STATIC_DIR  # noqa: F401
 
 log = logging.getLogger("infraflow")
+serve.drain_first()                                   # a stopping worker answers the requests already on their way
 
 
 async def well_known(request):
@@ -187,6 +188,7 @@ async def lifespan(app):
         log.info("InfraFlow AI %s · several companies on *.%s · %s registered · database schema v%s", config.VERSION, config.BASE_DOMAIN,
                  len(control.tenants()), db.SCHEMA_VERSION)
         task = asyncio.create_task(jobs.scheduler())
+        watchdog.start()
         yield
         task.cancel()
         return
@@ -201,9 +203,11 @@ async def lifespan(app):
     log.info("InfraFlow AI %s · database schema v%s · demo mode %s · %s worker(s), shared state: %s", config.VERSION, db.version(),
              config.DEMO_MODE, config.WORKERS, shared.backend())
     task = asyncio.create_task(jobs.scheduler())
+    watchdog.start()
     yield
     task.cancel()
 
 
 app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, minimum_size=800), Middleware(SecurityHeaders),
-                                                               Middleware(TenantMiddleware), Middleware(SandboxMiddleware)])
+                                                               Middleware(TenantMiddleware), Middleware(SandboxMiddleware),
+                                                               Middleware(watchdog.CountRequests)])

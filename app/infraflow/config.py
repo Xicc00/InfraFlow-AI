@@ -281,7 +281,16 @@ FILES_S3_PATH_STYLE = env_bool("FILES_S3_PATH_STYLE", False)
 FILES_ENCRYPTION_KEY = env("FILES_ENCRYPTION_KEY")          # optional: AES-256-GCM before a file goes to the bucket
 
 # ---- v1.7: several workers / servers
-WORKERS = max(1, env_int("WEB_CONCURRENCY", 1))            # uvicorn worker processes (Dockerfile); >1 → shared state in the DB or Redis
+WORKERS = max(1, env_int("WEB_CONCURRENCY", 1))            # uvicorn worker processes (serve.py; Docker: 2); >1 → shared state in the DB or Redis
+# Each worker watches itself (watchdog.py): a stuck event loop or thread pool → it exits and a fresh one starts; above the
+# memory limit it finishes its requests and leaves. serve.py also renews a worker after WORKER_MAX_REQUESTS requests.
+WATCHDOG = env_bool("WATCHDOG", True)
+WATCHDOG_LOOP_SEC = max(5, env_int("WATCHDOG_LOOP_SEC", 30))
+WATCHDOG_POOL_SEC = max(10, env_int("WATCHDOG_POOL_SEC", 120))
+WATCHDOG_CHECK_SEC = max(0.2, float(env("WATCHDOG_CHECK_SEC") or 5))
+WORKER_MAX_MEMORY_MB = env_int("WORKER_MAX_MEMORY_MB", 768)  # 0 = no limit
+WORKER_MAX_REQUESTS = env_int("WORKER_MAX_REQUESTS", 50000)  # 0 = never; only with several workers
+WORKER_RENEW_GAP_SEC = max(1, env_int("WORKER_RENEW_GAP_SEC", 30))   # one worker renewed at a time, this far apart
 REDIS_URL = env("REDIS_URL")                                # redis://:password@redis:6379/0 — counters, cooldowns, the scheduler lease
 SHARED_STATE = env("SHARED_STATE").lower()                  # db: use the database even with one worker (several app servers)
 SCHEDULER_DELAY = env_int("SCHEDULER_DELAY", 30)            # seconds after start before the first scheduled job

@@ -413,7 +413,13 @@ encrypted; secrets are never shown again). `.env` works too for a single company
   downloaded beside the payroll files (Korean columns for Douzone / WEHAGO, SAP Business One, or generic).
 
 ### Several workers, Redis, alerts, seals
-* `WEB_CONCURRENCY=2` (or more) runs several workers; counters move into the database by themselves. For more speed set
+* The image starts **two workers** (`python -m infraflow.serve`, `WEB_CONCURRENCY=2`; more on a bigger server, `1` on a
+  very small one); counters move into the database by themselves. A worker that dies or stops answering is replaced by
+  uvicorn; one whose event loop is stuck for `WATCHDOG_LOOP_SEC` (30) or whose thread pool is full for `WATCHDOG_POOL_SEC`
+  (120) ends itself — its stacks are in `docker compose logs app`, search for "is stuck" — and is replaced. Each worker is
+  renewed after `WORKER_MAX_REQUESTS` (50,000) requests or above `WORKER_MAX_MEMORY_MB` (768), one at a time, while the
+  other serves. With a single worker a stuck worker ends the container and Docker restarts it (a few seconds' gap).
+* For more speed set
   `REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0`: `deploy/update.sh` then starts the bundled Redis with the app (on its
   first run it creates `REDIS_PASSWORD` in `.env` and asks you to copy it into `REDIS_URL`).
 * `ALERT_WEBHOOK_URL` (Slack/Teams/Discord incoming webhook, or any JSON endpoint) is told when a health check fails or

@@ -1,6 +1,7 @@
 """Sign-in and sign-out, the signed-in user's own data and password, and the public config/health endpoints."""
 import base64
 import json
+import os
 import urllib.parse
 
 from starlette.concurrency import run_in_threadpool
@@ -398,6 +399,8 @@ async def health(request):
             hmac.compare_digest(request.headers.get("x-health-token", ""), config.HEALTH_TOKEN):
         items = await run_in_threadpool(hc.checks)
         out.update(ok=all(i["ok"] for i in items), checks=[{"check": i["key"], "ok": i["ok"], "text": i["text"].format(**i["vars"])} for i in items])
+        from .. import shared, watchdog
+        out["worker"] = {"pid": os.getpid(), "workers": config.WORKERS, "shared_state": shared.backend(), **watchdog.status()}
         return JSONResponse(out, status_code=200 if out["ok"] else 503)
     return JSONResponse(out)
 

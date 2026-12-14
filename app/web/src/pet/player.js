@@ -1,4 +1,4 @@
-/* Plays the assistant's "stacked alpha" animations (web/tools/pet_assets.py): each MP4 is twice as tall as the picture,
+/* Plays the assistant's "stacked alpha" animations (web/tools/plane_assets.py): each MP4 is twice as tall as the picture,
    colour on top and the transparency mask below. One canvas shows them with real transparency in every browser
    (WebGL; a 2D-canvas fallback where WebGL is off). Two <video> elements take turns, so the next animation is already
    playing before it replaces the current one — no blank frame between clips. Files are fetched once into blob URLs

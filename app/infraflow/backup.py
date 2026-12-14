@@ -55,7 +55,7 @@ def _export_mysql(target):
         dst.row_factory = sqlite3.Row
         db.sqlite_prepare(dst, quiet=True)
         for (t,) in dst.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
-            dst.execute(f'DELETE FROM "{t}"')          # rows the schema steps wrote (audit entries) — the export brings its own
+            dst.execute(f'DELETE FROM "{t}"')          # nosec B608 # table names from the app's own schema, never from a request; rows the schema steps wrote (audit entries) — the export brings its own
         src.execute("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         src.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
         dst.execute("BEGIN")

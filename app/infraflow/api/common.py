@@ -108,6 +108,8 @@ def api(*roles):
             except ai.AIError as e:
                 return JSONResponse({"error": ai_message(e), "code": e.code}, 503)
             return out if isinstance(out, Response) else JSONResponse(out)
+        handler.roles = roles                # read by tests/access_test.py: every route and who may call it
+        handler.__qualname__ = handler.__name__ = fn.__name__
         return handler
     return deco
 

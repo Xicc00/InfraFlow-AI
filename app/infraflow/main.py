@@ -13,7 +13,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import config, control, db, fx, jobs, seed, tenancy
+from . import config, control, db, fx, jobs, sandbox, seed, tenancy
 from .api import (account, accounting, admin, ask, bots, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
                   tickets, trips)
 from .config import COMPANY, STATIC_DIR  # noqa: F401
@@ -34,9 +34,34 @@ async def not_found(request):
     return JSONResponse({"error": "Not found."}, 404)
 
 
+async def demo_start(request):
+    """The public demo: before signing in, the browser gets a copy of the demo company of its own (sandbox.py) — unless it
+    has one already. When copies cannot be made (one address started too many, or the database refuses), the visitor
+    simply uses the shared demo."""
+    from .api.common import client_ip
+    if request.headers.get("x-requested-with", "").lower() != "infraflow":
+        return JSONResponse({"error": "This request was blocked as a possible cross-site request. Reload the page and try again."}, 403)
+    if not sandbox.enabled():
+        return JSONResponse({"copy": False})
+    if sandbox.from_cookie(request.cookies.get(sandbox.COOKIE, "")):
+        return JSONResponse({"copy": True, "new": False})
+    try:
+        sid = await asyncio.to_thread(sandbox.create, client_ip(request))
+    except sandbox.Busy:
+        return JSONResponse({"copy": False, "reason": "busy"})
+    except Exception:  # noqa: BLE001 — the shared demo still works
+        log.exception("demo copy")
+        return JSONResponse({"copy": False, "reason": "error"})
+    out = JSONResponse({"copy": True, "new": True})
+    out.set_cookie(sandbox.COOKIE, sandbox.cookie_value(sid), max_age=config.DEMO_SANDBOX_HOURS * 3600, path="/", httponly=True,
+                   secure=request.url.scheme == "https", samesite="strict")
+    return out
+
+
 routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, bots, tickets, knowledge, quality, insights, admin, org, pet,
                        platform) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
+routes.append(Route("/api/demo/start", demo_start, methods=["POST"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
 PET_DIR = pathlib.Path(__file__).resolve().parent / "pet"          # the assistant's animations (one copy, not in the web build)
 if PET_DIR.exists() and config.ASSISTANT_CHARACTER == "flower":     # non-commercial artwork: served only when it is used
@@ -88,6 +113,24 @@ class TenantMiddleware:
         t = await asyncio.to_thread(control.open_tenant, slug, row)
         if control.blocked(row) and path.startswith("/api/") and not path.startswith(OPEN_WHEN_BLOCKED):
             return await _json(send, 402, {"error": BLOCKED_MSG, "billing_blocked": True})
+        with tenancy.use(t):
+            await self.app(scope, receive, send)
+
+
+class SandboxMiddleware:
+    """The public demo: a browser with a valid demo-copy cookie works in its own copy of the demo company (sandbox.py) —
+    every query, file and counter of the request uses it, like a company of its own."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not sandbox.enabled():
+            return await self.app(scope, receive, send)
+        from starlette.requests import HTTPConnection
+        sid = sandbox.from_cookie(HTTPConnection(scope).cookies.get(sandbox.COOKIE, ""))
+        if not sid:
+            return await self.app(scope, receive, send)
+        t = await asyncio.to_thread(sandbox.open_copy, sid)
         with tenancy.use(t):
             await self.app(scope, receive, send)
 
@@ -159,4 +202,4 @@ async def lifespan(app):
 
 
 app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, minimum_size=800), Middleware(SecurityHeaders),
-                                                               Middleware(TenantMiddleware)])
+                                                               Middleware(TenantMiddleware), Middleware(SandboxMiddleware)])

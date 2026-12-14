@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import config, db
+from . import config, db, net
 
 log = logging.getLogger("infraflow.offsite")
 MAGIC = b"IFB1"
@@ -94,7 +94,7 @@ def upload(path) -> dict:
         headers = sign("PUT", url, config.BACKUP_REMOTE_REGION, config.BACKUP_REMOTE_KEY_ID, config.BACKUP_REMOTE_SECRET, blob,
                        {"content-type": "application/octet-stream"})
         req = urllib.request.Request(url, data=blob, method="PUT", headers=headers)
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with net.urlopen(req, timeout=120) as r:
             if r.status >= 300:
                 raise OSError(f"HTTP {r.status}")
         out = {"ok": True, "name": name, "size": len(blob), "at": db.now_s()}

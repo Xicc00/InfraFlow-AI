@@ -14,7 +14,7 @@ import secrets
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
-from .. import auth, config, db, plan, sso, tenancy
+from .. import auth, config, db, plan, saml, sso, tenancy
 from .common import HTTPError, R, api, body, no_demo
 
 SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User"
@@ -32,7 +32,7 @@ async def sso_get(request, user):
     host = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
     return {**{k: v for k, v in s.items() if k != "client_secret"}, "client_secret_set": bool(s["client_secret"]), "enabled": sso.enabled(),
             "redirect_uri": host + "/api/auth/sso/callback", "scim_url": host + "/scim/v2", "scim_token_set": bool(db.get_setting("scim_token_hash")),
-            "departments": db.q("SELECT id, name FROM departments ORDER BY id")}
+            "saml_sp": saml.urls(host), "departments": db.q("SELECT id, name FROM departments ORDER BY id")}
 
 
 @api(auth.IT)
@@ -41,13 +41,27 @@ async def sso_put(request, user):
     b = await body(request)
     if b.get("issuer") and not re.match(r"^https://[^\s/]+", str(b["issuer"])) and not config.env("OIDC_ALLOW_HTTP"):
         raise HTTPError(400, "The issuer must be an https:// address.")
+    if b.get("saml_sso_url") and not re.match(r"^https://[^\s/]+", str(b["saml_sso_url"])) and not config.env("OIDC_ALLOW_HTTP"):
+        raise HTTPError(400, "The provider's sign-in address must be an https:// address.")
+    if b.get("saml_cert"):
+        try:
+            saml.certificate(str(b["saml_cert"]))
+        except Exception:  # noqa: BLE001
+            raise HTTPError(400, "The signing certificate could not be read. Paste the PEM text (-----BEGIN CERTIFICATE-----) or its base64.")
     await run_in_threadpool(sso.save, b, user["id"])
     return {"ok": True, "enabled": sso.enabled()}
 
 
 @api(auth.IT)
 async def sso_test(request, user):
-    """Read the provider's discovery document: the issuer is right and reachable."""
+    """Read the provider's discovery document: the issuer is right and reachable. SAML: the certificate can be read."""
+    s = sso.settings()
+    if s["protocol"] == "saml":
+        try:
+            cert = saml.certificate(s["saml_cert"])
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "message": f"{type(e).__name__}: {str(e)[:160]}"}
+        return {"ok": True, "message": f"{cert.subject.rfc4514_string()} · valid until {cert.not_valid_after_utc:%Y-%m-%d}"}
     try:
         d = await run_in_threadpool(sso.discovery, sso.settings()["issuer"])
     except Exception as e:  # noqa: BLE001

@@ -1,4 +1,4 @@
-"""The assistant in the corner of the app (Flower; character and animations from dsh-pet):
+"""The assistant in the corner of the app (Flower, the paper plane — original artwork, web/tools/plane_assets.py):
 * /api/pet/status — the signed-in person's open tasks, their trips and reports as a progress line, and suggested next steps;
 * /api/pet/chat   — a short chat about this project (pet_brief.md), the travel policy (retrieved sections, cited) or
                     anything else; without a model it quotes the policy, shows the tasks or answers small talk.
@@ -14,7 +14,7 @@ from .common import HTTPError, ai_message, api, body, R
 
 _HERE = pathlib.Path(__file__).resolve().parents[1]
 # What the assistant knows: the product manual always; the course project, demo accounts and business model only in the
-# public demo; the character's licence only when the dsh-pet artwork is shown. A customer's employees never hear about
+# public demo; the character's description only when the paper plane is shown. A customer's employees never hear about
 # demo passwords, the course or the vendor's pricing.
 BRIEF = "\n\n".join([(_HERE / "pet_brief.md").read_text(encoding="utf-8")]
                      + ([(_HERE / "pet_demo.md").read_text(encoding="utf-8")] if config.DEMO_MODE else [])
@@ -170,7 +170,7 @@ def chat_prompt(user, message, history, page, st, chunks):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text'][:1500]}" for c in chunks) or "(none matched)"
     convo = "\n".join(f"{'User' if h['role'] == 'user' else PET_NAME}: {ai.mask(h['text'][:700]) if h['role'] == 'user' else h['text'][:700]}"
                       for h in history)
-    who = ("the little blue-haired whale maid who lives in the corner of the InfraFlow AI app" if config.ASSISTANT_CHARACTER == "flower"
+    who = ("the little paper plane that lives in the corner of the InfraFlow AI app" if config.ASSISTANT_CHARACTER == "flower"
            else f"the assistant of {tenancy.company()}'s InfraFlow AI app")
     return f"""You are {PET_NAME}, {who} (your name is written "{PET_NAME}" in every language).
 Personality: warm, cheerful, a bit playful and always honest — a helpful junior colleague at the admin desk. You call the person by name now and then (never "master").
@@ -211,9 +211,9 @@ SMALL = [  # offline: (pattern, reply per language)
         "ko": "천만에요! 필요하면 언제든 여기 구석에 있어요.",
         "zh": "不客气！有需要随时叫我，我就在角落里。"}),
     (r"who are you|your name|너는 누구|누구야|이름이|你是谁|你叫什么", {
-        "en": "I'm Flower, the little whale maid of InfraFlow AI. I can explain the app and the policy, show your tasks and suggest the next step.",
-        "ko": "저는 InfraFlow AI의 작은 고래 메이드 Flower예요. 앱과 규정을 설명하고, 할 일을 보여 드리고, 다음 단계를 추천해 드려요.",
-        "zh": "我是 InfraFlow AI 的小鲸鱼女仆 Flower。我可以讲解应用和政策、显示你的待办，并推荐下一步。"}),
+        "en": "I'm Flower, the little paper plane of InfraFlow AI. I can explain the app and the policy, show your tasks and suggest the next step.",
+        "ko": "저는 InfraFlow AI의 작은 종이비행기 Flower예요. 앱과 규정을 설명하고, 할 일을 보여 드리고, 다음 단계를 추천해 드려요.",
+        "zh": "我是 InfraFlow AI 的小纸飞机 Flower。我可以讲解应用和政策、显示你的待办，并推荐下一步。"}),
 ]
 TASK_RE = re.compile(r"task|to-?do|progress|pending|waiting|my list|left (on|for) me|what should i do|next step|for me today|"
                      r"할 ?일|남은|진행|대기|결재|오늘 뭐|任务|待办|进度|待审|还剩|还有几|多少个|下一步|先做什么|今天做什么|等我", re.I)

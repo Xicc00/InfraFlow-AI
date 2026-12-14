@@ -7,187 +7,135 @@
  "anims": {
   "idle": {
    "role": "idle",
-   "sec": 10.125
+   "sec": 6.0
   },
   "look-around": {
    "role": "turn",
-   "sec": 10.125
+   "sec": 3.583
   },
   "dragged": {
    "role": "drag",
-   "sec": 10.125
+   "sec": 2.0
   },
   "click-hop": {
    "role": "click",
-   "sec": 10.125
-  },
-  "click-shy": {
-   "role": "click",
-   "sec": 10.125
-  },
-  "click-pout": {
-   "role": "click",
-   "sec": 10.125
-  },
-  "click-giggle": {
-   "role": "click",
-   "sec": 10.125
+   "sec": 1.583
   },
   "click-wave": {
    "role": "click",
-   "sec": 10.125
+   "sec": 2.0
+  },
+  "click-giggle": {
+   "role": "click",
+   "sec": 2.0
+  },
+  "click-shy": {
+   "role": "click",
+   "sec": 2.0
   },
   "bump-dizzy": {
    "role": "impact",
-   "sec": 9.125
+   "sec": 3.0
   },
-  "walk-crab": {
+  "glide": {
    "role": "move",
-   "sec": 10.125
+   "sec": 3.792
   },
-  "walk-float": {
+  "hop-along": {
    "role": "move",
-   "sec": 10.125
+   "sec": 3.0
   },
-  "run-left": {
+  "swoop": {
    "role": "move",
-   "sec": 10.125
+   "sec": 3.0
   },
   "thinking": {
    "role": "work",
-   "sec": 10.125
+   "sec": 3.583
   },
   "busy": {
    "role": "work",
-   "sec": 10.125
+   "sec": 3.792
   },
   "filing": {
    "role": "work",
-   "sec": 10.125
+   "sec": 4.208
   },
   "waiting": {
    "role": "work",
-   "sec": 10.125
+   "sec": 3.583
   },
   "celebrate": {
    "role": "work",
-   "sec": 10.125
+   "sec": 3.0
   },
   "sigh": {
    "role": "work",
-   "sec": 5.0
-  },
-  "chat-wipe": {
-   "role": "whisper",
-   "sec": 10.125
-  },
-  "chat-daydream": {
-   "role": "whisper",
-   "sec": 10.125
+   "sec": 2.583
   },
   "chat-screen": {
    "role": "whisper",
-   "sec": 10.125
+   "sec": 3.0
+  },
+  "chat-daydream": {
+   "role": "whisper",
+   "sec": 3.0
   },
   "sleep-start": {
    "role": "sleep",
-   "sec": 10.125
+   "sec": 2.417
   },
   "sleep-loop": {
    "role": "sleep",
-   "sec": 10.125
+   "sec": 3.0
   },
   "sleep-end": {
    "role": "sleep",
-   "sec": 10.125
+   "sec": 2.417
   },
-  "curtsy": {
+  "bow": {
    "role": "greet",
-   "sec": 10.125
-  },
-  "hum": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "stretch": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "tap-desk": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "yawn": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "startled": {
-   "role": "small",
-   "sec": 10.125
+   "sec": 2.417
   },
   "twirl": {
    "role": "small",
-   "sec": 10.125
+   "sec": 2.0
+  },
+  "stretch": {
+   "role": "small",
+   "sec": 2.583
+  },
+  "yawn": {
+   "role": "small",
+   "sec": 2.583
   },
   "notes": {
    "role": "small",
-   "sec": 10.125
+   "sec": 3.0
   },
-  "coding": {
+  "startled": {
    "role": "small",
-   "sec": 10.125
+   "sec": 1.792
   },
-  "fan": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "mirror": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "doze-wake": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "tail-slap": {
-   "role": "small",
-   "sec": 10.125
-  },
-  "cube": {
+  "loop-the-loop": {
    "role": "play",
-   "sec": 10.125
+   "sec": 2.792
   },
-  "bubbles": {
+  "heart-trail": {
    "role": "play",
-   "sec": 10.125
+   "sec": 3.792
   },
-  "flower": {
+  "bloom": {
    "role": "play",
-   "sec": 10.125
+   "sec": 3.208
   },
-  "juggle": {
-   "role": "play",
-   "sec": 10.125
-  },
-  "dance": {
-   "role": "play",
-   "sec": 10.125
-  },
-  "cards": {
-   "role": "play",
-   "sec": 10.125
-  },
-  "gift": {
-   "role": "play",
-   "sec": 10.125
-  },
-  "icecream": {
+  "coffee": {
    "role": "snack",
-   "sec": 10.125
+   "sec": 3.583
   },
-  "snowman": {
+  "snow": {
    "role": "winter",
-   "sec": 10.125
+   "sec": 3.583
   }
  }
 }

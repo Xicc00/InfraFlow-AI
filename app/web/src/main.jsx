@@ -125,6 +125,7 @@ function Login({ config, onLogin, lang, onLang }) {
     e && e.preventDefault();
     setBusy(em || "form"); setErr(null);
     try {
+      if (config.demo_sandbox) await api("/api/demo/start", { method: "POST" }).catch(() => null);   // this browser's own copy of the demo
       const r = await api("/api/auth/login", { method: "POST", body: { email: em, password: p } });
       if (r.mfa_required) { setMfa({ ticket: r.mfa_ticket }); setCode(""); setBusy(null); return; }
       onLogin(r);
@@ -303,7 +304,7 @@ function App() {
   if (err && !config) return <div className="boot"><ErrorBox error={err} /></div>;
   if (config?.site === "signup") return <><Signup config={config} lang={lang} logo={<Logo light />} switcher={<LangSwitch lang={lang} onChange={changeLang} />} /><Toaster /></>;
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
-  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
+  if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); api("/api/config").then(setConfig).catch(() => {}); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
 
   const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
   const Page = PAGES[route.page] || Home;
@@ -333,7 +334,7 @@ function App() {
           {tenant?.state === "past_due" && <div className="bill-banner" role="status">{duty("billing", me.user.role, config.duties)
             ? <>{t("The last payment for {name} did not go through.", { name: config.company })} <a href="#/plan">{t("Plan & billing")}</a></>
             : t("The subscription needs attention. Your administrator has been told; work continues as usual.")}</div>}
-          {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
+          {config.demo_mode && <div className="demo-bar">{t("Demo environment · fictional company and data ·")}{config.demo_copy && <> {t("your own copy, others do not see your changes ·")}</>} <b>{me.user.name}</b> ({t(ROLE_LABEL[me.user.role])})</div>}
           <div className="page">
             <div className="page-in" key={route.path}>{blocked ? null : !allowed ? <Redirect to={HOME_OF[me.user.role] || "/home"} /> : (
               <PageBoundary>{route.page === "reports" && route.id ? (route.sub === "print" ? <ReportPrint id={route.id} /> : <ReportDetail id={route.id} />) : <Page />}</PageBoundary>)}</div>

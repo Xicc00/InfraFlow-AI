@@ -7,7 +7,7 @@ import time
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse
 
-from .. import ai, auth, backup, config, db, fx, holidays, jobs, limits, notify, plan, posture, rules, seed, shared, tlsinfo
+from .. import ai, auth, backup, config, db, fx, holidays, jobs, limits, notify, plan, posture, rules, seed, shared, tenancy, tlsinfo
 from ..config import DEMO_MODE
 from .common import HTTPError, api, body, pid, must, no_demo, R
 
@@ -377,8 +377,15 @@ async def admin_reset(request, user):
         raise HTTPError(403, "Reset is only available in demo mode.")
     if config.DEMO_LOCKS and not shared.add("cd:reset", 300):         # one visitor cannot keep resetting the demo under everyone else
         raise HTTPError(429, "The demo was reset a moment ago. Please wait a few minutes.")
-    await run_in_threadpool(seed.reset)
+    await run_in_threadpool(_reset)
     return {"ok": True}
+
+
+def _reset():
+    if tenancy.key():                       # a visitor's own copy of the demo: nothing is copied from it
+        return seed.reset()
+    with db.named_lock("demo-template"):    # the shared demo database: visitors' copies are made from it
+        seed.reset()
 
 
 routes = [

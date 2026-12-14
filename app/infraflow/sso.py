@@ -1,4 +1,5 @@
-"""Single sign-on with OpenID Connect: Google Workspace, Microsoft Entra ID, Okta, Keycloak, or any OIDC provider.
+"""Single sign-on with OpenID Connect: Google Workspace, Microsoft Entra ID, Okta, Keycloak, or any OIDC provider —
+or, for providers that speak only SAML 2.0, saml.py (the "protocol" setting chooses).
 
 The flow is the authorization-code flow with PKCE (RFC 7636): /api/auth/sso/start sends the browser to the provider with
 a random state, nonce and code challenge (kept in a short-lived signed HttpOnly cookie); the provider sends it back to
@@ -21,7 +22,7 @@ import urllib.request
 
 import jwt
 
-from . import config, db
+from . import config, db, net
 
 _disco: dict = {}
 _jwks: dict = {}
@@ -59,11 +60,16 @@ def settings() -> dict:
             "client_secret": secret, "domains": domains, "label": s.get("label") or env(config.OIDC_LABEL) or "your company account",
             "auto_create": s.get("auto_create", config.OIDC_AUTO_CREATE and not tenancy.multi()),
             "sso_only": s.get("sso_only", config.OIDC_SSO_ONLY and not tenancy.multi()),
-            "default_department_id": s.get("default_department_id")}
+            "default_department_id": s.get("default_department_id"),
+            # SAML 2.0 (saml.py): the provider's entity ID, sign-in address and signing certificate (public)
+            "protocol": s.get("protocol") or "oidc", "saml_entity_id": s.get("saml_entity_id") or "", "saml_sso_url": s.get("saml_sso_url") or "",
+            "saml_cert": s.get("saml_cert") or ""}
 
 
 def enabled() -> bool:
     s = settings()
+    if s["protocol"] == "saml":
+        return bool(s["saml_entity_id"] and s["saml_sso_url"] and s["saml_cert"])
     return bool(s["issuer"] and s["client_id"] and s["client_secret"])
 
 
@@ -88,6 +94,13 @@ def save(b: dict, user_id):
             out[k] = bool(b[k])
     if "default_department_id" in b:
         out["default_department_id"] = int(b["default_department_id"] or 0) or None
+    if b.get("protocol") in ("oidc", "saml"):
+        out["protocol"] = b["protocol"]
+    for k in ("saml_entity_id", "saml_sso_url"):
+        if k in b:
+            out[k] = str(b[k] or "").strip()[:500]
+    if "saml_cert" in b:
+        out["saml_cert"] = str(b["saml_cert"] or "").strip()[:20000]
     db.set_setting("sso", out)
     _disco.clear()
     _jwks.clear()
@@ -97,7 +110,7 @@ def save(b: dict, user_id):
 # ---------------------------------------------------------------- provider
 def _get_json(url, data=None, headers=None):
     req = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with net.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
 

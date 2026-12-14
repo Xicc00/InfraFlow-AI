@@ -1,0 +1,4 @@
+# bandit (static security scan of infraflow/), run in CI: .github/workflows/tests.yml → security.
+# Medium and high findings fail the build. A finding that was reviewed and accepted is marked in the code with
+# "# nosec <test id>" and the reason on the same line, so each exception is visible where it is made.
+exclude_dirs: ["infraflow/static", "infraflow/pet", "infraflow/seed"]

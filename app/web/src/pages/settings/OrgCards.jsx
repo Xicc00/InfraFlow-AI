@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound, LuMessagesSquare } from "react-icons/lu";
 import { t } from "../../i18n.js";
 import { api, ROLE_LABEL, toast, useApi } from "../../lib.jsx";
-import { Btn, Card, ErrorBox, Field, Modal, Pill, Spinner } from "../../ui.jsx";
+import { Btn, Card, ErrorBox, Field, Modal, Pill, Spinner, Tabs } from "../../ui.jsx";
 
 /* Project cost centers: a report charged to another department's or a project's budget is co-signed by its owner (§11). */
 export function CostCentersCard({ edit, people }) {
@@ -138,17 +138,32 @@ export function SsoCard({ edit }) {
   if (!s.data) return <Card title={<><LuKeyRound /> {t("Single sign-on")}</>}><Spinner /></Card>;
   const v = d || { ...s.data, client_secret: "", domains: (s.data.domains || []).join(", ") };
   const set = (k) => (e) => setD({ ...v, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  const save = async () => { try { const r = await api("/api/admin/sso", { method: "PUT", body: v }); setD(null); s.reload(); toast(t(r.enabled ? "Single sign-on is on" : "Saved — single sign-on needs the issuer, client ID and secret")); } catch (e) { toast(e.message, "bad"); } };
+  const saml = (v.protocol || "oidc") === "saml";
+  const save = async () => { try { const r = await api("/api/admin/sso", { method: "PUT", body: v }); setD(null); s.reload();
+    toast(t(r.enabled ? "Single sign-on is on" : saml ? "Saved — SAML needs the provider's entity ID, sign-in address and certificate" : "Saved — single sign-on needs the issuer, client ID and secret")); } catch (e) { toast(e.message, "bad"); } };
   const test = async () => { try { setMsg(await api("/api/admin/sso/test", { method: "POST" })); } catch (e) { setMsg({ ok: false, message: e.message }); } };
   const newToken = async () => { try { setToken((await api("/api/admin/scim-token", { method: "POST" })).token); s.reload(); } catch (e) { toast(e.message, "bad"); } };
   return (
     <Card title={<><LuKeyRound /> {t("Single sign-on")}</>} action={s.data.enabled ? <Pill kind="ok">{t("on")}</Pill> : <Pill>{t("off")}</Pill>}
-      sub={t("People sign in with their company account (Google Workspace, Microsoft Entra ID, Okta … — any OpenID Connect provider). Register this app there with the redirect address below.")}>
+      sub={t("People sign in with their company account (Google Workspace, Microsoft Entra ID, Okta … — any OpenID Connect provider, or SAML 2.0). Register this app there with the addresses below.")}>
+      <Tabs tabs={[["oidc", "OpenID Connect"], ["saml", "SAML 2.0"]]} value={v.protocol || "oidc"} onChange={(k) => setD({ ...v, protocol: k })} />
+      {saml ? <>
+        <p className="small"><b>{t("Entity ID")}</b> <code>{s.data.saml_sp?.entity_id}</code><br /><b>{t("Reply URL (ACS)")}</b> <code>{s.data.saml_sp?.acs}</code><br />
+          <b>{t("Metadata")}</b> <a href={s.data.saml_sp?.metadata} target="_blank" rel="noreferrer"><code>{s.data.saml_sp?.metadata}</code></a></p>
+        <div className="fields">
+          <Field label={t("Provider's entity ID (Issuer)")} hint="https://sts.windows.net/<tenant>/"><input value={v.saml_entity_id || ""} disabled={!edit} onChange={set("saml_entity_id")} /></Field>
+          <Field label={t("Provider's sign-in address")} hint="https://login.microsoftonline.com/<tenant>/saml2"><input value={v.saml_sso_url || ""} disabled={!edit} onChange={set("saml_sso_url")} /></Field>
+        </div>
+        <Field label={t("Provider's signing certificate")} hint={t("PEM text, or the base64 from the provider's metadata. Assertions must be signed with SHA-256; switch off assertion encryption.")}>
+          <textarea rows={4} value={v.saml_cert || ""} disabled={!edit} onChange={set("saml_cert")} placeholder="-----BEGIN CERTIFICATE-----" spellCheck={false} /></Field>
+      </> : <>
       <p className="small"><b>{t("Redirect URI")}</b> <code>{s.data.redirect_uri}</code></p>
       <div className="fields">
         <Field label={t("Issuer")} hint="https://login.microsoftonline.com/<tenant>/v2.0"><input value={v.issuer || ""} disabled={!edit} onChange={set("issuer")} /></Field>
         <Field label={t("Client ID")}><input value={v.client_id || ""} disabled={!edit} onChange={set("client_id")} /></Field>
         <Field label={t("Client secret")} hint={s.data.client_secret_set ? t("set — type to replace") : ""}><input type="password" autoComplete="new-password" value={v.client_secret || ""} disabled={!edit} onChange={set("client_secret")} /></Field>
+      </div></>}
+      <div className="fields">
         <Field label={t("Company e-mail domains")} hint="acme.co.kr, acme.com"><input value={v.domains || ""} disabled={!edit} onChange={set("domains")} /></Field>
         <Field label={t("Button text")} hint={t("e.g. Microsoft")}><input value={v.label || ""} disabled={!edit} onChange={set("label")} /></Field>
         <Field label={t("New colleagues join")}><select value={v.default_department_id || ""} disabled={!edit} onChange={set("default_department_id")}>
@@ -156,7 +171,7 @@ export function SsoCard({ edit }) {
       </div>
       <label className="check-inline"><input type="checkbox" checked={!!v.auto_create} disabled={!edit} onChange={set("auto_create")} /> {t("Create an employee account at the first sign-in")}</label>
       <label className="check-inline"><input type="checkbox" checked={!!v.sso_only} disabled={!edit} onChange={set("sso_only")} /> {t("Single sign-on only (passwords keep working for Admins, as a way in if the provider is down)")}</label>
-      {edit && <div className="row gap mt"><Btn kind="primary" onClick={save} disabled={!d}>{t("Save")}</Btn><Btn onClick={test}>{t("Test the issuer")}</Btn></div>}
+      {edit && <div className="row gap mt"><Btn kind="primary" onClick={save} disabled={!d}>{t("Save")}</Btn><Btn onClick={test}>{t(saml ? "Check the certificate" : "Test the issuer")}</Btn></div>}
       {msg && <p className={`small ${msg.ok ? "ok-c" : "bad-c"}`}>{msg.message}</p>}
       <hr />
       <p className="small"><b>{t("Directory sync (SCIM 2.0)")}</b> — {t("Entra ID or Okta create, update and deactivate people here by themselves.")} {t("URL:")} <code>{s.data.scim_url}</code></p>

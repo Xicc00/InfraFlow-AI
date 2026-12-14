@@ -13,12 +13,9 @@ RUN cp -r infraflow/static /tmp/committed && cd web \
     && ( (npm install --no-audit --no-fund --loglevel=error && node build.mjs) \
          || (rm -rf ../infraflow/static && cp -r /tmp/committed ../infraflow/static && echo "web build skipped: using the committed bundle") )
 
-# 2. The server code. The assistant's dsh-pet artwork is licensed CC BY-NC-SA 4.0 (non-commercial): it goes into the image
-#    only with PET_ART=1 (the course demo). deploy/update.sh sets PET_ART=0 whenever ASSISTANT_CHARACTER=simple.
+# 2. The server code (with the assistant's animations: original artwork, infraflow/pet/LICENSE.md)
 FROM python:3.12-slim AS code
-ARG PET_ART=1
 COPY infraflow /code/infraflow
-RUN if [ "$PET_ART" != "1" ]; then rm -f /code/infraflow/pet/*.mp4 /code/infraflow/pet/*.png /code/infraflow/pet/*.webp; fi
 
 # 3. The image that runs
 FROM python:3.12-slim

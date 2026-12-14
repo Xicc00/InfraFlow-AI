@@ -3,19 +3,20 @@
 import manifest from "./manifest.json";
 
 export const ANIMS = manifest.anims;
-export const [VW, VH] = manifest.size;          // 336 × 264 picture; feet on y ≈ 0.94, body between x ≈ 0.22 and 0.76
-export const FEET = 0.94, BODY_L = 0.25, BODY_R = 0.73, BODY_T = 0.2;
+export const [VW, VH] = manifest.size;          // 336 × 264 picture
+export const FEET = 0.94, BODY_L = 0.22, BODY_R = 0.78, BODY_T = 0.38;   // the paper plane: x 76–262, top 102, shadow 248
 
 const byRole = (r) => Object.keys(ANIMS).filter((k) => ANIMS[k].role === r);
 export const CLICKS = byRole("click");
 export const WHISPER = byRole("whisper");
 const winter = () => [11, 0, 1].includes(new Date().getMonth());
 
-// dsh-pet move parameters, distances at its 462-px pet: scaled to our size at run time
+// moves: distance range (in dsh-pet's units for a 462-px pet, scaled at run time) and the seconds at the start and end
+// of the animation spent in place (lead, tail) — web/tools/plane_assets.py draws them to match
 export const MOVES = {
-  "walk-crab": { min: 60, max: 240, lead: 2, tail: 2 },
-  "walk-float": { min: 40, max: 120, lead: 2, tail: 2 },
-  "run-left": { min: 120, max: 320, lead: 1.75, tail: 4.8 },
+  glide: { min: 80, max: 260, lead: 0.4, tail: 0.4 },
+  "hop-along": { min: 40, max: 140, lead: 0.3, tail: 0.3 },
+  swoop: { min: 120, max: 320, lead: 0.6, tail: 0.6 },
 };
 
 const pick = (list, avoid) => { const l = list.filter((x) => x !== avoid); const p = l.length ? l : list; return p[Math.floor(Math.random() * p.length)]; };

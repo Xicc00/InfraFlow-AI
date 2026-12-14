@@ -9,6 +9,7 @@
 | email_retry    | hourly                       | send failed e-mails again                                            |
 | demo_reset     | daily at DEMO_RESET_HOUR     | public demo only: back to the demo data every night                  |
 | demo_uploads   | hourly                       | public demo only: documents visitors uploaded are removed after 2 h  |
+| demo_sandboxes | hourly                       | public demo only: visitors' own copies removed after DEMO_SANDBOX_HOURS |
 | health         | every 10 minutes             | health checks; alerts the Admins and ALERT_WEBHOOK_URL on a change   |
 """
 import asyncio
@@ -16,7 +17,7 @@ import datetime as dt
 import logging
 import threading
 
-from . import backup, config, db, finance, fx, health, notify, privacy, seed, services, tenancy
+from . import backup, config, db, finance, fx, health, notify, privacy, sandbox, seed, services, tenancy
 
 log = logging.getLogger("infraflow.jobs")
 _run_lock = threading.Lock()
@@ -44,7 +45,8 @@ def _demo_uploads():
 
 
 def _demo_reset():
-    seed.reset()
+    with db.named_lock("demo-template"):             # visitors' copies are made from this database: not half-way through
+        seed.reset()
     return {"reset": True}
 
 
@@ -58,6 +60,7 @@ JOBS = {
     "demo_reset": {"every": "daily", "hour": max(config.DEMO_RESET_HOUR, 0), "fn": _demo_reset, "first": "skip",
                    "on": lambda: config.DEMO_MODE and config.DEMO_RESET_HOUR >= 0},
     "demo_uploads": {"every": "hourly", "fn": _demo_uploads, "on": lambda: config.DEMO_MODE},
+    "demo_sandboxes": {"every": "hourly", "fn": sandbox.sweep, "on": sandbox.enabled},
     "health": {"every": "minutes", "minutes": 10, "fn": health.run, "on": lambda: True},
 }
 

@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import config, control, db, plan
+from . import config, control, db, net, plan
 
 log = logging.getLogger("infraflow.billing")
 
@@ -83,7 +83,7 @@ def choose(plan_key: str, departments) -> tuple:
 def _http(method, url, headers, data=None, timeout=20):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:

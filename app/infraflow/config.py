@@ -64,6 +64,12 @@ DEMO_LOCKS = env_bool("DEMO_LOCKS", DEMO_MODE)
 # Public demo: the demo data is restored every night at this hour (Korean time); -1 = never
 DEMO_RESET_HOUR = env_int("DEMO_RESET_HOUR", 5)
 DEMO_PASSWORD = env("DEMO_PASSWORD", "demo1234")
+# Public demo: each browser works in a copy of the demo company of its own (sandbox.py), removed after DEMO_SANDBOX_HOURS;
+# at most DEMO_SANDBOX_MAX copies (the oldest goes first), DEMO_SANDBOX_PER_HOUR new ones per address an hour
+DEMO_SANDBOX = env_bool("DEMO_SANDBOX", DEMO_MODE)
+DEMO_SANDBOX_HOURS = env_int("DEMO_SANDBOX_HOURS", 12)
+DEMO_SANDBOX_MAX = max(1, env_int("DEMO_SANDBOX_MAX", 100))
+DEMO_SANDBOX_PER_HOUR = env_int("DEMO_SANDBOX_PER_HOUR", 20)
 ADMIN_EMAIL = env("ADMIN_EMAIL").lower()        # first admin for a real (non-demo) installation
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
 TZ_OFFSET_HOURS = env_int("TZ_OFFSET_HOURS", 9)  # Korea Standard Time
@@ -174,11 +180,11 @@ PLAN_ENDS = env("PLAN_ENDS")                       # YYYY-MM-DD; empty = the pil
 AI_COST_TEXT_KRW = env_int("AI_COST_TEXT_KRW", 10)      # estimated model cost per answer (the canvas: ≈ ₩10)
 AI_COST_VISION_KRW = env_int("AI_COST_VISION_KRW", 5)   # per receipt read (≈ ₩5)
 
-# --- the assistant in the corner: "flower" uses the dsh-pet animations (CC BY-NC-SA 4.0 — non-commercial only);
-# "simple" is a plain button with the same chat and tasks, for any commercial installation. ---
-ASSISTANT_CHARACTER = env("ASSISTANT_CHARACTER", "flower" if DEMO_MODE else "simple").lower()
+# --- the assistant in the corner: "flower" is Flower the paper plane (original artwork, infraflow/pet/LICENSE.md — fine for
+# paying customers); "simple" is a plain button with the same chat and tasks, for a company that prefers it. ---
+ASSISTANT_CHARACTER = env("ASSISTANT_CHARACTER", "flower").lower()
 if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists():
-    ASSISTANT_CHARACTER = "simple"                   # an image built without the artwork (PET_ART=0) shows the plain button
+    ASSISTANT_CHARACTER = "simple"                   # a copy without the animations (infraflow/pet) shows the plain button
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves

@@ -2,8 +2,10 @@
 starlette==1.7.0
 uvicorn==0.54.0
 PyJWT==2.15.0
-pypdf==6.17.0
+pypdf==6.21.4
 python-docx==1.2.0
 PyMySQL==1.1.2                 # MySQL driver (pure Python; TLS to the database, so no extra crypto package)
 cryptography==50.0.1           # AES-256-GCM (off-site backups, SSO secret), RS256 (Vertex AI sign-in, SSO tokens)
+lxml==6.1.3                    # SAML 2.0: canonical XML for the signature check (saml.py); python-docx needs it too
+defusedxml==0.7.1              # S3 bucket listings parsed without entities or external references (storage.py)
 openpyxl==3.1.5                # corporate-card statements exported as Excel (cards.py)

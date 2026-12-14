@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from array import array
 
-from . import config, db, tenancy
+from . import config, db, net, tenancy
 
 log = logging.getLogger("infraflow.embed")
 BATCH = 64
@@ -60,14 +60,14 @@ def available() -> bool:
 
 
 def text_hash(title: str, text: str) -> str:
-    return hashlib.sha1(f"{title or ''}\n{text or ''}".encode()).hexdigest()
+    return hashlib.sha1(f"{title or ''}\n{text or ''}".encode(), usedforsecurity=False).hexdigest()     # a cache key, not a signature
 
 
 # ---------------------------------------------------------------- HTTP
 def _post(url, body, headers, timeout):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         raise EmbedError(f"http_{e.code}: {e.read().decode(errors='replace')[:300]}")

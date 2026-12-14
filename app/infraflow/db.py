@@ -627,7 +627,7 @@ def copy_tables(src, dst, tables=None) -> dict:
                     continue
                 cols = [c for c in cols if c in src_cols]
             sel = ", ".join(f'"{c}"' for c in cols)
-            rows = src.execute(f'SELECT {sel} FROM "{name}"').fetchall()
+            rows = src.execute(f'SELECT {sel} FROM "{name}"').fetchall()  # nosec B608 # table names from the app's own schema, never from a request
             if rows:
                 sql = f'INSERT INTO "{name}" ({sel}) VALUES ({",".join("?" * len(cols))})'
                 for i in range(0, len(rows), 500):
@@ -652,7 +652,7 @@ def import_sqlite(path, conn=None, replace=False):
             c = conn or MyConn()
             try:
                 c.execute(f"SELECT GET_LOCK('{write_lock()}', 60)")
-                busy = [t for t in model_schema() if c.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone()]
+                busy = [t for t in model_schema() if c.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone()]  # nosec B608 # table names from the app's own schema, never from a request
                 if busy and not replace:
                     log.warning("not importing %s: MySQL already has data in %s", path, ", ".join(busy))
                     return None
@@ -662,10 +662,10 @@ def import_sqlite(path, conn=None, replace=False):
                 c.execute("START TRANSACTION")
                 try:
                     for t in busy:
-                        c.execute(f'DELETE FROM "{t}"')       # not TRUNCATE: that would end the transaction
+                        c.execute(f'DELETE FROM "{t}"')       # nosec B608 # table names from the app's own schema, never from a request; not TRUNCATE: that would end the transaction
                     counts = copy_tables(src, c)
                     for name, n in counts.items():
-                        got = c.execute(f'SELECT COUNT(*) AS n FROM "{name}"').fetchone()["n"]
+                        got = c.execute(f'SELECT COUNT(*) AS n FROM "{name}"').fetchone()["n"]  # nosec B608 # table names from the app's own schema, never from a request
                         if got != n:
                             raise RuntimeError(f"import check failed for {name}: {got} rows in MySQL, {n} in the file")
                     c.execute("COMMIT")
@@ -743,16 +743,40 @@ def _conns() -> dict:
     return d
 
 
+CONN_KEEP = 4      # connections a thread keeps open: for the companies (or demo copies) it served last, not for every one
+
+
+def _keep(d: dict, k, c):
+    """Put c last in the thread's cache and close the least recently used beyond CONN_KEEP (many companies or demo copies
+    on one server would otherwise keep a connection each in every thread)."""
+    d[k] = c
+    while len(d) > CONN_KEEP:
+        with contextlib.suppress(Exception):
+            d.pop(next(iter(d))).close()
+
+
 def _conn():
     """One connection per thread and tenant for single statements (q, q1, ex), opened once instead of on every query.
     Transactions (tx) get their own connection."""
     d, k = _conns(), tenancy.key()
-    c = d.get(k)
+    c = d.pop(k, None)
     if c is None:
-        c = d[k] = connect()
+        c = connect()
     elif MYSQL:
         c.fresh()
+    _keep(d, k, c)
     return c
+
+
+def forget(key: str):
+    """A company or demo copy that was removed: drop what this process keeps for it (its connections in this thread,
+    the audit-guard state). Other threads close theirs as they serve other companies (CONN_KEEP)."""
+    for d in (_conns(), _local.__dict__.get("spares", {})):
+        c = d.pop(key, None)
+        if c is not None:
+            with contextlib.suppress(Exception):
+                c.close()
+    _guard_state.pop(key, None)
 
 
 def engine() -> str:
@@ -926,7 +950,7 @@ def tx():
             except Exception:
                 clean = False
         if MYSQL and clean and tenancy.key() not in spares:
-            spares[tenancy.key()] = c
+            _keep(spares, tenancy.key(), c)
         else:
             c.close()
 

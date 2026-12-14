@@ -1,11 +1,12 @@
 """Sign-in and sign-out, the signed-in user's own data and password, and the public config/health endpoints."""
 import base64
 import json
+import urllib.parse
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, seed, services, sso, tenancy
+from .. import ai, auth, config, db, fx, i18n, limits, mfa, notify, privacy, saml, sandbox, seed, services, sso, tenancy
 from ..config import DEMO_MODE
 from .common import HTTPError, api, bearer, body, clear_session, client_ip, set_session, R
 
@@ -33,7 +34,8 @@ async def get_config(request, user):
             "limits": {p[0]: limits.get(p[0]) for p in limits.PARAMS}, "assistant": config.ASSISTANT_CHARACTER,
             "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL),
                        "it": list(auth.it_roles()), "billing": list(auth.BILLING), "settings": list(auth.SETTINGS)},
-            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public(), "tenant": _tenant()}
+            "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public(), "tenant": _tenant(),
+            "demo_sandbox": sandbox.enabled(), "demo_copy": tenancy.key().startswith("demo-")}
 
 
 def _tenant():
@@ -85,15 +87,52 @@ def _session(request, uid, ip, how=""):
 SSO_COOKIE = "infraflow_sso"
 
 
+def _base(request) -> str:
+    return tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
+
+
 def _redirect_uri(request) -> str:
-    base = tenancy.app_url() or f"{request.url.scheme}://{request.headers.get('host')}"
-    return base + "/api/auth/sso/callback"
+    return _base(request) + "/api/auth/sso/callback"
+
+
+SAML_COOKIE = "infraflow_saml"
+
+
+async def saml_acs(request):
+    """POST from the identity provider (SAML HTTP-POST binding): the signed Response."""
+    raw = await request.body()                     # an urlencoded form; parsed here (no multipart library needed)
+    form = urllib.parse.parse_qs(raw[:2 * saml.MAX_RESPONSE].decode("latin-1")) if len(raw) <= 2 * saml.MAX_RESPONSE else {}
+    try:
+        u = await run_in_threadpool(saml.finish, (form.get("SAMLResponse") or [""])[0], request.cookies.get(SAML_COOKIE) or "", _base(request),
+                                    request.url.scheme == "https")
+    except sso.SSOError as e:
+        db.audit(None, "sso_failed", "user", None, f"SAML {e.code}: {str(e)[:150]}")
+        r = RedirectResponse(f"/?sso_error={e.code}", 303)
+        r.delete_cookie(SAML_COOKIE, path="/api/auth/saml")
+        return r
+    db.audit(u["id"], "login", "user", u["id"], auth.mask_ips(client_ip(request)) + " · single sign-on (SAML)")
+    token = auth.make_token(u["id"], u["tv"] or 0, amr="sso")
+    r = set_session(RedirectResponse("/#/", 303), request, token)
+    r.delete_cookie(SAML_COOKIE, path="/api/auth/saml")
+    return r
+
+
+async def saml_metadata(request):
+    """The service provider's metadata, to upload to the identity provider (no secrets in it)."""
+    return Response(saml.metadata(_base(request)), media_type="application/samlmetadata+xml")
 
 
 async def sso_start(request):
     """GET: off to the company's identity provider (a full-page navigation, not an API call)."""
     if not sso.enabled():
         return RedirectResponse("/?sso_error=off", 302)
+    if sso.settings()["protocol"] == "saml":
+        url, cookie = await run_in_threadpool(saml.start, _base(request))
+        r = RedirectResponse(url, 302)
+        # The provider posts the answer back from its own site: only a SameSite=None cookie (https only) comes along with it
+        r.set_cookie(SAML_COOKIE, cookie, max_age=600, path="/api/auth/saml", httponly=True, secure=request.url.scheme == "https",
+                     samesite="none" if request.url.scheme == "https" else "lax")
+        return r
     try:
         url, cookie = await run_in_threadpool(sso.start, _redirect_uri(request))
     except Exception:  # noqa: BLE001 — the provider's discovery document could not be read
@@ -369,6 +408,8 @@ routes = [
     R("/api/auth/login", login, ["POST"]),
     R("/api/auth/sso/start", sso_start),
     R("/api/auth/sso/callback", sso_callback),
+    R("/api/auth/saml/acs", saml_acs, ["POST"]),
+    R("/api/auth/saml/metadata", saml_metadata),
     R("/api/auth/mfa", login_mfa, ["POST"]),
     R("/api/auth/2fa", mfa_status),
     R("/api/auth/2fa/setup", mfa_setup, ["POST"]),

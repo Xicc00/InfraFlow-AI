@@ -337,6 +337,15 @@ def main():
         code, page = call("GET", "/api/billing/toss/page", host("acme"), acme)
         assert code == 200 and "requestBillingAuth" in page and "test_ck_abc" in page, page[:300]
         ck = re.search(r'"customerKey": "([^"]+)"', page).group(1)
+        dep = call("GET", "/api/admin/departments", host("acme"), acme)[1][0]["id"]
+        for email, role in (("fin@acme.test", "finance"), ("emp@acme.test", "employee")):
+            code, r = call("POST", "/api/admin/users", host("acme"), acme, {"name": role.title(), "email": email, "role": role, "department_id": dep,
+                                                                            "title": role.title(), "password": PASSWORD})
+            assert code == 200, r
+        code, page = call("GET", "/api/billing/toss/page", host("acme"), login("acme", "fin@acme.test"))
+        assert code == 200 and "requestBillingAuth" in page, "Finance pays the subscription, so it opens the card window too"
+        code, loc = call("GET", "/api/billing/toss/page", host("acme"), login("acme", "emp@acme.test"))
+        assert code == 302, (code, loc)
         assert ck.startswith("cust_") and len(ck) > 20
         code, loc = call("GET", f"/api/billing/toss/success?customerKey=cust_wrong&authKey=auth_ok", host("acme"))
         assert code == 302 and loc.endswith("billing=fail"), loc

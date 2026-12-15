@@ -15,7 +15,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import config, control, db, fx, jobs, sandbox, seed, serve, tenancy, watchdog
 from .api import (account, accounting, admin, ask, bots, budgets, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
-                  tickets, trips)
+                  servicedesk, tickets, trips)
 from .config import COMPANY, STATIC_DIR  # noqa: F401
 
 log = logging.getLogger("infraflow")
@@ -60,7 +60,7 @@ async def demo_start(request):
 
 
 routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, bots, tickets, knowledge, quality, insights, admin, org, pet,
-                       platform, budgets) for r in m.routes]
+                       platform, budgets, servicedesk) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/demo/start", demo_start, methods=["POST"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
@@ -195,6 +195,8 @@ async def lifespan(app):
     with db.named_lock("startup"):                    # several workers start together: one migrates and seeds, the others wait
         db.init()
         fx.ensure_defaults()
+        from . import servicedesk as forms
+        forms.seed_types()                            # the starting request forms (purchase, supplies, certificates…)
         db.set_setting("company", COMPANY)
         if config.SEED_DEMO:
             seed.seed_if_empty()

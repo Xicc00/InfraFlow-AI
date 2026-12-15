@@ -215,8 +215,9 @@ def open_tenant(slug: str, row=None):
             with tenancy.use(t):
                 t.ensure_dirs()
                 db.init()
-                from . import fx
+                from . import fx, servicedesk
                 fx.ensure_defaults()
+                servicedesk.seed_types()
                 if row:
                     db.set_setting("company", row["name"])
             _ready.add(slug)

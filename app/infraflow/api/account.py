@@ -316,6 +316,12 @@ async def me(request, user):
          "review": db.val("SELECT COUNT(*) FROM questions WHERE review IS NULL AND provider!='pilot'") or 0 if user["role"] == "admin" else 0}
     if user.get("lang") != i18n.lang():                       # e-mails go out in the language the person uses
         db.update("users", user["id"], lang=i18n.lang())
+    from . import servicedesk                                 # general-affairs requests: approvals, the Admin desk, answers
+    sr = servicedesk.badges(user)
+    b["approvals"] += sr["request_approvals"]
+    b["answers"] += sr["request_updates"]
+    b["tickets"] += sr.get("desk_requests", 0)
+    b["desk_requests"] = sr.get("desk_requests", 0)
     b["notifications"] = notify.unread(user["id"])
     if user["role"] in auth.PAY:
         b["payments"] = (db.val("SELECT COUNT(*) FROM reports WHERE status='approved'") or 0) + (db.val("SELECT COUNT(*) FROM reports WHERE advance_status='requested'") or 0)

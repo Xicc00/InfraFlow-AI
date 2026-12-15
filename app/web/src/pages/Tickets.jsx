@@ -3,16 +3,34 @@ import { useEffect, useState } from "react";
 import { LuInbox, LuPlus, LuSparkles, LuSend, LuBookMarked, LuBot, LuUser } from "react-icons/lu";
 import { api, ago, toast, useApi, useApp } from "../lib.jsx";
 import { Answer, Btn, Card, Empty, Field, Modal, PageHead, Pill, Spinner, Status, Tabs } from "../ui.jsx";
+import { DeskRequests, FormsAdmin, MyServiceRequests } from "./requests/ServiceRequests.jsx";
 
+const tabParam = () => new URLSearchParams(window.location.hash.split("?")[1] || "").get("tab");
+
+/* My requests: requests on forms (purchase, supplies, certificates, repairs) and questions to the Admin desk */
 export function MyRequests() {
+  const [tab, setTab] = useState(() => (tabParam() === "questions" ? "questions" : "forms"));
+  const [creating, setCreating] = useState(false);
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <PageHead title={t("My requests")} sub={t("Requests on a form and questions to the Admin desk")}
+        actions={<><Btn kind="ghost" icon={LuInbox} onClick={() => setAsking(true)}>{t("Ask a question")}</Btn><Btn kind="primary" icon={LuPlus} onClick={() => { setTab("forms"); setCreating(true); }}>{t("New request")}</Btn></>} />
+      <Tabs tabs={[["forms", "Requests"], ["questions", "Questions"]]} value={tab} onChange={setTab} />
+      {tab === "forms" ? <MyServiceRequests creating={creating} setCreating={setCreating} onQuestion={() => { setCreating(false); setAsking(true); }} />
+        : <MyQuestions />}
+      {asking && <NewRequest onClose={() => setAsking(false)} onDone={() => { setAsking(false); setTab("questions"); }} />}
+    </>
+  );
+}
+
+function MyQuestions() {
   const { refresh } = useApp();
   const { data, loading, reload } = useApi("/api/tickets");
   const [open, setOpen] = useState(null);
-  const [creating, setCreating] = useState(false);
   const view = async (tk) => { setOpen(open === tk.id ? null : tk.id); if (tk.status === "answered" && !tk.seen) { await api(`/api/tickets/${tk.id}`); refresh(); reload(); } };
   return (
     <>
-      <PageHead title={t("My requests")} sub={t("Questions you sent to the Admin desk")} actions={<Btn icon={LuPlus} onClick={() => setCreating(true)}>{t("New request")}</Btn>} />
       <Card pad={false}>
         {loading ? <div className="card-b"><Spinner /></div> : !data.length ? <div className="card-b"><Empty icon={LuInbox} title={t("No requests")}>{t("When the AI can't answer, send the question to the Admin desk from the Ask page.")}</Empty></div> : (
           <ul className="tickets">
@@ -36,7 +54,6 @@ export function MyRequests() {
           </ul>
         )}
       </Card>
-      {creating && <NewRequest onClose={() => setCreating(false)} onDone={() => { setCreating(false); reload(); }} />}
     </>
   );
 }
@@ -95,16 +112,18 @@ function TicketDetail({ id, onChanged }) {
 }
 
 export function Desk() {
-  const { refresh } = useApp();
-  const [tab, setTab] = useState("open");
-  const { data, loading, reload } = useApi(`/api/tickets?all=1${tab === "all" ? "" : `&status=${tab}`}`);
+  const { refresh, me } = useApp();
+  const [tab, setTab] = useState(() => tabParam() || "open");
+  const forms = tab === "requests" || tab === "forms";
+  const { data, loading, reload } = useApi(forms ? null : `/api/tickets?all=1${tab === "all" ? "" : `&status=${tab}`}`);
   const [sel, setSel] = useState(null);
   useEffect(() => { if (data && data.length && !data.some((tk) => tk.id === sel)) setSel(data[0].id); if (data && !data.length) setSel(null); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <PageHead title={t("Admin desk")} sub={t("Questions the AI could not answer — every answer you publish becomes knowledge")} />
-      <Tabs tabs={[["open", "Open"], ["answered", "Answered"], ["all", "All"]]} value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
-      {loading && !data ? <Spinner /> : !data.length ? <Card><Empty icon={LuInbox} title={t("No tickets here")}>{t("Inbox zero.")}</Empty></Card> : (
+      <PageHead title={t("Admin desk")} sub={t("Questions the AI could not answer and requests on forms — every answer you publish becomes knowledge")} />
+      <Tabs tabs={[["open", "Open questions"], ["answered", "Answered"], ["all", "All questions"], ["requests", "Requests", (me.badges && me.badges.desk_requests) || 0], ["forms", "Forms"]]}
+        value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
+      {tab === "requests" ? <DeskRequests onChanged={refresh} /> : tab === "forms" ? <FormsAdmin /> : loading && !data ? <Spinner /> : !data.length ? <Card><Empty icon={LuInbox} title={t("No tickets here")}>{t("Inbox zero.")}</Empty></Card> : (
         <div className="appr">
           <div className="appr-list">
             {data.map((tk) => (

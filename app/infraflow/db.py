@@ -259,6 +259,20 @@ def _m15_budgets(c):
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_budgets_cc_year ON budgets(cost_center, year)")
 
 
+def _m16_service_requests(c):
+    """General-affairs requests on forms the Admin desk defines (purchase, supplies, certificates, facilities)."""
+    c.execute("""CREATE TABLE IF NOT EXISTS request_types(id INTEGER PRIMARY KEY, "key" TEXT, name TEXT NOT NULL, description TEXT, keywords TEXT,
+                 icon TEXT, fields TEXT, approval TEXT DEFAULT 'none', sla_days INTEGER DEFAULT 0, active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0,
+                 created_by INTEGER, created_at TEXT, updated_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS service_requests(id INTEGER PRIMARY KEY, code TEXT UNIQUE, type_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+                 department_id INTEGER, title TEXT, answers TEXT, status TEXT DEFAULT 'approval', step INTEGER DEFAULT 0, approver_id INTEGER,
+                 on_behalf_of INTEGER, history TEXT, assignee_id INTEGER, result_note TEXT, result_file TEXT, seen INTEGER DEFAULT 1,
+                 created_at TEXT, updated_at TEXT, done_at TEXT)""")
+    c.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_request_types_key ON request_types("key")')
+    c.execute("CREATE INDEX IF NOT EXISTS ix_service_requests_user ON service_requests(user_id, status)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_service_requests_approver ON service_requests(approver_id, status)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -275,6 +289,7 @@ MIGRATIONS = [
     (13, "policy: car allowance, personal days around a business trip", _m13_policy),
     (14, "Ask AI: follow-up questions in one conversation", _m14_threads),
     (15, "annual budgets per cost center", _m15_budgets),
+    (16, "general-affairs requests on forms", _m16_service_requests),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

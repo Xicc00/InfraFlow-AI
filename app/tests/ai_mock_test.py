@@ -52,6 +52,10 @@ class Mock(BaseHTTPRequestHandler):
         elif "THEIR TASKS RIGHT NOW" in text:  # the assistant in the corner
             LAST["pet"] = text
             out = "Flower: You have **one draft report** left — finish it under \"Reports\". The Tokyo hotel cap is 250 USD per night (§5)."
+        elif "Pick the one" in text and "form below" in text:   # which request form fits, filled where the text says it
+            import re as _re
+            fid = int(_re.search(r"- id (\d+): Purchase request", text).group(1))
+            out = json.dumps({"type_id": fid, "values": {"item": "27-inch monitor", "quantity": 2, "needed_by": "2027-01-10", "bogus": "x"}})
         elif "Employee question" in text:
             LAST["ask"] = text
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
@@ -91,6 +95,9 @@ def main():
         assert "Employee: What is the hotel limit in Tokyo?\nYou: <think>" not in LAST["ask"] and "Employee: What is the hotel limit in Tokyo?" in LAST["ask"], LAST["ask"][-600:]
         assert LAST["ask"].rstrip().endswith("Employee question:\nAnd in Osaka?"), LAST["ask"][-200:]
         print("✓ follow-up question: the earlier turn reaches the model and the hotel section (§5) is found again for \"And in Osaka?\"")
+        sug = st.call("POST", "/api/requests/suggest", emp, {"text": "Two 27-inch monitors for the design team by 10 January please"})["suggestion"]
+        assert sug["by"] == "ai" and sug["values"] == {"item": "27-inch monitor", "quantity": 2, "needed_by": "2027-01-10"}, sug
+        print("✓ request forms: the model picks the purchase form and fills in what the text says (unknown fields dropped)")
         s = st.call("POST", "/api/receipts/scan", emp, {"sample": "hotel_tokyo"})
         assert s["source"].startswith("AI OCR") and s["fields"]["total"] == 79400 and s["fields"]["currency"] == "JPY", s
         assert SEEN[-1]["json"] and SEEN[-1]["image"]

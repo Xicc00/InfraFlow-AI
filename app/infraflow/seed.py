@@ -119,7 +119,7 @@ def reset():
     visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
     with db.audit_unguarded(), db.tx() as c:
         c.execute('DELETE FROM settings WHERE "key"=\'audit_anchor\'')         # the demo's audit log starts afresh
-        for t in ("budgets", "card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+        for t in ("service_requests", "budgets", "card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
@@ -267,6 +267,8 @@ def _seed():
             db.update("tickets", tid, status="answered", answer=answer, answered_by=uid["soyeon"], faq_chunk_id=cid, answered_at=ans_at.isoformat())
 
     seed_reports(users, T)
+    from . import servicedesk                           # general-affairs requests on forms
+    servicedesk.seed_demo(uid)
     quality.run_regression("Baseline: every reviewed answer of the pilot")
     db.audit(None, "seed", "system", None, "Demo data created")
 

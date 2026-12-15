@@ -71,6 +71,8 @@ jobs:
         run: python tests/access_test.py
       - name: Policy checks (car, proof, personal days, split bills)
         run: python tests/policy_gaps_test.py
+      - name: Follow-up questions in Ask AI and the chat apps
+        run: python tests/followup_test.py
       - name: The public demo, one copy per visitor
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in, signed by the JDK's XML-signature implementation, and the attacks it must refuse
@@ -148,6 +150,8 @@ jobs:
         run: python tests/access_test.py
       - name: Policy checks (car, proof, personal days, split bills)
         run: python tests/policy_gaps_test.py
+      - name: Follow-up questions in Ask AI and the chat apps
+        run: python tests/followup_test.py
       - name: The public demo, one copy per visitor (a MySQL database each)
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in (MySQL)

@@ -1,6 +1,6 @@
 import { t, tj } from "../i18n.js";
 import { useEffect, useRef, useState } from "react";
-import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles } from "react-icons/lu";
+import { LuSend, LuBot, LuBookOpen, LuInbox, LuLanguages, LuTriangleAlert, LuFileText, LuSparkles, LuMessageSquarePlus, LuCornerDownRight } from "react-icons/lu";
 import { api, apiStream, toast, useApi, useApp } from "../lib.jsx";
 import { Answer, Btn, CsatButtons, Field, Modal, PageHead, Pill, SourceText, Typing, useTypewriter } from "../ui.jsx";
 
@@ -40,15 +40,23 @@ export default function Ask() {
   const [sel, setSel] = useState(null);
   const [active, setActive] = useState(null);
   const [esc, setEsc] = useState(null);
+  const [thread, setThread] = useState(null);      // the conversation a follow-up question belongs to
   const box = useRef(null);
 
+  /* Coming back shows the last conversation. Within half an hour it simply goes on; later, a new question starts a new
+     conversation (the old one stays above, faded). */
   useEffect(() => {
     api("/api/questions").then((h) => {
-      const old = h.slice(0, 3).reverse().flatMap((x) => [{ role: "user", text: x.text, old: true },
-        { role: "bot", id: x.id, answer: x.answer, found: !!x.found, old: true, rated: x.csat, ticket: x.escalated, sources: x.sources || [] }]);
-      setMsgs(old);
+      if (!h.length) return;
+      const last = h[0];
+      const turns = h.filter((x) => x.thread_id === last.thread_id).slice(0, 4).reverse();
+      setMsgs(turns.flatMap((x) => [{ role: "user", text: x.text, old: true },
+        { role: "bot", id: x.id, answer: x.answer, found: !!x.found, old: true, rated: x.csat, ticket: x.escalated, sources: x.sources || [] }]));
+      const age = Date.now() - new Date(String(last.created_at).replace(" ", "T")).getTime();
+      if (age >= 0 && age < 30 * 60 * 1000) setThread(last.thread_id);
     }).catch(() => {});
   }, []);
+  const newChat = () => { setMsgs([]); setThread(null); setSel(null); setActive(null); };
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [msgs, busy]);
 
   const ask = async (text) => {
@@ -62,14 +70,15 @@ export default function Ask() {
       let r;
       if (config.ai_stream) {
         try {        // the answer appears as the model writes it; the final text (citations checked) replaces it at the end
-          r = await apiStream("/api/ask/stream", { question }, (kind, piece) => {
+          r = await apiStream("/api/ask/stream", { question, thread_id: thread }, (kind, piece) => {
             if (kind === "delta") { got = true; setMsgs((ms) => ms.map((x) => (x.sid === sid ? { ...x, answer: x.answer + piece } : x))); }
           });
         } catch (e) {
           if (e.http || got) throw e;
-          r = await api("/api/ask", { method: "POST", body: { question } });     // a proxy that cannot stream: one piece
+          r = await api("/api/ask", { method: "POST", body: { question, thread_id: thread } });     // a proxy that cannot stream: one piece
         }
-      } else r = await api("/api/ask", { method: "POST", body: { question } });
+      } else r = await api("/api/ask", { method: "POST", body: { question, thread_id: thread } });
+      if (r.thread_id) setThread(r.thread_id);
       const msg = { role: "bot", ...r, fresh: !got };
       setMsgs((m) => (config.ai_stream ? m.map((x) => (x.sid === sid ? msg : x)) : [...m, msg])); setSel(msg); setActive(null);
       if (r.warning) toast(r.warning, "warn");
@@ -90,7 +99,8 @@ export default function Ask() {
 
   return (
     <>
-      <PageHead title={t("Ask AI")} sub={t("Travel & Expense Policy and General Affairs Guide · answers only from company documents, with sources")} />
+      <PageHead title={t("Ask AI")} sub={t("Travel & Expense Policy and General Affairs Guide · answers only from company documents, with sources")}
+        actions={msgs.length > 0 && <Btn size="sm" kind="ghost" icon={LuMessageSquarePlus} onClick={newChat} disabled={busy}>{t("New conversation")}</Btn>} />
       <div className="ask">
         <section className="chat card">
           <div className="msgs" ref={box}>
@@ -109,6 +119,7 @@ export default function Ask() {
                       : <><Typing /> <span className="muted small">{t("Searching the policy and writing an answer…")}</span></>) : (
                   <Typed text={m.answer} fresh={m.fresh} onGrow={() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }} onCite={(ref) => { setSel(m); setActive(ref); }}>
                     <div className="msg-meta">
+                      {m.followup && !m.old && <Pill title={t("Read together with your previous question")}><LuCornerDownRight /> {t("follow-up")}</Pill>}
                       {!m.old && <span className="muted small">{m.mode === "ai" ? <><LuSparkles /> {m.provider} · {(m.latency_ms / 1000).toFixed(1)}s</> : t(m.provider)}</span>}
                       {m.found && !m.old && (m.sources || []).length > 0 && <button className="link small only-m" onClick={() => setSel(m)}>{t("{n} sources", { n: m.sources.length })}</button>}
                       {!m.old && <CsatButtons value={m.rated} onRate={(v) => rate(m, v)} />}
@@ -131,7 +142,7 @@ export default function Ask() {
               {(sug.data?.chips || []).map((c) => <button key={c} className="chip" onClick={() => ask(c)} disabled={busy}>{c}</button>)}
             </div>
             <form onSubmit={(e) => { e.preventDefault(); ask(); }}>
-              <textarea value={q} rows={1} placeholder={t("Ask about hotels, taxis, per diem, receipts, deadlines…")} onChange={(e) => setQ(e.target.value)}
+              <textarea value={q} rows={1} placeholder={t(thread ? "Ask a follow-up, e.g. “And in Osaka?”, or a new question…" : "Ask about hotels, taxis, per diem, receipts, deadlines…")} onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} aria-label={t("Your question")} />
               <Btn kind="primary" icon={LuSend} type="submit" loading={busy} aria-label={t("Send")} />
             </form>

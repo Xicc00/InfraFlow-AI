@@ -53,6 +53,7 @@ class Mock(BaseHTTPRequestHandler):
             LAST["pet"] = text
             out = "Flower: You have **one draft report** left — finish it under \"Reports\". The Tokyo hotel cap is 250 USD per night (§5)."
         elif "Employee question" in text:
+            LAST["ask"] = text
             out = "<think>checking §5</think>The cap in Tokyo is **250 USD per night** (§5).\n- Above the cap you pay the difference unless the Department Head approved it (§5.1)."
         elif "approver" in text.lower():
             out = json.dumps({"en": "Seo Yuna's Tokyo trip totals 2.2M KRW. All checks pass (§5, §8). Approve.",
@@ -84,6 +85,12 @@ def main():
         emp = st.login("minji")
         a = st.call("POST", "/api/ask", emp, {"question": "What is the hotel limit in Tokyo?"})
         assert a["mode"] == "ai" and "<think>" not in a["answer"] and a["sources"][0]["ref"] == "§5" and a["sources"][0]["cited"], a
+        assert "Earlier in this conversation" not in LAST["ask"], LAST["ask"][-300:]
+        f = st.call("POST", "/api/ask", emp, {"question": "And in Osaka?", "thread_id": a["thread_id"]})
+        assert f["followup"] and f["thread_id"] == a["thread_id"] and "[§5]" in LAST["ask"], (f, LAST["ask"][:200])
+        assert "Employee: What is the hotel limit in Tokyo?\nYou: <think>" not in LAST["ask"] and "Employee: What is the hotel limit in Tokyo?" in LAST["ask"], LAST["ask"][-600:]
+        assert LAST["ask"].rstrip().endswith("Employee question:\nAnd in Osaka?"), LAST["ask"][-200:]
+        print("✓ follow-up question: the earlier turn reaches the model and the hotel section (§5) is found again for \"And in Osaka?\"")
         s = st.call("POST", "/api/receipts/scan", emp, {"sample": "hotel_tokyo"})
         assert s["source"].startswith("AI OCR") and s["fields"]["total"] == 79400 and s["fields"]["currency"] == "JPY", s
         assert SEEN[-1]["json"] and SEEN[-1]["image"]

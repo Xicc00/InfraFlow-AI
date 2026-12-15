@@ -9,12 +9,12 @@ import re
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
-from .. import ai, db, i18n, kb, rules, tenancy
+from .. import ai, db, followup, i18n, kb, rules, tenancy
 from .common import HTTPError, ai_message, api, body, pid, must, R
 from .reports import decide
 
 
-def ask_prompt(question, chunks):
+def ask_prompt(question, chunks, history=()):
     ex = "\n\n".join(f"[{c['ref']}] {c['title']}\n{c['text']}" for c in chunks)
     return f"""You are InfraFlow AI, the admin assistant for {tenancy.company()} employees.
 Answer ONLY from the company document excerpts provided below (Travel & Expense Policy, General Affairs Guide, Admin FAQ). Do not use outside knowledge.
@@ -31,7 +31,7 @@ Do not use headings or tables. Keep it under 120 words.
 Excerpts:
 {ex}
 
-Employee question:
+{followup.prompt_part(list(history))}Employee question:
 {ai.mask(question)}"""
 
 
@@ -45,28 +45,35 @@ def source_list(chunks, answer, r):
              "score": c.get("score", 0), "cited": c in cited} for c in use]
 
 
-async def _question(request):
+async def _question(request, user):
+    """The question, and where it stands: (question, conversation root or None, earlier turns, retrieval, search text, follow-up?)."""
     b = await body(request)
     question = (b.get("question") or "").strip()[:1000]
     if not question:
         raise HTTPError(400, "Type a question first.")
-    return question
+    root = followup.thread_of(user["id"], b.get("thread_id"))
+    history = followup.turns(user["id"], root)
+
+    def find():
+        return followup.retrieve(question, history, kb.retrieve, kb.OFFLINE_CONFIDENCE)
+    r, query, follow = await run_in_threadpool(find)
+    return {"question": question, "root": root, "history": history, "r": r, "query": query, "follow": follow}
 
 
 @api("any")
 async def ask(request, user):
-    question = await _question(request)
-    r = await run_in_threadpool(kb.retrieve, question)
+    x = await _question(request, user)
+    question, r = x["question"], x["r"]
     mode, provider, model, ms, warn = "extractive", "rules", "", 0, None
     text = None
     if ai.active() != "offline":
         try:
-            text, provider, ms, model = await run_in_threadpool(lambda: ai.complete(ask_prompt(question, r["chunks"]), (), False, 700, user["id"], interactive=True))
+            text, provider, ms, model = await run_in_threadpool(lambda: ai.complete(ask_prompt(question, r["chunks"], x["history"]), (), False, 700, user["id"], interactive=True))
             mode = "ai"
         except ai.AIError as e:
             warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
             provider = "fallback"          # AI was on but did not answer: the review queue labels these separately
-    return _finish(user, question, r, text, mode, provider, model, ms, warn)
+    return _finish(user, x, text, mode, provider, model, ms, warn)
 
 
 def _sse(kind, data) -> str:
@@ -75,8 +82,8 @@ def _sse(kind, data) -> str:
 
 @api("any")
 async def ask_stream(request, user):
-    question = await _question(request)
-    r = await run_in_threadpool(kb.retrieve, question)
+    x = await _question(request, user)
+    question, r = x["question"], x["r"]
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
     put = lambda kind, data: loop.call_soon_threadsafe(queue.put_nowait, (kind, data))
@@ -86,12 +93,12 @@ async def ask_stream(request, user):
         try:
             if ai.active() != "offline":
                 try:
-                    text, provider, ms, model = ai.stream(ask_prompt(question, r["chunks"]), lambda piece: put("delta", piece), 700, user["id"])
+                    text, provider, ms, model = ai.stream(ask_prompt(question, r["chunks"], x["history"]), lambda piece: put("delta", piece), 700, user["id"])
                     mode = "ai"
                 except ai.AIError as e:
                     warn = i18n.w(ai_message(e)) + " " + i18n.w("Showing the matching policy text instead.")
                     provider = "fallback"
-            put("done", _finish(user, question, r, text, mode, provider, model, ms, warn))
+            put("done", _finish(user, x, text, mode, provider, model, ms, warn))
         except Exception as e:  # noqa: BLE001 — the browser falls back to POST /api/ask
             put("error", {"error": str(e)[:200]})
 
@@ -107,16 +114,18 @@ async def ask_stream(request, user):
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-def _finish(user, question, r, text, mode, provider, model, ms, warn):
+def _finish(user, x, text, mode, provider, model, ms, warn):
+    question, r = x["question"], x["r"]
     if text is None:
-        text = kb.extractive_answer(question, r) or kb.not_found()
+        text = kb.extractive_answer(x["query"], r) or kb.not_found()
     found = not kb.NOT_FOUND_RE.search(text)
     sources = source_list(r["chunks"], text, r) if found else []
     topic = r["topic"] if found and r["topic"] else ("gap" if not found else "other")
     qid = db.insert("questions", user_id=user["id"], department_id=user["department_id"], text=question, answer=text,
                     sources=json.dumps([{k: s[k] for k in ("ref", "title", "doc", "kind")} for s in sources], ensure_ascii=False),
-                    topic=topic, found=1 if found else 0, provider=model or provider, latency_ms=ms, created_at=db.now_s())
-    return {"id": qid, "answer": text, "found": found, "sources": sources, "mode": mode, "provider": f"{ai.PROVIDERS[provider]['name']} · {model}" if mode == "ai" else "Offline · policy quotes",
+                    topic=topic, found=1 if found else 0, provider=model or provider, latency_ms=ms, created_at=db.now_s(),
+                    thread_id=x["root"], query=x["query"] if x["query"] != question else None)
+    return {"id": qid, "thread_id": x["root"] or qid, "followup": x["follow"], "answer": text, "found": found, "sources": sources, "mode": mode, "provider": f"{ai.PROVIDERS[provider]['name']} · {model}" if mode == "ai" else "Offline · policy quotes",
             "latency_ms": ms, "warning": warn, "tokens": r["tokens"][:12],
             "glossary": [{"term": g["term"], "matched": g["matched"]} for g in r["glossary_hits"]]}
 
@@ -148,7 +157,7 @@ async def question_escalate(request, user):
 @api("any")
 async def my_questions(request, user):
     """Earlier questions with their sources, so a citation in an old answer opens the section like a new one does."""
-    rows = db.q("SELECT id,text,answer,found,csat,escalated,created_at,sources FROM questions WHERE user_id=? ORDER BY id DESC LIMIT 40", user["id"])
+    rows = db.q("SELECT id,text,answer,found,csat,escalated,created_at,sources,thread_id FROM questions WHERE user_id=? ORDER BY id DESC LIMIT 40", user["id"])
     chunks = db.q("""SELECT c.ref, c.title, c.text, d.title AS doc, d.kind FROM chunks c JOIN documents d ON d.id=c.doc_id
                      WHERE d.status='active' ORDER BY d.id, c.id""")
     by_key = {(c["ref"], c["doc"]): c for c in chunks}
@@ -163,6 +172,7 @@ async def my_questions(request, user):
             found = [c for ref, c in by_ref.items() if cites(ref, r["answer"])][:4]
         r["sources"] = [{"ref": c["ref"], "title": c["title"], "doc": c["doc"], "kind": c["kind"], "cited": cites(c["ref"], r["answer"]),
                          "text": re.sub(r"^#+ .*\n+", "", c["text"] or "")[:1800]} for c in found if c]
+        r["thread_id"] = r["thread_id"] or r["id"]
     return rows
 
 

@@ -37,7 +37,7 @@ export function RequestBody({ r }) {
             {h.comment && <div className="muted small">“{h.comment}”</div>}</li>))}</ul>)}
       {(r.result_note || r.result_url) && (
         <div className={`sr-result ${r.status}`}>
-          <b>{t(r.status === "rejected" ? "Reason" : "From the Admin desk")}</b>{r.assignee && <span className="muted small"> · {r.assignee}</span>}
+          <div><b>{t(r.status === "rejected" ? "Reason" : "From the Admin desk")}</b>{r.assignee && <span className="muted small"> · {r.assignee}</span>}</div>
           {r.result_note && <p>{r.result_note}</p>}
           {r.result_url && <a className="btn sm" href={r.result_url} target="_blank" rel="noreferrer"><LuDownload /> {t("Open the attached file")}</a>}
         </div>)}

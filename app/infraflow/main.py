@@ -14,7 +14,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import config, control, db, fx, jobs, sandbox, seed, serve, tenancy, watchdog
-from .api import (account, accounting, admin, ask, bots, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
+from .api import (account, accounting, admin, ask, bots, budgets, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
                   tickets, trips)
 from .config import COMPANY, STATIC_DIR  # noqa: F401
 
@@ -60,7 +60,7 @@ async def demo_start(request):
 
 
 routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, bots, tickets, knowledge, quality, insights, admin, org, pet,
-                       platform) for r in m.routes]
+                       platform, budgets) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/demo/start", demo_start, methods=["POST"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))

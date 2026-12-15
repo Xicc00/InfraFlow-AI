@@ -328,7 +328,22 @@ def open_next_step(rid, after_step, at):
     payout = payout_of(db.q1("SELECT * FROM reports WHERE id=?", rid))
     for fid in notify.finance_team():
         notify.send(fid, "ready_for_payment", link="/payments", at=at, date=pay, payout=rules.fmt(payout), **report_vals(r))
+    budget_crossed(r, at)
     return None
+
+
+def budget_crossed(r, at):
+    """Finance hears once when an approval takes a cost center past 80 % or past 100 % of its annual budget."""
+    from . import budgets
+    b = budgets.for_report(dict(r))
+    if not b:
+        return
+    for mark in (100, budgets.WARN_PCT):
+        if b["pct_before"] < mark <= b["pct_after"]:
+            for fid in notify.finance_team():
+                notify.send(fid, "budget_crossed", link="/budgets", at=at, cc=b["code"], year=b["year"], pct=b["pct_after"],
+                            used=rules.fmt(b["after"]), budget=rules.fmt(b["budget"]), code=r.get("code") or "")
+            return
 
 
 def decide(approval, user, decision, comment="", at=None):
@@ -507,6 +522,9 @@ def _report_out(r, viewer, full=False):
         if t and t["status"] == "approved" and t["user_id"] == r["user_id"] and t["est_total"]:
             pd = rules.per_diem(r)["total_krw"]
             r["budget"] = trips.budget_vs_actual(t, r, r["expenses"], pd)
+        if viewer["id"] != r["user_id"] and r["status"] in ("submitted", "approved", "paid", "returned"):
+            from . import budgets                    # what approving it does to the cost center's annual budget
+            r["budget_impact"] = budgets.for_report({**r, "total_krw": r.get("total_krw")})
         if r["status"] != "draft":
             r["ai"] = {"rec": r["ai_rec"], "summary": summary_for(r, raw_pre, owner["name"]) if raw_pre else r["ai_summary"], "feedback": r["ai_feedback"]}
     for k in ("ai_rec", "ai_summary"):

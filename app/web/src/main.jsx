@@ -2,7 +2,7 @@ import { t, tj } from "./i18n.js";
 import { createRoot } from "react-dom/client";
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
-import { LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone, LuUsers, LuScale, LuCalculator, LuHistory, LuCreditCard, LuPlug, LuServerCog } from "react-icons/lu";
+import { LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone, LuUsers, LuScale, LuCalculator, LuHistory, LuCreditCard, LuPlug, LuServerCog, LuPiggyBank } from "react-icons/lu";
 import { api, AppCtx, duty, go, ROLE_LABEL, Toaster, useApp, useNarrow, useRoute } from "./lib.jsx";
 import { applyLang, getLang, initialLang, LANGS } from "./i18n.js";
 import { Btn, ErrorBox, Modal, Seal, Spinner } from "./ui.jsx";
@@ -17,6 +17,7 @@ import Quality from "./pages/Quality.jsx";
 import Insights from "./pages/Insights.jsx";
 import { AccountingPage, AiPage, AuditPage, IntegrationsPage, PeoplePage, PlanPage, PolicyPage, SystemPage } from "./pages/Settings.jsx";
 import Payments from "./pages/Payments.jsx";
+import Budgets from "./pages/Budgets.jsx";
 import { AccountModal, MfaSetup } from "./pages/settings/Account.jsx";
 import { NotificationsModal, PrivacyModal } from "./pages/settings/Privacy.jsx";
 import Pet from "./pet/Pet.jsx";
@@ -36,6 +37,7 @@ const NAV = [
     ["policy", "Policy limits", LuScale, null, ["admin", "executive", "auditor", "finance"]]] },
   { group: "Finance", items: [
     ["payments", "Payments", LuBanknote, "payments", "finance_view"],
+    ["budgets", "Budgets", LuPiggyBank, null, ["admin", "executive", "auditor", "finance", "manager"]],
     ["accounting", "Accounting setup", LuCalculator, null, ["admin", "executive", "auditor", "finance"]]] },
   { group: "Management", items: [
     ["insights", "Insights", LuChartColumn, null, ["admin", "executive", "manager", "finance", "auditor"]],
@@ -75,7 +77,7 @@ class PageBoundary extends Component {
 }
 const PAGES = { home: Home, ask: Ask, receipts: Receipts, reports: ReportList, approvals: Approvals, requests: MyRequests, desk: Desk,
   knowledge: Knowledge, quality: Quality, insights: Insights, payments: Payments, people: PeoplePage, policy: PolicyPage,
-  accounting: AccountingPage, audit: AuditPage, plan: PlanPage, ai: AiPage, integrations: IntegrationsPage, system: SystemPage };
+  accounting: AccountingPage, budgets: Budgets, audit: AuditPage, plan: PlanPage, ai: AiPage, integrations: IntegrationsPage, system: SystemPage };
 
 export function Mark({ size = 30 }) {
   return (

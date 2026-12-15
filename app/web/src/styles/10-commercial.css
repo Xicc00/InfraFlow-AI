@@ -116,3 +116,27 @@ input.acct { width: 90px; }
 /* several receipts read one after the other */
 .batch .tbl tr.sel td { background: var(--info-bg); }
 .batch .batch-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+
+/* annual budgets per cost center */
+.year-tabs { margin-bottom: 0; border-bottom: 0; }
+.budgets-tbl td { vertical-align: middle; }
+.bud-input { width: 130px; text-align: right; }
+.bud-bar { position: relative; display: flex; height: 8px; border-radius: 4px; background: var(--line); overflow: visible; margin: 4px 0; }
+.bud-bar span { height: 100%; }
+.bud-bar span:first-child { border-radius: 4px 0 0 4px; }
+.bud-bar .used, .bud-legend .used { background: #2F5BEA; }
+.bud-bar .pending, .bud-legend .pending { background: #8AA6F5; }
+.bud-bar .committed, .bud-legend .committed { background: repeating-linear-gradient(135deg, #C3D0FA 0 3px, #E3E9FD 3px 6px); }
+.bud-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.bud-bar.warn .used { background: #D98A00; }
+.bud-bar.over .used { background: var(--bad); }
+.bud-legend { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.bud-legend span { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-left: 8px; }
+.budget-impact { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; margin: 10px 0 4px; background: var(--ok-bg); }
+.budget-impact > svg { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.budget-impact > div { flex: 1; min-width: 0; }
+.budget-impact.warn { background: var(--warn-bg); }
+.budget-impact.bad { background: var(--bad-bg); }
+.budget-impact .bud-bar .before { background: #2F5BEA; }
+.budget-impact .bud-bar .this { background: #D98A00; }
+.budget-impact.bad .bud-bar .this { background: var(--bad); }

@@ -12,7 +12,7 @@ import { clearDone, clearScan, markSaved, openItem, problems, removeItem, saveCl
 function BatchCard({ batch, open, onSaved }) {
   const [saving, setSaving] = useState(false);
   const ready = batch.filter((x) => x.status === "ready");
-  const clean = ready.filter((x) => { const p = problems(x.scan); return !p.errors && !p.warnings; });
+  const clean = ready.filter((x) => { const p = problems(x.scan); return !p.errors && !p.warnings && !p.unread; });
   const busy = batch.some((x) => ["waiting", "reading"].includes(x.status));
   const done = batch.filter((x) => ["saved", "failed"].includes(x.status)).length;
   const save = async () => { setSaving(true); const n = await saveClean(); setSaving(false); if (n) { toast(t("{n} receipts saved to your inbox", { n })); onSaved(); } };
@@ -30,11 +30,12 @@ function BatchCard({ batch, open, onSaved }) {
             <tr key={x.key} className={open === x.key ? "sel" : ""}>
               <td className="batch-name"><b>{f && f.merchant ? f.merchant : x.name}</b>{f && f.merchant && <div className="muted small">{x.name}</div>}</td>
               <td className="small">{f ? fdate(f.date) : ""}</td>
-              <td className="r small">{f ? `${num(f.total, f.currency === "KRW" ? 0 : 2)} ${f.currency}` : ""}</td>
+              <td className="r small">{f && Number(f.total) > 0 ? `${num(f.total, f.currency === "KRW" ? 0 : 2)} ${f.currency}` : ""}</td>
               <td>{x.status === "waiting" ? <span className="muted small">{t("waiting")}</span>
                 : x.status === "reading" ? <span className="row gap"><Typing /> <span className="muted small">{t("reading…")}</span></span>
                 : x.status === "failed" ? <span className="bad-c small">{x.error}</span>
                 : x.status === "saved" ? <Pill kind="ok">{t("Saved")}</Pill>
+                : p.unread ? <Pill kind="warn" title={t(x.scan.warning || x.scan.source)}>{t("Not read — type it in")}</Pill>
                 : <Verdict compact verdict={p.errors ? "error" : p.warnings ? "warn" : "ok"} errors={p.errors} warnings={p.warnings} />}</td>
               <td className="r nowrap">
                 {x.status === "ready" && <Btn size="sm" kind={open === x.key ? "primary" : "ghost"} onClick={() => openItem(x.key)}>{t("Check")}</Btn>}

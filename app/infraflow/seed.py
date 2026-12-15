@@ -21,6 +21,7 @@ SAMPLES = {
 DEPTS = [("Sales", "CC-1102", 1), ("Marketing", "CC-3107", 1), ("IT", "CC-2041", 1), ("Operations", "CC-4420", 1), ("Finance & General Affairs", "CC-9001", 0)]
 # A cross-department project with its own budget: a report charged to it is co-signed by the project owner (§11)
 DEMO_COST_CENTERS = {"CC-7310": ("Smart Factory project", "dohyun", "IT")}
+DEMO_BUDGETS = {"CC-1102": 8_000_000, "CC-3107": 6_000_000, "CC-2041": 12_000_000, "CC-4420": 5_000_000, "CC-9001": 3_000_000, "CC-7310": 20_000_000}
 USERS = [  # email, name, role, department, title, pilot
     ("minji", "Kim Minji", "employee", "Marketing", "Marketing Specialist", 1),
     ("yuna", "Seo Yuna", "employee", "Marketing", "Brand Manager", 1),
@@ -118,7 +119,7 @@ def reset():
     visitors typed in are removed (ECB rates stay); the administrator from .env is created again."""
     with db.audit_unguarded(), db.tx() as c:
         c.execute('DELETE FROM settings WHERE "key"=\'audit_anchor\'')         # the demo's audit log starts afresh
-        for t in ("card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
+        for t in ("budgets", "card_transactions", "card_imports", "corporate_cards", "cost_centers", "audit", "checks_log", "approvals", "expenses", "reports", "tickets", "questions", "chunks", "documents", "users", "departments",
                   "revoked_tokens", "login_failures", "quality_runs", "ocr_reads", "notifications", "trip_requests"):
             c.execute(f"DELETE FROM {t}")
         c.execute("DELETE FROM fx_rates WHERE source NOT LIKE 'ECB%'")
@@ -204,6 +205,8 @@ def _seed():
                   created_at=at(1, 0).isoformat())
     for code, (name, owner, d) in DEMO_COST_CENTERS.items():
         db.insert("cost_centers", code=code, name=name, owner_id=uid[owner], department_id=dept[d], active=1, created_at=at(1, 0).isoformat())
+    for code, krw in DEMO_BUDGETS.items():           # this year's travel budgets, set by Finance (the pilot's few weeks use part of them)
+        db.insert("budgets", cost_center=code, year=db.today().year, amount_krw=krw, updated_by=uid.get("eunbi"), updated_at=at(1, 0).isoformat())
     users = {k: auth.load_user(v) for k, v in uid.items()}
 
     # knowledge base

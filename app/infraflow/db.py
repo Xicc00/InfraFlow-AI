@@ -252,6 +252,13 @@ def _m14_threads(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_questions_thread ON questions(user_id, thread_id)")
 
 
+def _m15_budgets(c):
+    """Annual budgets per cost center (a department's or a project's), set by Finance."""
+    c.execute("""CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY, cost_center TEXT NOT NULL, year INTEGER NOT NULL,
+                 amount_krw INTEGER NOT NULL, updated_by INTEGER, updated_at TEXT)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_budgets_cc_year ON budgets(cost_center, year)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -267,6 +274,7 @@ MIGRATIONS = [
     (12, "several workers: shared counters, cooldowns and the scheduler lease", _m12_shared),
     (13, "policy: car allowance, personal days around a business trip", _m13_policy),
     (14, "Ask AI: follow-up questions in one conversation", _m14_threads),
+    (15, "annual budgets per cost center", _m15_budgets),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

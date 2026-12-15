@@ -61,14 +61,16 @@ async function runBatch() {
   if (read && !subs.size) toast(t("{n} receipts read — open Receipts to check and save them", { n: read }));
 }
 
-export const problems = (scan) => ({ errors: scan.checks.filter((c) => c.sev === "error").length, warnings: scan.checks.filter((c) => c.sev === "warn").length });
+/* unread: nothing could be read (an image while the AI is off, a scanned PDF) — it needs the fields typed in */
+export const problems = (scan) => ({ errors: scan.checks.filter((c) => c.sev === "error").length, warnings: scan.checks.filter((c) => c.sev === "warn").length,
+  unread: !(scan.fields && Number(scan.fields.total) > 0) });
 
 /* open one receipt of the batch in the check panel */
 export const openItem = (key) => { const it = state.batch.find((x) => x.key === key); if (it && it.scan) set({ scan: { ...it.scan, batchKey: key } }); };
 
 /* the ones without errors or warnings go straight to the inbox, as read */
 export async function saveClean() {
-  const clean = state.batch.filter((x) => x.status === "ready" && !problems(x.scan).errors && !problems(x.scan).warnings);
+  const clean = state.batch.filter((x) => { if (x.status !== "ready") return false; const p = problems(x.scan); return !p.errors && !p.warnings && !p.unread; });
   let n = 0;
   for (const it of clean) {
     try {

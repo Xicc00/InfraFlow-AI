@@ -14,6 +14,8 @@ from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 import smoke_test as st  # noqa: E402
 
+SAMPLES = st.APP / "infraflow" / "seed" / "receipts"
+
 
 async def flow():
     async with async_playwright() as p:
@@ -88,6 +90,21 @@ async def flow():
         await pg.goto(st.BASE + "/#/reports")
         await pg.click("tr:has-text('Singapore') button:has-text('Start report')")
         await pg.wait_for_selector("text=Budget vs actual")
+        # several receipts at once: read one after the other, each with its own check; open one, save it, go to the next
+        await pg.goto(st.BASE + "/#/receipts")
+        await pg.set_input_files(".drop input[type=file][multiple]", [str(SAMPLES / "folio_tokyo.pdf"), str(SAMPLES / "eticket_icn_nrt.pdf"),
+                                                                      str(SAMPLES / "taxi_seoul.jpg")])
+        await pg.wait_for_function("""() => { const b = document.querySelector('.batch'); return b && b.querySelectorAll('tbody tr').length === 3
+                                      && !/reading|waiting/.test(b.innerText); }""", timeout=60000)
+        assert "Hotel" in await pg.inner_text(".batch tbody tr >> nth=0") or "folio" in await pg.inner_text(".batch tbody tr >> nth=0")
+        await pg.click(".batch tbody tr >> nth=0 >> button:has-text('Check')")
+        await pg.wait_for_selector(".scan >> text=Rules check")
+        await pg.select_option(".scan .save-row select", "")
+        await pg.click(".scan button:has-text('Save to inbox')")
+        await pg.click(".scan button:has-text('Next receipt')")
+        await pg.wait_for_selector(".batch tbody tr.sel")
+        assert "Saved" in await pg.inner_text(".batch tbody tr >> nth=0")
+        assert await pg.locator(".batch tbody tr.sel").count() == 1
         # the archive sheet of the report approved above
         await pg.goto(st.BASE + "/#/reports")
         await pg.click("tr:has-text('Tokyo client campaign trip')")
@@ -97,6 +114,7 @@ async def flow():
         await b.close()
         assert not errors, errors
         print("✓ UI flow: demo login → scan receipt → add to report → submit with note → manager approves → admin fixes a wrong answer (regression passes) → Finance pays")
+        print("✓ UI flow: three receipts chosen at once are read one after the other; one is checked and saved, Next receipt opens the following one")
         print("✓ UI flow: trip pre-approval requested with the rules' estimate → manager approves in Trip requests → report started from the PA → archive sheet with seals")
 
 

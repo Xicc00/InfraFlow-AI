@@ -28,7 +28,7 @@ function AttachProof({ category, onAttached }) {
     </div>);
 }
 
-export function ScanPanel({ scan, reports, onClose, onSaved }) {
+export function ScanPanel({ scan, reports, onClose, onSaved, onNext }) {
   const [f, setF] = useState(scan.fields);
   const [extra, setExtra] = useState(scan.extra || {});
   const [checks, setChecks] = useState(scan.checks);
@@ -91,6 +91,7 @@ export function ScanPanel({ scan, reports, onClose, onSaved }) {
             {saved ? (
               <div className="saved">
                 <Pill kind="ok">{t("Saved")}</Pill>
+                {onNext && <Btn size="sm" kind="primary" onClick={onNext}>{t("Next receipt")}</Btn>}
                 {dest && <Btn size="sm" onClick={() => go(`/reports/${dest}`)}>{t("Open report")}</Btn>}
                 <CsatButtons label={t("Was this check helpful?")} onRate={(c) => api(`/api/expenses/${saved.id}/csat`, { method: "POST", body: { csat: c } }).then(() => toast(t("Thanks for the rating")))} />
               </div>

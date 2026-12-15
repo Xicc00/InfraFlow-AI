@@ -112,3 +112,7 @@ input.acct { width: 90px; }
 .drop .no-receipt { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); width: 100%; flex-wrap: wrap; }
 .attach-proof { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 28px 16px; min-height: 220px; }
 .attach-proof > svg { width: 34px; height: 34px; color: var(--muted); }
+
+/* several receipts read one after the other */
+.batch .tbl tr.sel td { background: var(--info-bg); }
+.batch .batch-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }

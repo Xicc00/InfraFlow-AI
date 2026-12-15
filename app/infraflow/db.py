@@ -280,6 +280,15 @@ def _m17_mail_receipts(c):
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_mail_receipts_message ON mail_receipts(message_id)")
 
 
+def _m18_push(c):
+    """Push notifications: one subscription per person and browser (endpoint + the browser's key and auth secret)."""
+    c.execute("""CREATE TABLE IF NOT EXISTS push_subscriptions(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL,
+                 endpoint_hash TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, agent TEXT, created_at TEXT, last_ok TEXT,
+                 failures INTEGER DEFAULT 0)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_push_endpoint ON push_subscriptions(endpoint_hash)")   # endpoints are long: keyed by hash
+    c.execute("CREATE INDEX IF NOT EXISTS ix_push_user ON push_subscriptions(user_id)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -298,6 +307,7 @@ MIGRATIONS = [
     (15, "annual budgets per cost center", _m15_budgets),
     (16, "general-affairs requests on forms", _m16_service_requests),
     (17, "receipts forwarded by e-mail", _m17_mail_receipts),
+    (18, "push notifications to phones and computers", _m18_push),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

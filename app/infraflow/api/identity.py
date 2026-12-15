@@ -144,6 +144,8 @@ def _apply(uid, f, request):
     db.update("users", uid, **f)
     if f.get("active") == 0 and old["active"]:
         auth.end_all_sessions(uid)                      # leaves the company: signed out everywhere, at once
+        from .. import webpush
+        webpush.forget_user(uid)                        # and no more notifications on their phone
     db.audit(None, "scim", "user", uid, {k: v for k, v in f.items()})
     return JSONResponse(_user_out(_load(uid), request), media_type=CT)
 

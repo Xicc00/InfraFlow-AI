@@ -108,6 +108,8 @@ async def admin_update_user(request, user):
     db.update("users", target["id"], **cols)
     if cols.get("active") == 0:
         auth.end_all_sessions(target["id"])
+        from .. import webpush
+        webpush.forget_user(target["id"])
     db.audit(user["id"], "deactivate" if cols.get("active") == 0 else "reactivate" if cols.get("active") == 1 else
              "corporate_card" if "corporate_card" in cols and len(cols) == 1 else
              "car_allowance" if "car_allowance" in cols and len(cols) == 1 else "role",

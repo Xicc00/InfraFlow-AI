@@ -185,8 +185,9 @@ def send(user_id, kind, link="", at=None, **vals):
                         status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
             tenancy.spawn(_deliver, nid)
-        from . import chat
+        from . import chat, webpush
         chat.push_async(nid)                                # and to Slack / Teams / KakaoWork, when the person is there
+        webpush.send_to_user(u["id"], subject, text, link, kind)   # and to the phones and computers that allowed notifications
         return nid
     except Exception:  # a notification must never break the business action
         log.exception("notification failed")

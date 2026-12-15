@@ -12,7 +12,8 @@ import sys
 APP = pathlib.Path(__file__).resolve().parents[1]
 WEB = APP / "web"
 info = json.loads((APP / "infraflow" / "static" / "build-info.json").read_text())
-files = sorted([p.relative_to(WEB).as_posix() for p in (WEB / "src").rglob("*") if p.is_file()] + ["build.mjs", "package.json"])
+files = sorted([p.relative_to(WEB).as_posix() for d in ("src", "icons") for p in (WEB / d).rglob("*") if p.is_file()]
+               + ["sw.js", "build.mjs", "package.json"])
 h = hashlib.sha256()
 for f in files:
     h.update(f.encode() + b"\0")

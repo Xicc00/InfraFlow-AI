@@ -111,6 +111,12 @@ SMTP_USER = env("SMTP_USER")
 SMTP_PASSWORD = env("SMTP_PASSWORD")
 SMTP_FROM = env("SMTP_FROM")
 SMTP_FROM_NAME = env("SMTP_FROM_NAME", "InfraFlow AI")
+# Push notifications to phones and computers (Web Push). The signing key comes from SECRET_KEY unless VAPID_PRIVATE_KEY
+# (a P-256 key, PEM or base64url) is set; PUSH_CONTACT goes to the push services (mailto: or https: address).
+WEB_PUSH = env_bool("WEB_PUSH", True)
+VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY")
+PUSH_CONTACT = env("PUSH_CONTACT")
+PUSH_EXTRA_HOSTS = [h.strip().lower() for h in env("PUSH_EXTRA_HOSTS").split(",") if h.strip()]   # tests / private push gateways
 # Receipts forwarded by e-mail (optional): a mailbox the app reads over IMAP; the sender's address must be an employee's
 MAIL_IMAP_HOST = env("MAIL_IMAP_HOST")
 MAIL_IMAP_PORT = env_int("MAIL_IMAP_PORT", 993)

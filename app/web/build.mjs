@@ -26,6 +26,18 @@ const css = files.find((f) => f.startsWith("style-") && f.endsWith(".css"));
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B4BFF"/><stop offset="1" stop-color="#16C6B8"/></linearGradient></defs><rect width="40" height="40" rx="12" fill="url(#g)"/><path d="M13 30V14.5a4.5 4.5 0 0 1 4.5-4.5H27" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M13 20.5h9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".78"/><circle cx="28.5" cy="20.5" r="2.7" fill="#fff"/></svg>`;
 fs.writeFileSync(path.join(out, "favicon.svg"), favicon);
 fs.cpSync(path.join(here, "fonts"), path.join(out, "fonts"), { recursive: true });   // self-hosted (CSP: fonts from 'self' only)
+// installable app (PWA): icons, the manifest and the service worker (home screen, offline shell, push notifications)
+fs.cpSync(path.join(here, "icons"), path.join(out, "icons"), { recursive: true });
+fs.copyFileSync(path.join(here, "sw.js"), path.join(out, "sw.js"));
+fs.writeFileSync(path.join(out, "manifest.webmanifest"), JSON.stringify({
+  name: "InfraFlow AI", short_name: "InfraFlow", description: "AI admin assistant: policy answers, receipts, approvals and requests",
+  id: "/", start_url: "/", scope: "/", display: "standalone", background_color: "#F4F5FB", theme_color: "#5B4BFF",
+  icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
+  shortcuts: [{ name: "Snap a receipt", url: "/#/receipts", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+    { name: "Ask AI", url: "/#/ask", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+    { name: "Approvals", url: "/#/approvals", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] }],
+}, null, 1));
 fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
 <html lang="en">
 <head>
@@ -35,6 +47,10 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
 <meta name="description" content="InfraFlow AI — AI admin assistant: policy answers with sources, receipt checks and approvals.">
 <title>InfraFlow AI</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="InfraFlow">
 <link rel="preload" href="/fonts/InstrumentSans-Regular.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="/${css}">
 </head>
@@ -51,7 +67,7 @@ for (const f of fs.readdirSync(out)) console.log(`  ${f.padEnd(28)} ${(fs.statSy
 // last build, so a pushed change never reaches the server as an old bundle (the server does not build the web app).
 import crypto from "node:crypto";
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-const sources = [...walk(path.join(here, "src")), path.join(here, "build.mjs"), path.join(here, "package.json")]
+const sources = [...walk(path.join(here, "src")), ...walk(path.join(here, "icons")), path.join(here, "sw.js"), path.join(here, "build.mjs"), path.join(here, "package.json")]
   .map((f) => path.relative(here, f).split(path.sep).join("/")).sort();
 const h = crypto.createHash("sha256");
 // line endings normalised: a checkout on Windows (CRLF) gives the same fingerprint as Linux

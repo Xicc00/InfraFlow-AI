@@ -161,3 +161,7 @@ input.acct { width: 90px; }
 .form-field textarea { grid-column: 1 / -1; }
 @media (max-width: 720px) { .sr-answers { grid-template-columns: 1fr; } .form-field { grid-template-columns: 1fr 1fr; } }
 .drop .mail-hint { margin-top: 6px; }
+
+/* this device: push notifications and the installed app */
+.device-card { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--info-bg); }
+.device-card svg { vertical-align: -2px; }

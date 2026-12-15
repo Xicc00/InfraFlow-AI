@@ -1,5 +1,6 @@
 import { t, tj } from "./i18n.js";
 import { createRoot } from "react-dom/client";
+import { disablePush, startPwa } from "./pwa.js";
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { installFx } from "./fx.js";
 import { LuHouse, LuMessagesSquare, LuReceipt, LuFileText, LuInbox, LuCheckCheck, LuBookOpen, LuShieldCheck, LuChartColumn, LuLogOut, LuKeyRound, LuBanknote, LuBell, LuMenu, LuX, LuSparkles, LuBot, LuLock, LuArrowRight, LuSmartphone, LuUsers, LuScale, LuCalculator, LuHistory, LuCreditCard, LuPlug, LuServerCog, LuPiggyBank } from "react-icons/lu";
@@ -308,7 +309,8 @@ function App() {
   if (!config || me === null) return <div className="boot"><Spinner label={t("Starting InfraFlow AI…")} /></div>;
   if (!me) return <><Login config={config} lang={lang} onLang={changeLang} onLogin={(r) => { go(HOME_OF[r.user.role] || "/home"); refresh(); api("/api/config").then(setConfig).catch(() => {}); }} /><Pet key="out" page="login" character={config.assistant} /><Toaster /></>;
 
-  const logout = () => { api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); }); };
+  /* signing out also stops this device's notifications, so the next person on a shared computer does not get them */
+  const logout = () => { disablePush().catch(() => {}).finally(() => api("/api/auth/logout", { method: "POST", body: {} }).catch(() => {}).finally(() => { setMe(false); go("/home"); })); };
   const Page = PAGES[route.page] || Home;
   if (route.page === "settings") return <Redirect to={legacySettings(me.user.role)} />;
   const allowed = pagesFor(me.user.role, config.duties).has(route.page);
@@ -352,4 +354,5 @@ function App() {
 }
 
 installFx();
+startPwa();
 createRoot(document.getElementById("root")).render(<App />);

@@ -205,7 +205,7 @@ if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists(
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 # ---- v1.7: enterprise AI endpoints (own contract, own region), masking, streaming, golden answers
 AZURE_OPENAI_ENDPOINT = env("AZURE_OPENAI_ENDPOINT")             # https://<resource>.openai.azure.com

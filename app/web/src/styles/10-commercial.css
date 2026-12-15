@@ -160,3 +160,4 @@ input.acct { width: 90px; }
 .form-field { display: grid; grid-template-columns: 1fr 150px auto auto; gap: 8px; align-items: center; }
 .form-field textarea { grid-column: 1 / -1; }
 @media (max-width: 720px) { .sr-answers { grid-template-columns: 1fr; } .form-field { grid-template-columns: 1fr 1fr; } }
+.drop .mail-hint { margin-top: 6px; }

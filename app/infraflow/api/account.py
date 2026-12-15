@@ -36,7 +36,8 @@ async def get_config(request, user):
             "duties": {"separate": config.SEPARATE_DUTIES, "pay": list(auth.PAY), "finance_view": list(auth.FINANCE_VIEW), "read_all": list(auth.READ_ALL),
                        "it": list(auth.it_roles()), "billing": list(auth.BILLING), "settings": list(auth.SETTINGS)},
             "seal_style": config.SEAL_STYLE, "ai_stream": config.AI_STREAM, "sso": sso.public(), "tenant": _tenant(),
-            "demo_sandbox": sandbox.enabled(), "demo_copy": tenancy.key().startswith("demo-")}
+            "demo_sandbox": sandbox.enabled(), "demo_copy": tenancy.key().startswith("demo-"),
+            "mail_receipts": config.MAIL_RECEIPTS_ADDRESS if config.MAIL_IMAP_HOST else ""}
 
 
 def _tenant():

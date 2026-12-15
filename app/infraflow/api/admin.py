@@ -328,6 +328,24 @@ async def admin_notifications_test(request, user):
 
 
 @api(*auth.READ_ALL)
+async def admin_mail_receipts(request, user):
+    """Receipts forwarded by e-mail: the mailbox (no password) and what came of the last messages."""
+    from .. import mailin
+    return {"configured": mailin.configured(), "address": config.MAIL_RECEIPTS_ADDRESS, "host": config.MAIL_IMAP_HOST, "port": config.MAIL_IMAP_PORT,
+            "security": config.MAIL_IMAP_SECURITY, "folder": config.MAIL_IMAP_FOLDER, "user": config.MAIL_IMAP_USER, "every_minutes": config.MAIL_POLL_MINUTES,
+            "require_auth": config.MAIL_REQUIRE_AUTH, "authserv_id": config.MAIL_AUTHSERV_ID, "last": jobs.state().get("mail_receipts"),
+            "recent": mailin.recent()}
+
+
+@api(auth.IT)
+async def admin_mail_receipts_poll(request, user):
+    from .. import mailin
+    if not mailin.configured():
+        raise HTTPError(400, "Set MAIL_IMAP_HOST, MAIL_IMAP_USER and MAIL_IMAP_PASSWORD first.")
+    return await run_in_threadpool(jobs.run, "mail_receipts")
+
+
+@api(*auth.READ_ALL)
 async def admin_jobs(request, user):
     return jobs.status()
 
@@ -411,6 +429,8 @@ routes = [
     R("/api/admin/notifications", admin_notifications),
     R("/api/admin/notifications/test", admin_notifications_test, ["POST"]),
     R("/api/admin/jobs", admin_jobs),
+    R("/api/admin/mail-receipts", admin_mail_receipts),
+    R("/api/admin/mail-receipts/poll", admin_mail_receipts_poll, ["POST"]),
     R("/api/admin/holidays", admin_holidays),
     R("/api/admin/limits", admin_limits),
     R("/api/admin/limits", admin_limits_set, ["PUT"]),

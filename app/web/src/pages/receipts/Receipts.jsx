@@ -1,7 +1,7 @@
-import { t } from "../../i18n.js";
+import { t, tj } from "../../i18n.js";
 import { useEffect, useRef, useState } from "react";
 import { LuCamera, LuUpload, LuReceipt, LuTrash2, LuInbox, LuFileText, LuCarFront, LuPencilLine, LuFiles, LuCheck, LuX } from "react-icons/lu";
-import { api, fdate, fileToDataURL, krw, num, pdfToDataURL, toast, useApi } from "../../lib.jsx";
+import { api, fdate, fileToDataURL, krw, num, pdfToDataURL, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Card, Empty, PageHead, Pill, Spinner, Typing, Verdict } from "../../ui.jsx";
 import { CAT_ICON } from "./ExpenseFields.jsx";
 import { ScanPanel } from "./ScanPanel.jsx";
@@ -53,6 +53,7 @@ export default function Receipts() {
   const inbox = useApi("/api/expenses");
   const reps = useApi("/api/reports");
   const { scan, reading, batch } = useScan();
+  const { config } = useApp();
   useEffect(() => { if (scan && scan.saved) clearScan(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [over, setOver] = useState(false);
   const fileRef = useRef(null), camRef = useRef(null);
@@ -91,6 +92,7 @@ export default function Receipts() {
               <Btn icon={LuUpload} onClick={() => fileRef.current.click()}>{t("Choose files")}</Btn>
               <Btn icon={LuCamera} onClick={() => camRef.current.click()}>{t("Take a photo")}</Btn>
             </div>
+            {config.mail_receipts && <span className="muted small mail-hint" onClick={(e) => e.stopPropagation()}>{tj("Or forward e-receipts and photos from your work e-mail to {addr}", { addr: <b>{config.mail_receipts}</b> })}</span>}
             <div className="row gap center no-receipt" onClick={(e) => e.stopPropagation()}>
               <span className="muted small">{t("No receipt?")}</span>
               <Btn size="sm" kind="ghost" icon={LuCarFront} onClick={() => startManual("Personal Car")}>{t("Personal car (mileage)")}</Btn>

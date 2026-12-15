@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound, LuMessagesSquare } from "react-icons/lu";
+import { LuFileUp, LuFolderKanban, LuPlus, LuShieldCheck, LuShieldAlert, LuDownload, LuKeyRound, LuMessagesSquare, LuMail, LuRefreshCw } from "react-icons/lu";
 import { t } from "../../i18n.js";
-import { api, ROLE_LABEL, toast, useApi } from "../../lib.jsx";
+import { ago, api, duty, ROLE_LABEL, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, Pill, Spinner, Tabs } from "../../ui.jsx";
 
 /* Project cost centers: a report charged to another department's or a project's budget is co-signed by its owner (§11). */
@@ -249,5 +249,34 @@ export function ChatCard() {
         </div>))}
       <p className="muted small">{t("Register these addresses in each app's admin console, then paste its keys here (see docs/DEPLOY.md, Chat apps).")}</p>
       {open && <ChatSetup p={open} onClose={() => setOpen(null)} onSaved={(d) => c.setData(d)} />}
+    </Card>);
+}
+
+/* Receipts forwarded by e-mail: the mailbox the app reads (set in .env; the password is never shown) and the last messages */
+export function MailReceiptsCard() {
+  const { me, config } = useApp();
+  const m = useApi("/api/admin/mail-receipts");
+  const [busy, setBusy] = useState(false);
+  const it = duty("it", me.user.role, config.duties);
+  if (!m.data) return null;
+  const d = m.data;
+  const poll = async () => {
+    setBusy(true);
+    try { const r = await api("/api/admin/mail-receipts/poll", { method: "POST" }); toast(r.ok ? t(r.result) : r.error, r.ok ? "ok" : "bad"); m.reload(); }
+    catch (e) { toast(e.message, "bad"); }
+    setBusy(false);
+  };
+  return (
+    <Card title={<><LuMail /> {t("Receipts by e-mail")}</>} action={it && d.configured && <Btn size="sm" icon={LuRefreshCw} loading={busy} onClick={poll}>{t("Check now")}</Btn>}
+      sub={t("Employees forward e-receipts or send photos to this address; each becomes a checked receipt in the sender's inbox. Only employees' own addresses are accepted, and only when the mail server verified the sender (SPF/DKIM/DMARC).")}>
+      {!d.configured ? <p className="small">{t("Not set up — set MAIL_IMAP_HOST, MAIL_IMAP_USER and MAIL_IMAP_PASSWORD in .env (docs/DEPLOY.md, Receipts by e-mail).")}</p> : <>
+        <p className="small"><b>{d.address || d.user}</b> · {d.host}:{d.port} ({d.security}) · {t("every {n} min", { n: d.every_minutes })}
+          {" · "}{d.require_auth ? <Pill kind="ok">{t("sender verified")}{d.authserv_id ? ` · ${d.authserv_id}` : ""}</Pill> : <Pill kind="warn">{t("sender not verified")}</Pill>}</p>
+        {d.last && <p className="muted small">{t("Last check {when}:", { when: ago(d.last.last_run) })} {d.last.ok ? t(d.last.result) : <span className="bad-c">{d.last.error}</span>}</p>}
+        {!d.recent.length ? <p className="muted small">{t("No e-mails yet.")}</p> : (
+          <ul className="backups">{d.recent.map((r, i) => (
+            <li key={i}><span><b>{r.name || r.sender}</b> · {r.subject || "—"} <span className="muted small">· {ago(r.created_at)} · {t(r.detail)}</span></span>
+              <Pill kind={r.status === "saved" ? "ok" : "bad"}>{t(r.status === "saved" ? "saved" : "refused")}</Pill></li>))}</ul>)}
+      </>}
     </Card>);
 }

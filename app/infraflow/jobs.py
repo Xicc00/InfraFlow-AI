@@ -17,7 +17,7 @@ import datetime as dt
 import logging
 import threading
 
-from . import backup, config, db, finance, fx, health, notify, privacy, sandbox, seed, services, tenancy
+from . import backup, config, db, finance, fx, health, mailin, notify, privacy, sandbox, seed, services, tenancy
 
 log = logging.getLogger("infraflow.jobs")
 _run_lock = threading.Lock()
@@ -62,6 +62,7 @@ JOBS = {
     "demo_uploads": {"every": "hourly", "fn": _demo_uploads, "on": lambda: config.DEMO_MODE},
     "demo_sandboxes": {"every": "hourly", "fn": sandbox.sweep, "on": sandbox.enabled},
     "health": {"every": "minutes", "minutes": 10, "fn": health.run, "on": lambda: True},
+    "mail_receipts": {"every": "minutes", "minutes": config.MAIL_POLL_MINUTES, "fn": lambda: mailin.poll(), "on": mailin.configured},
 }
 
 

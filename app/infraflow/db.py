@@ -273,6 +273,13 @@ def _m16_service_requests(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_service_requests_approver ON service_requests(approver_id, status)")
 
 
+def _m17_mail_receipts(c):
+    """Receipts forwarded by e-mail: each message handled once, with what came of it."""
+    c.execute("""CREATE TABLE IF NOT EXISTS mail_receipts(id INTEGER PRIMARY KEY, message_id TEXT, sender TEXT, subject TEXT, user_id INTEGER,
+                 status TEXT, detail TEXT, expense_ids TEXT, created_at TEXT)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_mail_receipts_message ON mail_receipts(message_id)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -290,6 +297,7 @@ MIGRATIONS = [
     (14, "Ask AI: follow-up questions in one conversation", _m14_threads),
     (15, "annual budgets per cost center", _m15_budgets),
     (16, "general-affairs requests on forms", _m16_service_requests),
+    (17, "receipts forwarded by e-mail", _m17_mail_receipts),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

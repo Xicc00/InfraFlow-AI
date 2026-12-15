@@ -4,7 +4,7 @@ import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuPlugZap, LuUs
 import { api, ago, duty, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
-import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, SsoCard } from "./settings/OrgCards.jsx";
+import { AuditIntegrity, ChatCard, CostCentersCard, ImportPeople, MailReceiptsCard, SsoCard } from "./settings/OrgCards.jsx";
 import { AccountingCard, CorporateCardsCard } from "./settings/FinanceCards.jsx";
 import BillingCard from "./settings/BillingCard.jsx";
 
@@ -69,6 +69,7 @@ export function IntegrationsPage() {
     <>
       <PageHead title={t("Sign-in & chat apps")} sub={t("Single sign-on with the company directory, and the chat apps people use")} />
       <div className="grid2"><SsoCard edit /><ChatCard /></div>
+      <MailReceiptsCard />
     </>
   );
 }

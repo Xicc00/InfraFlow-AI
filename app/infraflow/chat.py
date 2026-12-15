@@ -165,22 +165,25 @@ def full_user(u):
 def answer(question: str, user) -> dict:
     """The same answer as Ask AI (sections cited, policy quotes when the AI is off), stored as a question like any other."""
     from .api.ask import ask_prompt, source_list
+    from . import followup
     q = question.strip()[:1000]
-    r = kb.retrieve(q)
+    root = followup.recent_root(user["id"])
+    history = followup.turns(user["id"], root)
+    r, query, _ = followup.retrieve(q, history, kb.retrieve, kb.OFFLINE_CONFIDENCE)
     text, provider, model, ms = None, "rules", "", 0
     if ai.active() != "offline":
         try:
-            text, provider, ms, model = ai.complete(ask_prompt(q, r["chunks"]), (), False, 700, user["id"], interactive=True)
+            text, provider, ms, model = ai.complete(ask_prompt(q, r["chunks"], history), (), False, 700, user["id"], interactive=True)
         except ai.AIError:
             provider = "fallback"
     if text is None:
-        text = kb.extractive_answer(q, r) or kb.not_found()
+        text = kb.extractive_answer(query, r) or kb.not_found()
     found = not kb.NOT_FOUND_RE.search(text)
     sources = source_list(r["chunks"], text, r) if found else []
     db.insert("questions", user_id=user["id"], department_id=user["department_id"], text=q, answer=text,
               sources=json.dumps([{k: s[k] for k in ("ref", "title", "doc", "kind")} for s in sources], ensure_ascii=False),
               topic=(r["topic"] if found and r["topic"] else ("gap" if not found else "other")), found=1 if found else 0,
-              provider=model or provider, latency_ms=ms, created_at=db.now_s())
+              provider=model or provider, latency_ms=ms, created_at=db.now_s(), thread_id=root, query=query if query != q else None)
     refs = ", ".join(f"{s['ref']} {s['title']}" for s in sources[:3])
     return {"text": text, "refs": refs, "found": found}
 

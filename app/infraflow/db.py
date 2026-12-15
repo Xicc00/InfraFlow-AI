@@ -237,6 +237,58 @@ def _m12_shared(c):
     c.execute("CREATE TABLE IF NOT EXISTS shared_state(k TEXT PRIMARY KEY, value TEXT, expires REAL)")
 
 
+def _m13_policy(c):
+    """Policy gaps: the car allowance (§7.3) and the travel dates around the business dates when personal days are added (§18)."""
+    add_column(c, "users", "car_allowance", "INTEGER DEFAULT 0")
+    for table in ("reports", "trip_requests"):
+        add_column(c, table, "travel_start", "TEXT")
+        add_column(c, table, "travel_end", "TEXT")
+
+
+def _m14_threads(c):
+    """Ask AI conversations: a follow-up question belongs to the thread of the first one and keeps the text it searched for."""
+    add_column(c, "questions", "thread_id", "INTEGER")
+    add_column(c, "questions", "query", "TEXT")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_questions_thread ON questions(user_id, thread_id)")
+
+
+def _m15_budgets(c):
+    """Annual budgets per cost center (a department's or a project's), set by Finance."""
+    c.execute("""CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY, cost_center TEXT NOT NULL, year INTEGER NOT NULL,
+                 amount_krw INTEGER NOT NULL, updated_by INTEGER, updated_at TEXT)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_budgets_cc_year ON budgets(cost_center, year)")
+
+
+def _m16_service_requests(c):
+    """General-affairs requests on forms the Admin desk defines (purchase, supplies, certificates, facilities)."""
+    c.execute("""CREATE TABLE IF NOT EXISTS request_types(id INTEGER PRIMARY KEY, "key" TEXT, name TEXT NOT NULL, description TEXT, keywords TEXT,
+                 icon TEXT, fields TEXT, approval TEXT DEFAULT 'none', sla_days INTEGER DEFAULT 0, active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0,
+                 created_by INTEGER, created_at TEXT, updated_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS service_requests(id INTEGER PRIMARY KEY, code TEXT UNIQUE, type_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+                 department_id INTEGER, title TEXT, answers TEXT, status TEXT DEFAULT 'approval', step INTEGER DEFAULT 0, approver_id INTEGER,
+                 on_behalf_of INTEGER, history TEXT, assignee_id INTEGER, result_note TEXT, result_file TEXT, seen INTEGER DEFAULT 1,
+                 created_at TEXT, updated_at TEXT, done_at TEXT)""")
+    c.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_request_types_key ON request_types("key")')
+    c.execute("CREATE INDEX IF NOT EXISTS ix_service_requests_user ON service_requests(user_id, status)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_service_requests_approver ON service_requests(approver_id, status)")
+
+
+def _m17_mail_receipts(c):
+    """Receipts forwarded by e-mail: each message handled once, with what came of it."""
+    c.execute("""CREATE TABLE IF NOT EXISTS mail_receipts(id INTEGER PRIMARY KEY, message_id TEXT, sender TEXT, subject TEXT, user_id INTEGER,
+                 status TEXT, detail TEXT, expense_ids TEXT, created_at TEXT)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_mail_receipts_message ON mail_receipts(message_id)")
+
+
+def _m18_push(c):
+    """Push notifications: one subscription per person and browser (endpoint + the browser's key and auth secret)."""
+    c.execute("""CREATE TABLE IF NOT EXISTS push_subscriptions(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL,
+                 endpoint_hash TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, agent TEXT, created_at TEXT, last_ok TEXT,
+                 failures INTEGER DEFAULT 0)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_push_endpoint ON push_subscriptions(endpoint_hash)")   # endpoints are long: keyed by hash
+    c.execute("CREATE INDEX IF NOT EXISTS ix_push_user ON push_subscriptions(user_id)")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -250,6 +302,12 @@ MIGRATIONS = [
     (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
     (11, "chat apps: linked Slack, Teams and KakaoWork accounts", _m11_chat),
     (12, "several workers: shared counters, cooldowns and the scheduler lease", _m12_shared),
+    (13, "policy: car allowance, personal days around a business trip", _m13_policy),
+    (14, "Ask AI: follow-up questions in one conversation", _m14_threads),
+    (15, "annual budgets per cost center", _m15_budgets),
+    (16, "general-affairs requests on forms", _m16_service_requests),
+    (17, "receipts forwarded by e-mail", _m17_mail_receipts),
+    (18, "push notifications to phones and computers", _m18_push),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

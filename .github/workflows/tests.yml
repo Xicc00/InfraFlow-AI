@@ -69,6 +69,18 @@ jobs:
         run: python tests/roles_test.py
       - name: Who may call what (every route × every role, one person's records stay theirs)
         run: python tests/access_test.py
+      - name: Policy checks (car, proof, personal days, split bills)
+        run: python tests/policy_gaps_test.py
+      - name: Follow-up questions in Ask AI and the chat apps
+        run: python tests/followup_test.py
+      - name: Budgets per cost center (Finance sets, approvers warned)
+        run: python tests/budgets_test.py
+      - name: Requests on forms (purchase, supplies, certificates, facilities)
+        run: python tests/servicedesk_test.py
+      - name: Receipts by e-mail (fake IMAP mailbox, forged senders refused)
+        run: python tests/mailin_test.py
+      - name: Installable app and push notifications (RFC 8291 example, VAPID, fake push service)
+        run: python tests/push_test.py
       - name: The public demo, one copy per visitor
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in, signed by the JDK's XML-signature implementation, and the attacks it must refuse
@@ -144,6 +156,18 @@ jobs:
         run: python tests/roles_test.py
       - name: Who may call what (MySQL)
         run: python tests/access_test.py
+      - name: Policy checks (car, proof, personal days, split bills)
+        run: python tests/policy_gaps_test.py
+      - name: Follow-up questions in Ask AI and the chat apps
+        run: python tests/followup_test.py
+      - name: Budgets per cost center (Finance sets, approvers warned)
+        run: python tests/budgets_test.py
+      - name: Requests on forms (purchase, supplies, certificates, facilities)
+        run: python tests/servicedesk_test.py
+      - name: Receipts by e-mail (fake IMAP mailbox, forged senders refused)
+        run: python tests/mailin_test.py
+      - name: Installable app and push notifications (RFC 8291 example, VAPID, fake push service)
+        run: python tests/push_test.py
       - name: The public demo, one copy per visitor (a MySQL database each)
         run: python tests/sandbox_test.py
       - name: SAML 2.0 sign-in (MySQL)

@@ -4,6 +4,7 @@ import { LuCheckCheck, LuClock, LuInbox } from "react-icons/lu";
 import { api, ago, fdate, krw, num, toast, useApi, useApp, useNarrow } from "../lib.jsx";
 import { Btn, Card, Empty, Modal, PageHead, Pill, RecBadge, Spinner, Tabs } from "../ui.jsx";
 import { ReportBody, TripApprovals } from "./reports/index.js";
+import { RequestApprovals } from "./requests/ServiceRequests.jsx";
 
 function Detail({ id, onChanged }) {
   const { data: r, loading, reload } = useApi(`/api/reports/${id}`);
@@ -20,8 +21,9 @@ function Detail({ id, onChanged }) {
 export default function Approvals() {
   const { refresh } = useApp();
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] || "").get("tab") || "pending");
-  const { data, loading, reload } = useApi(tab === "trips" ? null : `/api/approvals?status=${tab}`);
+  const { data, loading, reload } = useApi(tab === "trips" || tab === "requests" ? null : `/api/approvals?status=${tab}`);
   const trips = useApi("/api/trips");
+  const reqs = useApi("/api/requests?approvals=1");
   const tripsWaiting = ((trips.data && trips.data.to_me) || []).filter((x) => x.can_decide).length;
   useEffect(() => {          // a notification link (#/approvals?tab=trips) while this page is already open
     const f = () => { const q = new URLSearchParams(window.location.hash.split("?")[1] || "").get("tab"); if (q) { setTab(q); setSel(null); } };
@@ -41,8 +43,9 @@ export default function Approvals() {
     <>
       <PageHead title={t("Approvals")} sub={t("Every report arrives pre-checked against the policy, with an AI recommendation and the reasons")}
         actions={clean.length > 0 && <Btn kind="primary" icon={LuCheckCheck} onClick={() => setBulk(true)}>{t(clean.length > 1 ? "Approve {n} clean reports" : "Approve {n} clean report", { n: clean.length })}</Btn>} />
-      <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["trips", "Trip requests", tripsWaiting], ["done", "Decided"]]} value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
-      {tab === "trips" ? <TripApprovals onChanged={() => { trips.reload(); refresh(); }} /> : loading && !data ? <Spinner /> : !list.length && !sel ? (
+      <Tabs tabs={[["pending", "Waiting for me", tab === "pending" ? list.length : 0], ["trips", "Trip requests", tripsWaiting], ["requests", "Other requests", (reqs.data || []).length],
+        ["done", "Decided"]]} value={tab} onChange={(x) => { setTab(x); setSel(null); }} />
+      {tab === "trips" ? <TripApprovals onChanged={() => { trips.reload(); refresh(); }} /> : tab === "requests" ? <RequestApprovals onChanged={() => { reqs.reload(); refresh(); }} /> : loading && !data ? <Spinner /> : !list.length && !sel ? (
         <Card><Empty icon={LuInbox} title={t(tab === "pending" ? "Nothing waiting — inbox zero" : "No decisions yet")}>{tab === "pending" ? t("New reports appear here with an AI pre-check.") : ""}</Empty></Card>
       ) : (
         <div className="appr">

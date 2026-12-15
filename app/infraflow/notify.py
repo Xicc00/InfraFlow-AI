@@ -75,6 +75,26 @@ T = {
                      {"en": "{name} changed the trip to {destination} (now estimated {total} KRW). It needs your approval again; the number {code} stays (§2.5).",
                       "ko": "{name}님이 {destination} 출장 내용을 변경했습니다(현재 예상 {total}원). 다시 승인이 필요하며 번호 {code}는 그대로입니다 (§2.5).",
                       "zh": "{name} 变更了前往 {destination} 的出差（现预计 {total} 韩元），需要你重新审批；编号 {code} 不变（§2.5）。"}),
+    "mail_receipt": ({"en": "{n} receipt(s) from your e-mail", "ko": "이메일로 받은 영수증 {n}장", "zh": "来自邮件的收据 {n} 张"},
+                     {"en": "Your e-mail \"{subject}\" became {n} receipt(s) in your receipt inbox, checked by the rules ({problems} point(s) to look at). Open Receipts to add them to a report.",
+                      "ko": "이메일 \"{subject}\"이(가) 영수증 보관함에 {n}장으로 들어왔고 규정 점검을 마쳤습니다 (확인할 점 {problems}건). 영수증 화면에서 보고서에 추가하세요.",
+                      "zh": "你的邮件“{subject}”已作为 {n} 张收据存入收据收件箱，并已按规则检查（{problems} 处需注意）。请到收据页面把它们加入报销单。"}),
+    "request_approval": ({"en": "Request to approve: {code}", "ko": "승인할 요청: {code}", "zh": "待审批申请：{code}"},
+                         {"en": "{employee} asks: {title}. Open Approvals → Other requests to approve or reject it.",
+                          "ko": "{employee}님의 요청: {title}. 승인 → 기타 요청에서 승인하거나 반려하세요.",
+                          "zh": "{employee} 申请：{title}。请在“审批 → 其他申请”中批准或驳回。"}),
+    "request_new": ({"en": "New request on the Admin desk: {code}", "ko": "관리팀 데스크 새 요청: {code}", "zh": "管理服务台新申请：{code}"},
+                    {"en": "{employee} asks: {title}.", "ko": "{employee}님의 요청: {title}.", "zh": "{employee} 申请：{title}。"}),
+    "request_done": ({"en": "Done: {code}", "ko": "처리 완료: {code}", "zh": "已办理：{code}"},
+                     {"en": "{by} finished your request \"{title}\". {comment}", "ko": "{by}님이 \"{title}\" 요청을 처리했습니다. {comment}",
+                      "zh": "{by} 已办理你的申请“{title}”。{comment}"}),
+    "request_rejected": ({"en": "Not approved: {code}", "ko": "승인되지 않음: {code}", "zh": "未获批准：{code}"},
+                         {"en": "{by} did not approve your request \"{title}\": {comment}", "ko": "{by}님이 \"{title}\" 요청을 승인하지 않았습니다: {comment}",
+                          "zh": "{by} 未批准你的申请“{title}”：{comment}"}),
+    "budget_crossed": ({"en": "Budget {cc}: {pct}% used", "ko": "예산 {cc}: {pct}% 사용", "zh": "预算 {cc}：已用 {pct}%"},
+                       {"en": "With report {code} approved, cost center {cc} has used {used} KRW of its {year} budget of {budget} KRW ({pct}%, counting reports waiting for approval and pre-approved trips).",
+                        "ko": "보고서 {code} 승인으로 코스트 센터 {cc}의 {year}년 예산 {budget}원 중 {used}원({pct}%)을 사용했습니다 (승인 대기 보고서와 사전 승인된 출장 포함).",
+                        "zh": "报销单 {code} 批准后，成本中心 {cc} 的 {year} 年预算 {budget} 韩元已使用 {used} 韩元（{pct}%，含待审批报销单和已事前审批的出差）。"}),
     "trip_approved": ({"en": "Trip approved: {code}", "ko": "출장 승인: {code}", "zh": "出差已批准：{code}"},
                       {"en": "Your trip to {destination} from {start} is approved. Pre-Approval Number {code} — start the expense report from it (§2.1).",
                        "ko": "{start}부터의 {destination} 출장이 승인되었습니다. 사전 승인 번호 {code} — 이 번호로 경비 보고서를 시작하세요 (§2.1).",
@@ -165,8 +185,9 @@ def send(user_id, kind, link="", at=None, **vals):
                         status=status, created_at=(at.isoformat() if at else db.now_s()), vals=json.dumps(raw, ensure_ascii=False))
         if mail:
             tenancy.spawn(_deliver, nid)
-        from . import chat
+        from . import chat, webpush
         chat.push_async(nid)                                # and to Slack / Teams / KakaoWork, when the person is there
+        webpush.send_to_user(u["id"], subject, text, link, kind)   # and to the phones and computers that allowed notifications
         return nid
     except Exception:  # a notification must never break the business action
         log.exception("notification failed")

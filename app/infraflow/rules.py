@@ -9,7 +9,13 @@ import re
 
 from . import fx, holidays, i18n, limits
 
-CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Other"]
+CATS = ["Hotel", "Taxi", "Public Transport", "Airfare", "Meal", "Client Entertainment", "Personal Car", "Conference Fee", "Change or Cancellation", "Other"]
+# §9.4: the kind of proof of payment on a Korean receipt
+PROOFS = {"card": "Card slip", "cash_business": "Cash receipt for business use", "cash_personal": "Cash receipt for income deduction",
+          "tax_invoice": "Tax invoice", "simple": "Simple receipt"}
+CHANGE_REASONS = ("business", "disruption", "personal", "no_show")         # §15: why a trip was changed or cancelled
+LOCAL_CATS = ("Taxi", "Public Transport", "Meal", "Personal Car", "Other", "Client Entertainment")   # spent on the spot (§18.3)
+TRANSFER_CATS = ("Taxi", "Public Transport", "Personal Car")                # to / from the airport on a travel day
 # Tier A = the "Grade 가" cities of the Korean public overseas-travel table (Moscow left out: special travel advisory, §17.1)
 TIER_A = ["tokyo", "new york", "los angeles", "san francisco", "washington", "london", "paris", "geneva", "hong kong", "singapore",
           "도쿄", "뉴욕", "로스앤젤레스", "샌프란시스코", "워싱턴", "런던", "파리", "제네바", "홍콩", "싱가포르",
@@ -65,6 +71,13 @@ ISSUE_LABEL = {
     "CARD_AMOUNT": "Amount differs from the corporate-card statement (§13)", "CARD_PERSONAL": "Corporate-card payment claimed as personal (§12.3)",
     "CARD_MISSING": "No matching payment in the corporate-card statement (§13)", "BIZNO_INVALID": "Business number fails its check digit (§9)",
     "BIZNO_CLOSED": "Receipt from a closed or unregistered business (§9)",
+    "CAR_ROUTE": "Personal car without route and distance (§7.7)", "CAR_AMOUNT": "Personal car claim differs from distance × per-km rate (§7.3)",
+    "CAR_ALLOWANCE": "Fuel in the employee's own city with a car allowance (§7.3)",
+    "PROOF_SIMPLE": "Simple receipt above the tax-law threshold (§9.4)", "PROOF_CASH": "Cash receipt issued for income deduction, not business use (§9.4)",
+    "SPLIT": "One bill split into several lines (§19.3)", "SPLIT_SHARED": "One bill claimed by several colleagues (§19.1, §19.3)",
+    "PERSONAL_NIGHTS": "Hotel nights on personal days (§18.3)", "PERSONAL_DAY": "Expense on a personal day (§18.3)",
+    "AIR_PERSONAL": "Airfare above the business-dates fare (§18.2)",
+    "CHANGE_REASON": "Change or cancellation fee without a business reason (§15)", "CONF_APPROVAL": "Registration fee not approved before registering (§16.1)",
 }
 
 
@@ -248,16 +261,74 @@ MSG = {
     "deadline_ok": {"en": "Submitted within 30 days.", "ko": "30일 이내에 제출되었습니다.", "zh": "已在 30 天内提交。"},
     "no_lines": {"en": "No expense lines yet — add receipts from your inbox (the per diem is added automatically).",
                  "ko": "아직 경비 항목이 없습니다 — 영수증함에서 추가하세요 (일비는 자동으로 추가됩니다).", "zh": "还没有费用明细——请从收据箱添加（每日补贴会自动加上）。"},
+    "car_ok": {"en": "{km} km × {rate} KRW per km = {due} KRW (this month's rate).", "ko": "{km}km × km당 {rate}원 = {due}원 (이번 달 단가).",
+               "zh": "{km} 公里 × 每公里 {rate} 韩元 = {due} 韩元（本月单价）。"},
+    "car_route": {"en": "Write the route (from → to) and the distance in km — a map screenshot is enough as proof.",
+                  "ko": "경로(출발 → 도착)와 거리(km)를 적으세요 — 지도 캡처면 증빙으로 충분합니다.", "zh": "请填写路线（起点 → 终点）和公里数——地图截图即可作为证明。"},
+    "car_amount": {"en": "{km} km × {rate} KRW per km is {due} KRW, not {amt} KRW: fuel is paid by distance at Finance's monthly rate; tolls and parking go on their own lines.",
+                   "ko": "{km}km × km당 {rate}원은 {due}원이며 {amt}원이 아닙니다: 유류비는 재무팀이 매월 정하는 단가로 거리만큼 지급되고, 통행료와 주차비는 별도 항목으로 청구합니다.",
+                   "zh": "{km} 公里 × 每公里 {rate} 韩元应为 {due} 韩元，而不是 {amt} 韩元：油费按财务每月公布的单价按里程支付；过路费和停车费另列明细。"},
+    "car_allowance": {"en": "You receive the monthly car allowance (자가운전보조금): fuel for trips in your own city is not claimed separately.",
+                      "ko": "매월 자가운전보조금을 받고 있으므로 거주 도시 안의 이동 유류비는 따로 청구할 수 없습니다.",
+                      "zh": "你每月领取用车补贴（자가운전보조금）：本市内出行的油费不能另行报销。"},
+    "car_map": {"en": "No map attached — a map screenshot of the route is enough as proof if Finance asks.", "ko": "지도가 첨부되지 않았습니다 — 재무팀이 요청하면 경로의 지도 캡처면 충분합니다.",
+                "zh": "未附地图——如财务要求，提供路线的地图截图即可。"},
+    "proof_ok": {"en": "Proof of payment: {kind}.", "ko": "증빙: {kind}.", "zh": "付款凭证：{kind}。"},
+    "proof_simple": {"en": "A simple receipt (간이영수증) is accepted only up to {smax} KRW — this one is {amt} KRW. Ask the shop for a cash receipt for business use (지출증빙용) or a tax invoice, or pay by card.",
+                     "ko": "간이영수증은 {smax}원까지만 인정됩니다 — 이 영수증은 {amt}원입니다. 가게에 지출증빙용 현금영수증이나 세금계산서를 요청하거나 카드로 결제하세요.",
+                     "zh": "简易收据（간이영수증）只在 {smax} 韩元以内有效——这张是 {amt} 韩元。请向商家索要业务用现金收据（지출증빙용）或税务发票，或改用银行卡支付。"},
+    "proof_cash": {"en": "The cash receipt was issued for income deduction (소득공제용). Ask the shop to reissue it for business use (지출증빙용) with the company registration number.",
+                   "ko": "현금영수증이 소득공제용으로 발급되었습니다. 회사 사업자등록번호로 지출증빙용으로 다시 발급해 달라고 요청하세요.",
+                   "zh": "这张现金收据是按个人所得扣除（소득공제용）开具的。请让商家用公司营业登记号重新开具业务用（지출증빙용）现金收据。"},
+    "split": {"en": "Same merchant and date as expense {ids}: together {total} KRW reach the {limit} ({lim} KRW) while each line stays below. One bill must not be split to stay under a limit (§19.3).",
+              "ko": "경비 {ids}와 가맹점·날짜가 같습니다: 합계 {total}원은 {limit}({lim}원)에 해당하지만 각 항목은 그 아래입니다. 한도를 피하려고 한 건을 나누어 청구하면 안 됩니다 (§19.3).",
+              "zh": "与费用 {ids} 的商户和日期相同：合计 {total} 韩元达到{limit}（{lim} 韩元），而每一行都低于该限额。不得为规避限额拆分同一张账单（§19.3）。"},
+    "split_shared": {"en": "{names} also claimed {merchant} on {date} at about the same time ({total} KRW together). If it was one shared bill, the most senior colleague pays and claims it once, listing who was present (§19.1, §19.3).",
+                     "ko": "{names}님도 비슷한 시간에 {date} {merchant}을(를) 청구했습니다 (합계 {total}원). 하나의 공동 계산서라면 가장 직급이 높은 직원이 한 번 결제·청구하고 참석자를 적습니다 (§19.1, §19.3).",
+                     "zh": "{names} 也报销了 {date} 大致同一时间在 {merchant} 的费用（合计 {total} 韩元）。如果是同一张共同账单，应由级别最高的同事一次支付并报销，并列出在场人员（§19.1、§19.3）。"},
+    "personal_nights": {"en": "{k} of {n} night(s) ({nights}) fall on personal days: with personal days added, the company pays the nights from the evening before the first business day to the night before the last. Claim only the business nights (§18.3).",
+                        "ko": "{n}박 중 {k}박({nights})이 개인 일정입니다: 개인 일정을 붙이면 회사는 첫 업무일 전날 밤부터 마지막 업무일 전날 밤까지의 숙박만 지급합니다. 업무 숙박만 청구하세요 (§18.3).",
+                        "zh": "{n} 晚中有 {k} 晚（{nights}）属于私人日程：附加私人日程时，公司只支付第一个工作日前一晚到最后一个工作日前一晚的住宿。请只报销公务住宿（§18.3）。"},
+    "personal_day": {"en": "{date} is a personal day of this trip: local transport, meals and other costs on personal days are yours (§18.3).",
+                     "ko": "{date}은(는) 이번 출장의 개인 일정입니다: 개인 일정의 현지 교통비, 식비 등은 본인 부담입니다 (§18.3).",
+                     "zh": "{date} 是本次出差的私人日程：私人日程的当地交通、餐费等由本人承担（§18.3）。"},
+    "air_personal_quote": {"en": "This trip has personal days: airfare is paid up to the fare for the business dates. Enter that fare from the quote you made when booking (§18.2).",
+                           "ko": "이번 출장에는 개인 일정이 있습니다: 항공료는 업무 일정 기준 운임까지 지급됩니다. 예약할 때 받은 견적의 운임을 입력하세요 (§18.2).",
+                           "zh": "本次出差含私人日程：机票按公务日期的票价报销。请填写预订时所做报价中的票价（§18.2）。"},
+    "air_personal_over": {"en": "The ticket costs {amt} {cur}, the business-dates fare {fare} {cur}: claim {fare} {cur} and pay the difference yourself (§18.2).",
+                          "ko": "항공권은 {amt} {cur}, 업무 일정 기준 운임은 {fare} {cur}입니다: {fare} {cur}만 청구하고 차액은 본인이 부담하세요 (§18.2).",
+                          "zh": "机票为 {amt} {cur}，公务日期的票价为 {fare} {cur}：请只报销 {fare} {cur}，差额自付（§18.2）。"},
+    "air_personal_ok": {"en": "Claimed up to the business-dates fare ({fare} {cur}).", "ko": "업무 일정 기준 운임({fare} {cur}) 이내로 청구했습니다.",
+                        "zh": "按公务日期票价（{fare} {cur}）以内报销。"},
+    "change_ok": {"en": "Changed or cancelled for a business reason: {note}.", "ko": "업무상 사유로 변경·취소: {note}.", "zh": "因公务原因变更或取消：{note}。"},
+    "change_reason": {"en": "Choose why the trip was changed or cancelled and write the reason: the company pays fees caused by business reasons (§15.1) or by illness, disasters and other disruptions (§17.4).",
+                      "ko": "출장이 변경·취소된 이유를 고르고 사유를 적으세요: 업무상 사유(§15.1)나 질병·재해 등 불가피한 사정(§17.4)으로 생긴 수수료는 회사가 부담합니다.",
+                      "zh": "请选择出差变更或取消的原因并写明理由：因公务原因（§15.1）或疾病、灾害等不可抗力（§17.4）产生的费用由公司承担。"},
+    "change_personal": {"en": "Change or cancellation fees caused by personal reasons are paid by the employee (§15.2).", "ko": "개인 사유로 생긴 변경·취소 수수료는 본인 부담입니다 (§15.2).",
+                        "zh": "因个人原因产生的变更或取消费用由员工本人承担（§15.2）。"},
+    "change_noshow": {"en": "No-show charges are paid by the employee, unless a business emergency or a travel disruption caused them — then choose that reason (§15.3).",
+                      "ko": "노쇼 수수료는 본인 부담입니다. 업무상 긴급 상황이나 교통 차질 때문이었다면 그 사유를 선택하세요 (§15.3).",
+                      "zh": "未入住（no-show）费用由本人承担；如果是业务紧急情况或交通中断造成的，请选择相应原因（§15.3）。"},
+    "conf_ok": {"en": "Registration included in the pre-approval or approved by the Direct Manager before registering.", "ko": "등록비가 사전 승인에 포함되었거나 등록 전에 직속 상사의 승인을 받았습니다.",
+                "zh": "报名费已包含在事前审批中，或报名前已获直属上级批准。"},
+    "conf_approval": {"en": "Registration fees are reimbursed when they were in the pre-approval or the Direct Manager approved them before registering (§16.1).",
+                      "ko": "등록비는 사전 승인에 포함되었거나 등록 전에 직속 상사가 승인한 경우에만 지급됩니다 (§16.1).",
+                      "zh": "报名费只有在事前审批中列出，或报名前已获直属上级批准时才能报销（§16.1）。"},
+    "conf_meals": {"en": "Meals included in the registration reduce the per diem: enter them under Meals provided on the report (§16.3).",
+                   "ko": "등록비에 포함된 식사는 일비를 줄입니다: 보고서의 '제공된 식사'에 입력하세요 (§16.3).", "zh": "报名费中包含的餐食会减少每日补贴：请在报销单的“提供的餐食”中填写（§16.3）。"},
+    "personal_days": {"en": "Personal days {days}: hotel, per diem and local transport on those days are the employee's; airfare up to the business-dates fare; the travel insurance covers business days only (§18).",
+                      "ko": "개인 일정 {days}: 이 기간의 숙박·일비·현지 교통비는 직원 부담이고, 항공료는 업무 일정 기준 운임까지이며, 출장자 보험은 업무 일정만 보장합니다 (§18).",
+                      "zh": "私人日程 {days}：这几天的住宿、每日补贴和当地交通由员工承担；机票按公务日期票价报销；差旅保险只覆盖公务日程（§18）。"},
     "per_diem": {"en": "{days} day(s) × {rate}", "ko": "{days}일 × {rate}", "zh": "{days} 天 × {rate}"},
     "per_diem_meals": {"en": " − {mred}% on {m} day(s) with meals provided", "ko": " − 식사 제공 {m}일 {mred}% 차감", "zh": "，提供餐食的 {m} 天减 {mred}%"},
 }
-TRANSLATED_VALS = ("loc", "reason", "when")
+TRANSLATED_VALS = ("loc", "reason", "when", "kind", "limit")
 
 
 def limit_vals():
     """Current limits for message placeholders ({rmin} KRW receipt threshold …)."""
     return {"rmin": fmt(limits.get("receipt_min")), "epp": fmt(limits.get("ent_per_person")), "ecard": fmt(limits.get("ent_card_min")),
-            "pad": fmt(limits.get("pa_domestic")), "mred": fmt(limits.get("meal_reduction"))}
+            "pad": fmt(limits.get("pa_domestic")), "mred": fmt(limits.get("meal_reduction")), "smax": fmt(limits.get("simple_receipt_max"))}
 
 
 # The same check read by an approver or by Finance: the texts that talk to the employee ("you pay the difference")
@@ -392,9 +463,11 @@ def biz_items(no, valid, status, vat):
 
 
 def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others=(), receipt_hash=None, trip=None, payment="personal",
-                  read=None):
+                  read=None, person=None, colleagues=()):
     """Checks for one expense line. Returns a list of {id, sev: error|warn|ok|info, key, vals, text, ref, input?}.
-    read: the fields as the receipt reader saw them (AI OCR or the PDF text), to show what the employee changed."""
+    read: the fields as the receipt reader saw them (AI OCR or the PDF text), to show what the employee changed.
+    trip: {start, end} business dates, and travel_start / travel_end when personal days are added (§18).
+    person: {car_allowance}; others: the employee's other lines; colleagues: other employees' lines at the same merchant and date."""
     out = []
     def add(i, sev, key, ref, inp=None, **vals):
         out.append(_item(i, sev, key, ref, inp, **vals))
@@ -405,7 +478,11 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
         add("CURRENCY", "error", "currency", "§9.2", cur=f["currency"])
         krw = 0
     korea, loc = loc_info(f)
-    if has_receipt:
+    cat = f["category"]
+    if cat == "Personal Car":                       # no receipt: distance × rate, a map screenshot as proof (§7.7)
+        if not has_receipt:
+            add("CAR_MAP", "info", "car_map", "§7.7")
+    elif has_receipt:
         add("RECEIPT_OK", "ok", "receipt_ok_req" if krw >= limits.get("receipt_min") else "receipt_ok", "§9.1")
     elif krw >= limits.get("receipt_min"):
         if extra.get("missingDeclaration"):
@@ -414,8 +491,13 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("RECEIPT_MISSING", "error", "receipt_missing", "§9.1, §9.3", "missing", amt=fmt(krw))
     d = parse_date(extra.get("usedDate") or f["date"])
     if trip and d and trip.get("start") and trip.get("end"):
-        if d < trip["start"] - dt.timedelta(days=1) or d > trip["end"] + dt.timedelta(days=1):
-            add("OUTSIDE_TRIP", "warn", "outside_trip", "§1.2", date=d.isoformat(), start=str(trip["start"]), end=str(trip["end"]))
+        t0, t1 = trip.get("travel_start") or trip["start"], trip.get("travel_end") or trip["end"]
+        if d < t0 - dt.timedelta(days=1) or d > t1 + dt.timedelta(days=1):
+            add("OUTSIDE_TRIP", "warn", "outside_trip", "§1.2", date=d.isoformat(), start=str(t0), end=str(t1))
+        elif personal_days(trip) and cat != "Hotel":
+            personal_day_checks(f, extra, d, trip, add)
+    if trip and cat == "Hotel" and personal_days(trip):
+        hotel_personal_nights(f, extra, trip, add)
     if not korea:
         add("OVERSEAS", "info", "overseas", "§2.1")
     excl = [x for x in (extra.get("excluded") or []) if isinstance(x, dict) and x.get("amount")]
@@ -427,7 +509,6 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("NON_REIMB_OK", "ok", "non_reimb_ok", "§5.3, §20.1", items=items, amt=shown, cur=f["currency"])
         else:
             add("NON_REIMB", "warn", "non_reimb", "§5.3, §20.1", "excluded", items=items, amt=shown, cur=f["currency"])
-    cat = f["category"]
     if cat == "Hotel":
         n = max(1, f.get("nights") or 1)
         per = krw / n
@@ -476,6 +557,26 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
             add("AIR_CLASS", "warn", "air_class", "§4.2", "cabin")
         else:
             add("AIR_OK", "ok", "air_ok", "§4.1", "cabin")
+    elif cat == "Personal Car":
+        car_checks(f, extra, krw, person or {}, add)
+    elif cat == "Change or Cancellation":
+        reason, note = extra.get("changeReason"), (extra.get("changeNote") or "").strip()
+        if reason == "personal":
+            add("CHANGE_REASON", "error", "change_personal", "§15.2", "change")
+        elif reason == "no_show":
+            add("CHANGE_REASON", "error", "change_noshow", "§15.3", "change")
+        elif reason in ("business", "disruption") and len(note) >= 5:
+            add("CHANGE_OK", "ok", "change_ok", "§15.1" if reason == "business" else "§15.3, §17.4", note=note[:120])
+        else:
+            add("CHANGE_REASON", "error", "change_reason", "§15.1, §17.4", "change")
+    elif cat == "Conference Fee":
+        if extra.get("registrationApproved"):
+            add("CONF_OK", "ok", "conf_ok", "§16.1")
+        else:
+            add("CONF_APPROVAL", "error", "conf_approval", "§16.1", "conf")
+        add("CONF_MEALS", "info", "conf_meals", "§16.3")
+    if korea and f["currency"] == "KRW" and cat != "Personal Car" and has_receipt and payment != "corporate":
+        proof_checks(extra.get("proof"), krw, add)
     if payment == "corporate":
         merchant = f.get("merchant") or ""
         if CARD_BLOCKED_WORDS.search(merchant) or any(k in merchant for k in CARD_BLOCKED_KO):
@@ -491,15 +592,153 @@ def check_expense(f: dict, extra: dict, today: dt.date, has_receipt=True, others
         if (night or weekend or holiday) and len((extra.get("cardReason") or "").strip()) < 5:
             add("CARD_HOURS", "warn", "card_hours", "§13.7", "cardReason",
                 when="at night" if night else "on a public holiday" if holiday else "on a weekend")
+    duplicate = False
     for o in others:
         if receipt_hash and o.get("receipt_hash") == receipt_hash:
             add("DUPLICATE", "error", "dup_image", "§9.1", id=o["id"])
+            duplicate = True
             break
         if (o.get("merchant") or "").strip().lower() == f["merchant"].strip().lower() and f["merchant"] and o.get("date") == f["date"] \
                 and abs((o.get("amount") or 0) - f["total"]) < 0.01:
             add("DUPLICATE", "warn", "dup_same", "§9.1", id=o["id"])
+            duplicate = True
             break
+    if not duplicate:
+        split_checks(f, extra, krw, others, colleagues, payment, add)
     return out
+
+
+def personal_days(trip) -> list:
+    """The days of a trip outside its business dates (§18), or []."""
+    s, e = trip.get("start"), trip.get("end")
+    t0, t1 = trip.get("travel_start") or s, trip.get("travel_end") or e
+    if not (s and e and t0 and t1) or (t0 >= s and t1 <= e):
+        return []
+    days, d = [], t0
+    while d <= t1:
+        if d < s or d > e:
+            days.append(d)
+        d += dt.timedelta(days=1)
+    return days
+
+
+def personal_day_checks(f, extra, d, trip, add):
+    """§18.3: local costs on a personal day are the employee's; §18.2: airfare up to the business-dates fare."""
+    cat = f["category"]
+    if cat == "Airfare":
+        try:
+            fare = float(extra.get("businessFare") or 0)
+        except (TypeError, ValueError):
+            fare = 0
+        if fare <= 0:
+            add("AIR_PERSONAL", "error", "air_personal_quote", "§18.2", "fare")
+        elif f["total"] > fare + 0.5:
+            add("AIR_PERSONAL", "error", "air_personal_over", "§18.2", "fare", amt=_amount(f["total"], f["currency"]), fare=_amount(fare, f["currency"]),
+                cur=f["currency"])
+        else:
+            add("AIR_PERSONAL_OK", "ok", "air_personal_ok", "§18.2", fare=_amount(fare, f["currency"]), cur=f["currency"])
+        return
+    if cat not in LOCAL_CATS or d not in personal_days(trip):
+        return
+    t0, t1 = trip.get("travel_start") or trip["start"], trip.get("travel_end") or trip["end"]
+    if cat in TRANSFER_CATS and d in (t0, t1):     # to or from the airport on the day of the flight
+        return
+    add("PERSONAL_DAY", "error", "personal_day", "§18.3", date=d.isoformat())
+
+
+def hotel_personal_nights(f, extra, trip, add):
+    """§18.3: with personal days added, the nights from the evening before the first business day to the night before the
+    last business day are paid. A hotel line covers the n nights before its check-out date."""
+    out_day = parse_date(extra.get("usedDate") or f["date"])
+    n = max(1, f.get("nights") or 1)
+    if not out_day:
+        return
+    first, last = trip["start"] - dt.timedelta(days=1), trip["end"] - dt.timedelta(days=1)
+    nights = [out_day - dt.timedelta(days=k) for k in range(n, 0, -1)]
+    private = [x for x in nights if x < first or x > last]
+    if private:
+        add("PERSONAL_NIGHTS", "error", "personal_nights", "§18.3", "nights", k=len(private), n=n, nights=", ".join(x.strftime("%m-%d") for x in private))
+
+
+def car_checks(f, extra, krw, person, add):
+    """§7.3 / §7.7: fuel = distance × Finance's per-km rate; route and distance written; no fuel in the own city with a car allowance."""
+    try:
+        km = float(extra.get("km") or 0)
+    except (TypeError, ValueError):
+        km = 0
+    route = (extra.get("route") or "").strip()
+    if km <= 0 or len(route) < 3:
+        add("CAR_ROUTE", "error", "car_route", "§7.7", "car")
+    else:
+        rate = limits.get("car_km_rate")
+        due = round(km * rate)
+        shown = f"{km:,.1f}".rstrip("0").rstrip(".")
+        if f["currency"] != "KRW" or abs(krw - due) > max(10, due * 0.01):
+            add("CAR_AMOUNT", "error", "car_amount", "§7.3", "carAmount", km=shown, rate=fmt(rate), due=fmt(due), amt=fmt(krw))
+        else:
+            add("CAR_OK", "ok", "car_ok", "§7.3", km=shown, rate=fmt(rate), due=fmt(due))
+    if extra.get("ownCity") and person.get("car_allowance"):
+        add("CAR_ALLOWANCE", "error", "car_allowance", "§7.3", "car")
+
+
+def proof_checks(proof, krw, add):
+    """§9.4: the kind of proof of payment on a Korean receipt (read from the receipt, or chosen by the employee)."""
+    if proof == "simple" and krw > limits.get("simple_receipt_max"):
+        add("PROOF_SIMPLE", "error", "proof_simple", "§9.4", "proof", amt=fmt(krw))
+    elif proof == "cash_personal":
+        add("PROOF_CASH", "warn", "proof_cash", "§9.4", "proof")
+    elif proof in PROOFS:
+        add("PROOF_OK", "ok", "proof_ok", "§9.4", "proof", kind=PROOFS[proof])
+
+
+SPLIT_CATS = ("Meal", "Client Entertainment", "Hotel", "Conference Fee", "Other")   # rides and car trips are separate bills by nature
+
+
+def near_in_time(a, b, minutes=90):
+    """Two receipt times close enough to be one sitting (unknown time: assume they could be)."""
+    ta, tb = clock(a), clock(b)
+    if ta is None or tb is None:
+        return True
+    return abs(ta - tb) <= minutes
+
+
+def clock(v):
+    m = re.match(r"^(\d{1,2}):(\d{2})", str(v or ""))
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+SPLIT_LIMITS = (   # what one bill could be split to stay under: (limit, label, applies to)
+    ("receipt_min", "receipt threshold", None),
+    ("ent_card_min", "corporate-card rule for client entertainment", ("Client Entertainment",)),
+    ("simple_receipt_max", "simple-receipt limit", "simple"),
+)
+
+
+def split_checks(f, extra, krw, others, colleagues, payment, add):
+    """§19.3: one bill split into several lines (by the same employee) to stay under a limit; §19.1: one shared bill claimed
+    by several colleagues instead of once by the most senior."""
+    m = (f.get("merchant") or "").strip().lower()
+    if not m or not krw or f["category"] not in SPLIT_CATS:
+        return
+    same = [o for o in others if (o.get("merchant") or "").strip().lower() == m and o.get("date") == f["date"] and o.get("amount_krw")
+            and o.get("category", f["category"]) == f["category"] and near_in_time(o.get("time"), f.get("time"))]
+    if same:
+        lines = [krw] + [int(o["amount_krw"]) for o in same]
+        total = sum(lines)
+        for key, label, scope in SPLIT_LIMITS:
+            if scope == "simple" and extra.get("proof") != "simple":
+                continue
+            if isinstance(scope, tuple) and f["category"] not in scope:
+                continue
+            lim = limits.get(key)
+            if max(lines) < lim <= total:
+                add("SPLIT", "warn", "split", "§19.3", ids=", ".join(f"#{o['id']}" for o in same), total=fmt(total), limit=label, lim=fmt(lim))
+                break
+    shared = [c for c in colleagues if f["category"] in ("Meal", "Client Entertainment") and near_in_time(c.get("time"), f.get("time"))]
+    if shared:
+        names = sorted({c.get("name") or "?" for c in shared})
+        add("SPLIT_SHARED", "warn", "split_shared", "§19.1, §19.3", names=", ".join(names), merchant=f.get("merchant") or "", date=f["date"],
+            total=fmt(krw + sum(int(c.get("amount_krw") or 0) for c in shared)))
 
 
 def verdict(items):
@@ -605,6 +844,10 @@ def check_report(report: dict, expenses: list, today: dt.date, submitted_on=None
             add("DEADLINE_OK", "ok", "deadline_left", "§10.1", left=max(0, 30 - age))
     if not expenses:
         add("NO_LINES", "warn", "no_lines", "§11")
+    pdays = personal_days({"start": parse_date(report.get("start_date")), "end": parse_date(report.get("end_date")),
+                           "travel_start": parse_date(report.get("travel_start")), "travel_end": parse_date(report.get("travel_end"))})
+    if pdays:
+        add("PERSONAL_DAYS", "info", "personal_days", "§18", days=", ".join(x.strftime("%m-%d") for x in pdays))
     if advance:
         add("ADVANCE", "info", "advance_owed" if payout < 0 else "advance_deducted", "§12.4, §14.3", adv=fmt(advance), owed=fmt(-payout))
     for e in expenses:

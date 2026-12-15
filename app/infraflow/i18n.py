@@ -26,6 +26,11 @@ def fmt(template: dict, **vals) -> str:
 
 # shared vocabulary
 WORDS = {
+    "Card slip": {"ko": "카드 매출전표", "zh": "刷卡单"}, "Cash receipt for business use": {"ko": "현금영수증 (지출증빙용)", "zh": "现金收据（业务用）"},
+    "Cash receipt for income deduction": {"ko": "현금영수증 (소득공제용)", "zh": "现金收据（个人所得扣除用）"}, "Tax invoice": {"ko": "세금계산서", "zh": "税务发票"},
+    "Simple receipt": {"ko": "간이영수증", "zh": "简易收据"}, "receipt threshold": {"ko": "영수증 제출 기준", "zh": "收据门槛"},
+    "corporate-card rule for client entertainment": {"ko": "접대비 법인카드 기준", "zh": "客户招待须用公司卡的门槛"},
+    "simple-receipt limit": {"ko": "간이영수증 한도", "zh": "简易收据上限"},
     "at night": {"ko": "심야에", "zh": "深夜"}, "on a weekend": {"ko": "주말에", "zh": "周末"}, "on a public holiday": {"ko": "공휴일에", "zh": "公休日"}, "Minibar": {"ko": "미니바", "zh": "迷你吧"}, "In-room movie": {"ko": "객실 유료 영화", "zh": "客房付费电影"}, "Spa / fitness": {"ko": "스파·피트니스", "zh": "水疗/健身"}, "Laundry": {"ko": "세탁", "zh": "洗衣"}, "Room upgrade": {"ko": "객실 업그레이드", "zh": "房型升级"}, "Not reimbursable": {"ko": "지급 제외 항목", "zh": "不予报销项目"},
     "The AI is busy or the usage limit was reached. Please try again in a moment.": {"ko": "AI가 바쁘거나 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.", "zh": "AI 正忙或已达到使用上限，请稍后再试。"},
     "The AI model is overloaded right now (Google side).": {"ko": "지금 AI 모델이 과부하 상태입니다 (Google 측).", "zh": "AI 模型当前负载过高（Google 侧）。"},

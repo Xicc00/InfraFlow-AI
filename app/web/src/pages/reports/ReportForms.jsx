@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { LuSend, LuCamera, LuInbox, LuFileText } from "react-icons/lu";
 import { api, fdate, go, isPdf, krw, num, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Checks, Empty, ErrorBox, Field, Modal, Pill, Spinner, Verdict } from "../../ui.jsx";
-import { ExpenseFields, fixInput } from "../receipts/index.js";
+import { ExpenseFields, fixInput, useCarRate } from "../receipts/index.js";
 
 export function ReportForm({ initial, onSave, onClose, title }) {
   const { me, config } = useApp();
@@ -22,6 +22,7 @@ export function ReportForm({ initial, onSave, onClose, title }) {
         <Field label={t("Trip type")}><select value={r.overseas ? "1" : "0"} onChange={(e) => set("overseas", e.target.value === "1")}><option value="0">{t("Domestic (Korea)")}</option><option value="1">{t("Overseas")}</option></select></Field>
         <Field label={t("Start date")}><input type="date" value={r.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
         <Field label={t("End date")}><input type="date" value={r.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
+        <PersonalDays v={r} set={set} />
         <Field label={t("Cost Center Code")} hint={t("CC- + 4 digits · Marketing: budget code · IT: project code")}><input value={r.cost_center} onChange={(e) => set("cost_center", e.target.value)} placeholder={t("CC-3107")} /></Field>
         <Field label={t("Pre-Approval Number")} hint={`${t(r.overseas ? "Required for overseas trips (§2.1)" : "Only if over {pad} KRW (§2.2)", { pad: num(config.limits.pa_domestic) })} · ${t("issued when your trip pre-approval is approved")}`}>
           <input value={r.preapproval} onChange={(e) => set("preapproval", e.target.value.toUpperCase())} placeholder={t("PA-2026-118")} list="my-pa" />
@@ -32,7 +33,21 @@ export function ReportForm({ initial, onSave, onClose, title }) {
   );
 }
 
+/* §18: personal days added before or after the business dates. The business dates above stay the trip; these only widen it. */
+export function PersonalDays({ v, set }) {
+  const [open, setOpen] = useState(!!(v.travel_start || v.travel_end));
+  if (!open) return (
+    <div className="span2"><button type="button" className="link small" onClick={() => setOpen(true)}>{t("+ Personal days before or after the trip (§18)")}</button></div>);
+  return (
+    <>
+      <Field label={t("Leaving on")} hint={t("if earlier than the start date: personal days before")}><input type="date" value={v.travel_start || ""} max={v.start_date || undefined} onChange={(e) => set("travel_start", e.target.value)} /></Field>
+      <Field label={t("Back on")} hint={t("if later than the end date: personal days after")}><input type="date" value={v.travel_end || ""} min={v.end_date || undefined} onChange={(e) => set("travel_end", e.target.value)} /></Field>
+      <p className="span2 muted small">{t("On personal days hotel, per diem and local transport are yours; airfare is paid up to the fare for the business dates — keep a quote (§18.2–18.3).")}</p>
+    </>);
+}
+
 export function EditExpense({ e, reportId, onClose, onSaved }) {
+  const carRate = useCarRate();
   const [f, setF] = useState({ merchant: e.merchant, date: e.date, time: e.time, total: e.amount, currency: e.currency, category: e.category, city: e.city, nights: e.nights, persons: e.persons });
   const [extra, setExtra] = useState(e.extra || {});
   const [payment, setPayment] = useState(e.payment || "personal");
@@ -54,7 +69,7 @@ export function EditExpense({ e, reportId, onClose, onSaved }) {
     <Modal wide title={`${t("Edit")} · ${e.merchant || t(e.category)}`} onClose={onClose} footer={<><Btn onClick={onClose}>{t("Cancel")}</Btn><Btn kind="primary" loading={busy} onClick={save}>{t("Save line")}</Btn></>}>
       <div className="edit-grid">
         <div>{e.receipt_url ? (isPdf(e.receipt) ? <object className="pdf-view pdf-obj thumb-lg" data={e.receipt_url} type="application/pdf" aria-label={t("PDF receipt")}><a href={e.receipt_url} target="_blank" rel="noreferrer"><LuFileText />{t("Open the PDF")}</a></object> : <img className="thumb-lg" src={e.receipt_url} alt={t("Receipt")} />) : <Pill>{t("Paper receipt on file")}</Pill>}<ExpenseFields f={f} setField={setField} extra={extra} setExtra={setExtra} payment={payment} setPayment={setPayment} /></div>
-        <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField, setPayment)} /></div>
+        <div><Checks items={checks} renderInput={fixInput(extra, setExtra, setField, setPayment, carRate)} /></div>
       </div>
     </Modal>
   );

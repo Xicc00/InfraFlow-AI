@@ -107,3 +107,61 @@ input.acct { width: 90px; }
 .bill-banner a { font-weight: 600; }
 .paused { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; display: grid; gap: 16px; }
 .paused h1 { margin: 12px 0 0; font-size: 24px; }
+
+/* lines without a receipt (personal car mileage, typed by hand) and the proof attached to them */
+.drop .no-receipt { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); width: 100%; flex-wrap: wrap; }
+.attach-proof { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 28px 16px; min-height: 220px; }
+.attach-proof > svg { width: 34px; height: 34px; color: var(--muted); }
+
+/* several receipts read one after the other */
+.batch .tbl tr.sel td { background: var(--info-bg); }
+.batch .batch-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+
+/* annual budgets per cost center */
+.year-tabs { margin-bottom: 0; border-bottom: 0; }
+.budgets-tbl td { vertical-align: middle; }
+.bud-input { width: 130px; text-align: right; }
+.bud-bar { position: relative; display: flex; height: 8px; border-radius: 4px; background: var(--line); overflow: visible; margin: 4px 0; }
+.bud-bar span { height: 100%; }
+.bud-bar span:first-child { border-radius: 4px 0 0 4px; }
+.bud-bar .used, .bud-legend .used { background: #2F5BEA; }
+.bud-bar .pending, .bud-legend .pending { background: #8AA6F5; }
+.bud-bar .committed, .bud-legend .committed { background: repeating-linear-gradient(135deg, #C3D0FA 0 3px, #E3E9FD 3px 6px); }
+.bud-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.bud-bar.warn .used { background: #D98A00; }
+.bud-bar.over .used { background: var(--bad); }
+.bud-legend { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.bud-legend span { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-left: 8px; }
+.budget-impact { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; margin: 10px 0 4px; background: var(--ok-bg); }
+.budget-impact > svg { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.budget-impact > div { flex: 1; min-width: 0; }
+.budget-impact.warn { background: var(--warn-bg); }
+.budget-impact.bad { background: var(--bad-bg); }
+.budget-impact .bud-bar .before { background: #2F5BEA; }
+.budget-impact .bud-bar .this { background: #D98A00; }
+.budget-impact.bad .bud-bar .this { background: var(--bad); }
+
+/* general-affairs requests on forms */
+.sr-forms { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.sr-form { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+.sr-form:hover { border-color: #8AA6F5; }
+.sr-form > svg { width: 20px; height: 20px; color: #2F5BEA; }
+.sr-route { color: var(--muted); margin-top: auto; }
+.sr-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0 0 10px; }
+.sr-answers dt { font-size: 12px; color: var(--muted); font-weight: 600; }
+.sr-answers dd { margin: 0; white-space: pre-wrap; }
+.sr-history { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; font-size: 13px; }
+.sr-result { padding: 10px 12px; border-radius: 8px; background: var(--ok-bg); display: grid; gap: 6px; justify-items: start; }
+.sr-result.rejected { background: var(--bad-bg); }
+.sr-result p { margin: 0; white-space: pre-wrap; }
+.seg-row { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.seg-row .chip.on { background: var(--info-bg); border-color: #8AA6F5; font-weight: 600; }
+.form-fields { display: grid; gap: 8px; }
+.form-field { display: grid; grid-template-columns: 1fr 150px auto auto; gap: 8px; align-items: center; }
+.form-field textarea { grid-column: 1 / -1; }
+@media (max-width: 720px) { .sr-answers { grid-template-columns: 1fr; } .form-field { grid-template-columns: 1fr 1fr; } }
+.drop .mail-hint { margin-top: 6px; }
+
+/* this device: push notifications and the installed app */
+.device-card { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: var(--info-bg); }
+.device-card svg { vertical-align: -2px; }

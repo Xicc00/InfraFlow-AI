@@ -111,6 +111,23 @@ SMTP_USER = env("SMTP_USER")
 SMTP_PASSWORD = env("SMTP_PASSWORD")
 SMTP_FROM = env("SMTP_FROM")
 SMTP_FROM_NAME = env("SMTP_FROM_NAME", "InfraFlow AI")
+# Push notifications to phones and computers (Web Push). The signing key comes from SECRET_KEY unless VAPID_PRIVATE_KEY
+# (a P-256 key, PEM or base64url) is set; PUSH_CONTACT goes to the push services (mailto: or https: address).
+WEB_PUSH = env_bool("WEB_PUSH", True)
+VAPID_PRIVATE_KEY = env("VAPID_PRIVATE_KEY")
+PUSH_CONTACT = env("PUSH_CONTACT")
+PUSH_EXTRA_HOSTS = [h.strip().lower() for h in env("PUSH_EXTRA_HOSTS").split(",") if h.strip()]   # tests / private push gateways
+# Receipts forwarded by e-mail (optional): a mailbox the app reads over IMAP; the sender's address must be an employee's
+MAIL_IMAP_HOST = env("MAIL_IMAP_HOST")
+MAIL_IMAP_PORT = env_int("MAIL_IMAP_PORT", 993)
+MAIL_IMAP_SECURITY = env("MAIL_IMAP_SECURITY", "ssl").lower()   # ssl | starttls (none only to 127.0.0.1 / localhost, for tests)
+MAIL_IMAP_USER = env("MAIL_IMAP_USER")
+MAIL_IMAP_PASSWORD = env("MAIL_IMAP_PASSWORD")
+MAIL_IMAP_FOLDER = env("MAIL_IMAP_FOLDER", "INBOX")
+MAIL_RECEIPTS_ADDRESS = env("MAIL_RECEIPTS_ADDRESS") or (MAIL_IMAP_USER if "@" in MAIL_IMAP_USER else "")   # shown to employees
+MAIL_POLL_MINUTES = max(1, env_int("MAIL_POLL_MINUTES", 5))
+MAIL_REQUIRE_AUTH = env_bool("MAIL_REQUIRE_AUTH", True)          # the receiving server's SPF/DKIM/DMARC verdict must pass
+MAIL_AUTHSERV_ID = env("MAIL_AUTHSERV_ID")                       # e.g. mx.google.com: only that server's verdict counts
 HTTPS_MODE = env("HTTPS_MODE").lower()                     # ip-cert | auto-ip | domain | empty (deploy/update.sh)
 DOMAIN = re.sub(r"^https?://", "", env("DOMAIN")).split("/")[0].lower()   # e.g. infraflow-ai.top
 APP_URL = env("APP_URL") or (f"https://{DOMAIN}" if HTTPS_MODE == "domain" and DOMAIN else "")   # links in e-mails
@@ -188,7 +205,7 @@ if ASSISTANT_CHARACTER == "flower" and not (BASE / "pet" / "avatar.png").exists(
 
 # --- business constants used across the app (same numbers as the deck and canvases) ---
 MIN_PER_QUESTION = 8                      # admin minutes saved per question the AI resolves
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 # ---- v1.7: enterprise AI endpoints (own contract, own region), masking, streaming, golden answers
 AZURE_OPENAI_ENDPOINT = env("AZURE_OPENAI_ENDPOINT")             # https://<resource>.openai.azure.com

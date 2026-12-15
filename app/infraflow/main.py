@@ -3,6 +3,7 @@ Run:  uvicorn infraflow.main:app --host 0.0.0.0 --port 8000"""
 import asyncio
 import contextlib
 import logging
+import mimetypes
 import pathlib
 import re
 
@@ -14,8 +15,10 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import config, control, db, fx, jobs, sandbox, seed, serve, tenancy, watchdog
-from .api import (account, accounting, admin, ask, bots, identity, insights, knowledge, org, payments, pet, platform, quality, receipts, reports,
-                  tickets, trips)
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")       # the installable app's manifest
+from .api import (account, accounting, admin, ask, bots, budgets, identity, insights, knowledge, org, payments, pet, platform, push, quality, receipts,
+                  reports, servicedesk, tickets, trips)
 from .config import COMPANY, STATIC_DIR  # noqa: F401
 
 log = logging.getLogger("infraflow")
@@ -60,7 +63,7 @@ async def demo_start(request):
 
 
 routes = [r for m in (account, ask, receipts, reports, trips, payments, accounting, identity, bots, tickets, knowledge, quality, insights, admin, org, pet,
-                       platform) for r in m.routes]
+                       platform, budgets, servicedesk, push) for r in m.routes]
 routes.append(Route("/.well-known/{kind}/{name}", well_known, methods=["GET", "HEAD"]))
 routes.append(Route("/api/demo/start", demo_start, methods=["POST"]))
 routes.append(Route("/api/{rest:path}", not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE"]))
@@ -165,7 +168,7 @@ class SecurityHeaders:
                     h.append((b"cache-control", b"no-store"))      # answers, reports and amounts stay out of shared caches
                 if scope.get("scheme") == "https":     # direct TLS, or Caddy in front (X-Forwarded-Proto from a trusted proxy)
                     h.append((b"strict-transport-security", b"max-age=31536000"))
-                if path in ("/", "/index.html"):
+                if path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest"):   # the app shell and its service worker: always checked
                     h.append((b"cache-control", b"no-cache"))
                 elif HASHED.match(path):                # app-<hash>.js / style-<hash>.css never change under the same name
                     h.append((b"cache-control", b"public, max-age=31536000, immutable"))
@@ -173,7 +176,7 @@ class SecurityHeaders:
                     h.append((b"cache-control", b"public, max-age=31536000, immutable"))   # the address names the file's version
                 elif path.startswith("/pet/"):                  # an address without the version: check with the server each time
                     h.append((b"cache-control", b"no-cache"))
-                elif path.startswith("/fonts/"):
+                elif path.startswith(("/fonts/", "/icons/")):
                     h.append((b"cache-control", b"public, max-age=604800"))
             await send(msg)
         await self.app(scope, receive, send_wrap)
@@ -195,6 +198,8 @@ async def lifespan(app):
     with db.named_lock("startup"):                    # several workers start together: one migrates and seeds, the others wait
         db.init()
         fx.ensure_defaults()
+        from . import servicedesk as forms
+        forms.seed_types()                            # the starting request forms (purchase, supplies, certificates…)
         db.set_setting("company", COMPANY)
         if config.SEED_DEMO:
             seed.seed_if_empty()

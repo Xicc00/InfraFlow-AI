@@ -444,6 +444,35 @@ Ship the public key with the build (`infraflow/license_public.key`) or as `LICEN
 issued key in `LICENSE_KEY`. Plan & billing then shows the licence; an expired key stops adding people,
 departments and documents until a new key is set — daily work goes on.
 
+## 9b. v1.8 features — what to set up
+
+### Receipts by e-mail
+1. Create a mailbox for receipts in the company's mail system (e.g. `receipts@company.co.kr` in Google Workspace,
+   Microsoft 365 or NAVER WORKS) and allow IMAP for it. Google and Microsoft need an app password or an IMAP-enabled
+   account; NAVER WORKS: Admin → Security → IMAP.
+2. In `.env`: `MAIL_IMAP_HOST` (imap.gmail.com, outlook.office365.com, imap.worksmobile.com…), `MAIL_IMAP_USER`,
+   `MAIL_IMAP_PASSWORD`, and `MAIL_AUTHSERV_ID` = the receiving server's name in the `Authentication-Results` header of a
+   message in that mailbox (Gmail: `mx.google.com`). Run `sudo bash /opt/infraflow/app/deploy/update.sh`.
+3. Sign-in & chat apps → **Receipts by e-mail** → *Check now*. Each message shows *saved* or *refused* with the reason.
+   Employees see the address on the Receipts page.
+
+Only active employees' own addresses are accepted, and only when the receiving server verified the sender
+(`MAIL_REQUIRE_AUTH=true`). Messages are marked read; the mailbox is not emptied — set a retention rule there if wanted.
+
+### Push notifications and the installable app
+Nothing to set up on a server with HTTPS: people open Notifications (the bell) → *On this device* → *Turn on*, and
+*Install* puts the app on the home screen (on iPhone: Share → Add to Home Screen, then turn notifications on from the
+app; iOS 16.4 or later). The push services are Google, Mozilla, Apple and Microsoft; the server must reach them on port
+443. Set `PUSH_CONTACT` to an address they can contact. Changing `SECRET_KEY` changes the push key: people then turn
+notifications on again (or keep the old key in `VAPID_PRIVATE_KEY`).
+
+### Budgets, request forms, personal car
+* **Budgets** (Finance): the Budgets page lists every department's and project's cost center; type the year's budget.
+* **Request forms** (Admin desk → Forms): five forms are there from the start; change their fields and approval route,
+  switch off the ones the company does not use, add its own (parking permit, laptop loan…).
+* **Personal car** (§7.3): Policy limits → *Personal car — fuel per km*: Finance updates it on the 1st of each month from
+  Opinet. People who receive the car allowance (자가운전보조금) are marked in People & organisation (car icon).
+
 ## 10. Several companies on one server (SaaS)
 
 One installation serves many companies, each at `https://<company>.<BASE_DOMAIN>` with **its own database and folders**.

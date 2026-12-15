@@ -405,7 +405,7 @@ def demo_checks(data):
 
     # ---- policy limits as data: the rules and the policy text the AI reads must agree ----
     lim = {x["key"]: x for x in call("GET", "/api/admin/limits", adm)["items"]}
-    assert len(lim) == 16 and all(x["status"] == "ok" for x in lim.values()), [x for x in lim.values() if x["status"] != "ok"]
+    assert len(lim) == 18 and all(x["status"] == "ok" for x in lim.values()), [x for x in lim.values() if x["status"] != "ok"]
     v3 = (pathlib.Path(APP) / "infraflow" / "seed" / "policy.md").read_text(encoding="utf-8").replace("| Seoul | 180,000 KRW |", "| Seoul | 200,000 KRW |")
     call("POST", "/api/kb/docs", adm, {"filename": "policy_v3.md", "title": "Business Travel & Expense Policy v3", "data": base64.b64encode(v3.encode()).decode()})
     lim = {x["key"]: x for x in call("GET", "/api/admin/limits", adm)["items"]}

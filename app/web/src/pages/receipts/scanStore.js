@@ -20,6 +20,12 @@ export async function startScan(body, preview) {
   }
 }
 
+/* a line without a receipt to read (personal car mileage, §7.7): the same panel, typed by hand */
+export async function startManual(category) {
+  try { set({ scan: await api("/api/receipts/manual", { method: "POST", body: { category } }), reading: null }); }
+  catch (e) { toast(e.message, "bad"); }
+}
+
 export const clearScan = () => set({ scan: null });
 /* saved: the result is no longer shown when the person comes back to Receipts */
 export const markSaved = () => { if (state.scan) state = { ...state, scan: { ...state.scan, saved: true } }; };

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { LuPlaneTakeoff, LuPlus, LuFilePlus2, LuFileText, LuPencil, LuCheck, LuX } from "react-icons/lu";
 import { api, fdate, go, krw, num, toast, useApi, useApp } from "../../lib.jsx";
 import { Btn, Card, Empty, Field, Modal, Pill, Spinner } from "../../ui.jsx";
+import { PersonalDays } from "./ReportForms.jsx";
 
 const STATUS = { submitted: ["warn", "Waiting for approval"], approved: ["ok", "Approved"], rejected: ["bad", "Not approved"], cancelled: ["", "Cancelled"] };
 const GROUPS = { transport: "Transport", hotel: "Hotel", per_diem: "Per diem", other: "Other costs" };
@@ -65,6 +66,7 @@ export function TripForm({ initial, onClose, onDone }) {
           <Field label={t("Trip type")}><select value={f.overseas ? "1" : "0"} onChange={(e) => set("overseas", e.target.value === "1")}><option value="0">{t("Domestic (Korea)")}</option><option value="1">{t("Overseas")}</option></select></Field>
           <Field label={t("Start date")}><input type="date" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
           <Field label={t("End date")}><input type="date" value={f.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
+          <PersonalDays v={f} set={set} />
           <Field label={t("Travelers")}><input type="number" min="1" max="50" value={f.travelers} onChange={(e) => set("travelers", Number(e.target.value) || 1)} /></Field>
           <Field label={t("Cost Center Code")}><input value={f.cost_center} onChange={(e) => set("cost_center", e.target.value)} placeholder="CC-3107" /></Field>
           <Field label={t("Transport estimate (KRW)")} hint={t("Flights, trains, transfers")}><input type="number" min="0" step="10000" value={f.est_transport} onChange={(e) => set("est_transport", Number(e.target.value))} /></Field>
@@ -105,7 +107,7 @@ export function MyTrips() {
             {mine.slice(0, 6).map((x) => (
               <tr key={x.id}>
                 <td><b>{x.destination}</b> {x.overseas ? <Pill>{t("overseas")}</Pill> : null}<div className="muted small">{x.purpose}</div></td>
-                <td className="small">{fdate(x.start_date)} – {fdate(x.end_date)}</td>
+                <td className="small">{fdate(x.start_date)} – {fdate(x.end_date)}{(x.personal_days || []).length > 0 && <div className="muted">{t("+ {n} personal day(s)", { n: x.personal_days.length })}</div>}</td>
                 <td className="r">{krw(x.est_total)}</td>
                 <td><TripStatus s={x.status} />{x.code && <div className="small"><code>{x.code}</code></div>}
                   {x.status === "submitted" && x.approver && <div className="muted small">{t("with {name}", { name: x.approver })}</div>}
@@ -146,6 +148,7 @@ export function TripApprovals({ onChanged }) {
             <li className="tot">{t("Estimated total")} <b>{krw(x.est_total)}</b></li>
           </ul>
           {x.behalf_name && <Pill kind="info">{t("for {name} (대결)", { name: x.behalf_name })}</Pill>}
+          {(x.personal_days || []).length > 0 && <p className="small"><Pill kind="info">{t("personal days")}</Pill> {t("{days} added as personal days — approving the trip approves them too (§18.1).", { days: x.personal_days.map((d) => fdate(d)).join(", ") })}</p>}
           {x.late_request && <p className="small warn-c">{t("Requested {n} business days before departure — the policy asks for 10 (§2.1).", { n: x.lead_days })}</p>}
           {x.can_decide ? (
             <div className="row gap mt">

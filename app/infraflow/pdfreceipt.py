@@ -22,6 +22,8 @@ DATE_RES = [
 SYMBOLS = [("₩", "KRW"), ("원", "KRW"), ("円", "JPY"), ("¥", "JPY"), ("€", "EUR"), ("£", "GBP"), ("US$", "USD"), ("$", "USD"), ("元", "CNY")]
 CATEGORY = [("Hotel", r"\bhotel\b|folio|room charge|check-?out|호텔|숙박|ホテル|酒店"),
             ("Airfare", r"e-?ticket|itinerary|airline|\bflight\b|boarding|항공|탑승|航空"),
+            ("Change or Cancellation", r"cancell?ation fee|change fee|no-?show|취소\s*수수료|변경\s*수수료|キャンセル料|取消费"),
+            ("Conference Fee", r"registration fee|conference|summit|expo\b|seminar|등록비|컨퍼런스|세미나|参会费|会议注册"),
             ("Public Transport", r"\bktx\b|\bsrt\b|\btrain\b|\brail|승차권|열차|鉄道|火车"),
             ("Taxi", r"\btaxi\b|택시|タクシー|出租"),
             ("Meal", r"restaurant|\bcafe\b|식당|레스토랑|レストラン|餐厅")]
@@ -106,7 +108,21 @@ def parse(text: str) -> dict:
     merchant = re.sub(r"\s*\((?:fictional[^)]*)\)", "", merchant)[:120]
     return {"merchant": merchant, "date": date, "time": f"{int(tm.group(1)):02d}:{tm.group(2)}" if tm else None,
             "used_date": used, "total": total, "currency": _currency(text), "category": category, "city": city,
-            "nights": int(nights.group(1)) if nights and category == "Hotel" else 0, "persons": 1, "excluded": excluded(lines)}
+            "nights": int(nights.group(1)) if nights and category == "Hotel" else 0, "persons": 1, "excluded": excluded(lines),
+            "proof": proof(text)}
+
+
+def proof(text: str):
+    """§9.4: the kind of Korean proof of payment the document says it is, or None."""
+    if re.search(r"세금\s*계산서|tax invoice", text, re.I):
+        return "tax_invoice"
+    if re.search(r"현금\s*영수증|cash receipt", text, re.I):
+        return "cash_personal" if re.search(r"소득\s*공제|income deduction", text, re.I) else "cash_business"
+    if re.search(r"간이\s*영수증|simple receipt", text, re.I):
+        return "simple"
+    if re.search(r"카드\s*(매출|승인)|승인\s*번호|card (slip|approval)|approval no", text, re.I):
+        return "card"
+    return None
 
 
 def excluded(lines):

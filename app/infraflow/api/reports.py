@@ -12,14 +12,18 @@ def editable_report(rid, user):
     return r
 
 
-REPORT_FIELDS = ("title", "purpose", "destination", "start_date", "end_date", "cost_center", "preapproval")
+REPORT_FIELDS = ("title", "purpose", "destination", "start_date", "end_date", "travel_start", "travel_end", "cost_center", "preapproval")
 
 
-def clean_report_fields(b):
+def clean_report_fields(b, current=None):
     out = {k: str(b[k]).strip()[:200] for k in REPORT_FIELDS if k in b and b[k] is not None}
-    for k in ("start_date", "end_date"):
+    for k in ("start_date", "end_date", "travel_start", "travel_end"):
         if k in out and out[k] and not rules.parse_date(out[k]):
             raise HTTPError(400, f"Invalid {k.replace('_', ' ')}.")
+    for k in ("travel_start", "travel_end"):
+        if k in out and not out[k]:
+            out[k] = None
+    check_travel_dates({**(current or {}), **out})
     if "overseas" in b:
         out["overseas"] = 1 if b["overseas"] else 0
     if "meals_provided" in b:
@@ -29,6 +33,16 @@ def clean_report_fields(b):
     if "preapproval" in out:
         out["preapproval"] = out["preapproval"].upper()
     return out
+
+
+def check_travel_dates(v):
+    """§18.1: personal days come before or after the business dates, never inside them."""
+    s, e = rules.parse_date(v.get("start_date")), rules.parse_date(v.get("end_date"))
+    t0, t1 = rules.parse_date(v.get("travel_start")), rules.parse_date(v.get("travel_end"))
+    if s and t0 and t0 > s:
+        raise HTTPError(400, "The travel start cannot be after the first business day — personal days come before or after the business dates (§18.1).")
+    if e and t1 and t1 < e:
+        raise HTTPError(400, "The travel end cannot be before the last business day — personal days come before or after the business dates (§18.1).")
 
 
 @api("any")
@@ -58,7 +72,7 @@ async def get_report(request, user):
 @api("any")
 async def update_report(request, user):
     r = editable_report(pid(request), user)
-    db.update("reports", r["id"], **clean_report_fields(await body(request)))
+    db.update("reports", r["id"], **clean_report_fields(await body(request), r))
     for e in db.q("SELECT id FROM expenses WHERE report_id=?", r["id"]):
         services.recheck_expense(e["id"])
     return services.report_out(db.q1("SELECT * FROM reports WHERE id=?", r["id"]), user, full=True)

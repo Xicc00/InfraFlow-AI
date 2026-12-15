@@ -78,7 +78,7 @@ def save_image(data_url: str):
 
 
 OCR_PROMPT = """Read this receipt image (OCR). Return JSON only, with these keys:
-{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM", "used_date": "YYYY-MM-DD", "used_time": "HH:MM", "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
+{"merchant": string, "date": "YYYY-MM-DD", "time": "HH:MM", "used_date": "YYYY-MM-DD", "used_time": "HH:MM", "total": number (the final total, digits only), "currency": "KRW" | "USD" | "JPY" | other ISO code, "category": one of "Hotel","Taxi","Public Transport","Airfare","Meal","Client Entertainment","Conference Fee","Change or Cancellation","Other", "city": city where the expense happened (in English), "nights": integer (hotels only, else 0), "persons": integer (number of people if shown, else 1)}
 Rules:
 - date / time = the transaction (issue / payment) date and time printed on the receipt — the accounting date that matches the card statement.
 - used_date / used_time = when the service was used: train / bus / flight tickets → travel (boarding) date and departure time;
@@ -91,7 +91,12 @@ Rules:
 - "excluded": list of {"item": string, "amount": number} for charges on the bill that a company does not reimburse — minibar,
   in-room movies, spa / fitness, laundry, room upgrades (hotel bills); else [].
 - "biz_no": the merchant's business registration number if printed (Korea: 사업자등록번호 / 사업자번호, XXX-XX-XXXXX), else null.
-- "vat": the VAT amount printed on the receipt (부가세 / 부가가치세 / VAT), digits only, else null."""
+- "vat": the VAT amount printed on the receipt (부가세 / 부가가치세 / VAT), digits only, else null.
+- "proof": the kind of Korean proof of payment — "card" (신용카드 매출전표, card approval slip), "cash_business" (현금영수증
+  marked 지출증빙), "cash_personal" (현금영수증 marked 소득공제), "tax_invoice" (세금계산서), "simple" (간이영수증, a hand-written or
+  simple receipt without card or cash-receipt approval); null when not a Korean receipt or not clear.
+- "Conference Fee" = registration for a conference, trade show or seminar; "Change or Cancellation" = a change, cancellation
+  or no-show fee charged by an airline, hotel or rail company."""
 PDF_PROMPT = OCR_PROMPT.replace("Read this receipt image (OCR).", "Read this receipt — the text of a PDF e-receipt (hotel folio, e-ticket or invoice) follows the rules below.")
 
 
@@ -109,6 +114,8 @@ def _read(raw):
     excl = pdfreceipt.clean_excluded(raw.get("excluded"))
     if excl:
         extra["excluded"] = excl
+    if raw.get("proof") in rules.PROOFS and fields["currency"] == "KRW":
+        extra["proof"] = raw["proof"]                   # §9.4, as printed on the receipt
     return fields, extra
 
 
@@ -251,6 +258,32 @@ def read_file(data_url: str, user):
     return fields, extra or {}, source, name, h
 
 
+MANUAL = {"Personal Car": "Personal car"}     # lines typed by hand, without a receipt to read (§7.7: a map screenshot is the proof)
+
+
+@api("any")
+async def manual(request, user):
+    """Start a line without a receipt: personal car mileage, or anything typed by hand. The same result shape as a scan."""
+    b = await body(request)
+    cat = b.get("category") if b.get("category") in rules.CATS else "Other"
+    fields = rules.normalize({"category": cat, "merchant": MANUAL.get(cat, ""), "currency": "KRW", "date": db.today().isoformat(),
+                              "city": ""}, db.today())
+    checks = rules.localize(services.compute_checks(fields, {}, user["id"], None, None, None))
+    return {"fields": fields, "extra": {}, "source": "Manual entry", "warning": None, "receipt": None, "receipt_hash": None,
+            "receipt_url": None, "checks": checks, "amount_krw": 0, "manual": True}
+
+
+@api("any")
+async def attach(request, user):
+    """Keep a file as the proof of a line without reading it (a map screenshot for a car trip, a quote for the business-dates fare)."""
+    b = await body(request)
+    if b.get("pdf"):
+        name, h, _ = save_pdf(b["pdf"])
+    else:
+        name, h = save_image(b.get("image"))
+    return {"receipt": name, "receipt_hash": h, "receipt_url": services.receipt_url(name)}
+
+
 @api("any")
 async def recheck(request, user):
     b = await body(request)
@@ -329,6 +362,8 @@ routes = [
     R("/api/files/{name}", receipt_file),
     R("/api/receipts/scan", scan, ["POST"]),
     R("/api/receipts/check", recheck, ["POST"]),
+    R("/api/receipts/manual", manual, ["POST"]),
+    R("/api/receipts/attach", attach, ["POST"]),
     R("/api/expenses", list_expenses),
     R("/api/expenses", create_expense, ["POST"]),
     R("/api/expenses/{id}", update_expense, ["PATCH"]),

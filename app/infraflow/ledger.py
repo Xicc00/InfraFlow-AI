@@ -32,6 +32,9 @@ CATEGORY = {   # category → (account number without prefix, Korean name, Engli
     "Meal": ("12", "여비교통비", "Travel", True),
     "Per diem": ("12", "여비교통비", "Travel", False),
     "Client Entertainment": ("13", "기업업무추진비", "Business promotion (entertainment)", False),
+    "Personal Car": ("12", "여비교통비", "Travel", False),
+    "Conference Fee": ("25", "교육훈련비", "Training and seminars", True),
+    "Change or Cancellation": ("12", "여비교통비", "Travel", False),
     "Other": ("30", "소모품비", "Supplies", True),
 }
 SPECIAL = {   # key → (account, Korean name, English name)

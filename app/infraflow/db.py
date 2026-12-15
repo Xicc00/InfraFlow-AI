@@ -237,6 +237,14 @@ def _m12_shared(c):
     c.execute("CREATE TABLE IF NOT EXISTS shared_state(k TEXT PRIMARY KEY, value TEXT, expires REAL)")
 
 
+def _m13_policy(c):
+    """Policy gaps: the car allowance (§7.3) and the travel dates around the business dates when personal days are added (§18)."""
+    add_column(c, "users", "car_allowance", "INTEGER DEFAULT 0")
+    for table in ("reports", "trip_requests"):
+        add_column(c, table, "travel_start", "TEXT")
+        add_column(c, table, "travel_end", "TEXT")
+
+
 MIGRATIONS = [
     (1, "accounts: deactivation, sign-out everywhere, server-side logout, login throttling", _m1_accounts),
     (2, "answer quality: review reasons and fixes, regression runs, OCR reads", _m2_quality),
@@ -250,6 +258,7 @@ MIGRATIONS = [
     (10, "identity: single sign-on subject and SCIM external id", _m10_identity),
     (11, "chat apps: linked Slack, Teams and KakaoWork accounts", _m11_chat),
     (12, "several workers: shared counters, cooldowns and the scheduler lease", _m12_shared),
+    (13, "policy: car allowance, personal days around a business trip", _m13_policy),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

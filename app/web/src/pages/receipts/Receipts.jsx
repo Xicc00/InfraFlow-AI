@@ -1,11 +1,11 @@
 import { t } from "../../i18n.js";
 import { useEffect, useRef, useState } from "react";
-import { LuCamera, LuUpload, LuReceipt, LuTrash2, LuInbox, LuFileText } from "react-icons/lu";
+import { LuCamera, LuUpload, LuReceipt, LuTrash2, LuInbox, LuFileText, LuCarFront, LuPencilLine } from "react-icons/lu";
 import { api, fdate, fileToDataURL, krw, num, pdfToDataURL, toast, useApi } from "../../lib.jsx";
 import { Btn, Card, Empty, PageHead, Spinner, Typing, Verdict } from "../../ui.jsx";
 import { CAT_ICON } from "./ExpenseFields.jsx";
 import { ScanPanel } from "./ScanPanel.jsx";
-import { clearScan, markSaved, startScan, useScan } from "./scanStore.js";
+import { clearScan, markSaved, startManual, startScan, useScan } from "./scanStore.js";
 
 export default function Receipts() {
   const samples = useApi("/api/samples");
@@ -45,6 +45,11 @@ export default function Receipts() {
             <div className="row gap center" onClick={(e) => e.stopPropagation()}>
               <Btn icon={LuUpload} onClick={() => fileRef.current.click()}>{t("Choose a file")}</Btn>
               <Btn icon={LuCamera} onClick={() => camRef.current.click()}>{t("Take a photo")}</Btn>
+            </div>
+            <div className="row gap center no-receipt" onClick={(e) => e.stopPropagation()}>
+              <span className="muted small">{t("No receipt?")}</span>
+              <Btn size="sm" kind="ghost" icon={LuCarFront} onClick={() => startManual("Personal Car")}>{t("Personal car (mileage)")}</Btn>
+              <Btn size="sm" kind="ghost" icon={LuPencilLine} onClick={() => startManual("Other")}>{t("Type it in")}</Btn>
             </div>
             <input ref={fileRef} type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onFile(e.target.files[0]); e.target.value = ""; }} />

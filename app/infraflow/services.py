@@ -29,10 +29,14 @@ def expense_out(e):
 
 
 def trip_of(report):
+    """The business dates of a report and, when personal days are added before or after them (§18), the travel dates."""
     if not report:
         return None
     s, e = rules.parse_date(report.get("start_date")), rules.parse_date(report.get("end_date"))
-    return {"start": s, "end": e} if s and e else None
+    if not (s and e):
+        return None
+    t0, t1 = rules.parse_date(report.get("travel_start")), rules.parse_date(report.get("travel_end"))
+    return {"start": s, "end": e, "travel_start": t0 if t0 and t0 <= s else None, "travel_end": t1 if t1 and t1 >= e else None}
 
 
 def clean_payment(p):
@@ -48,11 +52,17 @@ def receipt_read(receipt_hash):
 
 
 def compute_checks(fields, extra, user_id, receipt, receipt_hash, report=None, exclude_id=None, today=None, payment="personal"):
-    others = db.q("SELECT id,merchant,date,amount,receipt_hash FROM expenses WHERE user_id=? AND id IS NOT ?", user_id, exclude_id)
+    others = db.q("SELECT id,merchant,date,time,amount,amount_krw,category,receipt_hash FROM expenses WHERE user_id=? AND id IS NOT ?", user_id, exclude_id)
+    colleagues = []
+    if fields.get("category") in ("Meal", "Client Entertainment") and (fields.get("merchant") or "").strip():
+        colleagues = db.q("""SELECT e.id, e.amount_krw, e.time, u.name FROM expenses e JOIN users u ON u.id=e.user_id
+                             WHERE e.user_id<>? AND e.date=? AND lower(e.merchant)=lower(?) AND e.category IN ('Meal','Client Entertainment')""",
+                          user_id, fields.get("date"), fields["merchant"].strip())
+    person = db.q1("SELECT car_allowance FROM users WHERE id=?", user_id) or {}
     out = rules.check_expense(fields, extra or {}, today or db.today(),
                               has_receipt=bool(receipt) or bool((extra or {}).get("receiptOnFile")),
                               others=others, receipt_hash=receipt_hash, trip=trip_of(report), payment=clean_payment(payment),
-                              read=receipt_read(receipt_hash))
+                              read=receipt_read(receipt_hash), person=person, colleagues=colleagues)
     return out + finance_checks(fields, extra or {}, user_id, clean_payment(payment), exclude_id)
 
 

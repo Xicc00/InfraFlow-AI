@@ -107,3 +107,8 @@ input.acct { width: 90px; }
 .bill-banner a { font-weight: 600; }
 .paused { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; display: grid; gap: 16px; }
 .paused h1 { margin: 12px 0 0; font-size: 24px; }
+
+/* lines without a receipt (personal car mileage, typed by hand) and the proof attached to them */
+.drop .no-receipt { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); width: 100%; flex-wrap: wrap; }
+.attach-proof { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 28px 16px; min-height: 220px; }
+.attach-proof > svg { width: 34px; height: 34px; color: var(--muted); }

@@ -81,6 +81,9 @@ def out(t, viewer=None):
     t["behalf_name"] = names.get(t.get("on_behalf_of"))
     t["report"] = db.q1("SELECT id, code, status, title FROM reports WHERE preapproval=? AND user_id=? ORDER BY id DESC LIMIT 1", t["code"], t["user_id"]) if t.get("code") else None
     t["lead_days"] = lead_days(t["start_date"])
+    t["personal_days"] = [d.isoformat() for d in rules.personal_days({"start": rules.parse_date(t["start_date"]), "end": rules.parse_date(t["end_date"]),
+                                                                      "travel_start": rules.parse_date(t.get("travel_start")),
+                                                                      "travel_end": rules.parse_date(t.get("travel_end"))})]
     t["late_request"] = bool(t["overseas"]) and t["status"] == "submitted" and (t["lead_days"] or 0) < LEAD_DAYS_OVERSEAS
     if viewer:
         t["can_decide"] = t["status"] == "submitted" and t.get("approver_id") == viewer["id"]
@@ -92,6 +95,18 @@ def _clean(b, user):
     vals = {"purpose": (b.get("purpose") or "").strip()[:300], "destination": (b.get("destination") or "").strip()[:120],
             "overseas": 1 if b.get("overseas") else 0, "start_date": str(b.get("start_date") or "")[:10], "end_date": str(b.get("end_date") or "")[:10],
             "travelers": max(1, min(50, int(b.get("travelers") or 1))), "cost_center": (b.get("cost_center") or user.get("cost_center") or "").strip()[:20]}
+    for k in ("travel_start", "travel_end"):
+        v = str(b.get(k) or "")[:10]
+        vals[k] = v if rules.parse_date(v) else None
+    s, e = rules.parse_date(vals["start_date"]), rules.parse_date(vals["end_date"])
+    if vals["travel_start"] and s and rules.parse_date(vals["travel_start"]) > s:
+        raise ValueError("The travel start cannot be after the first business day — personal days come before or after the business dates (§18.1).")
+    if vals["travel_end"] and e and rules.parse_date(vals["travel_end"]) < e:
+        raise ValueError("The travel end cannot be before the last business day — personal days come before or after the business dates (§18.1).")
+    if vals["travel_start"] == vals["start_date"]:
+        vals["travel_start"] = None
+    if vals["travel_end"] == vals["end_date"]:
+        vals["travel_end"] = None
     if not vals["purpose"] or not vals["destination"]:
         raise ValueError("Enter the business purpose and the destination (§2.4).")
     if not re.match(r"^CC-\d{4}$", vals["cost_center"]):
@@ -123,7 +138,8 @@ def update(t, user, b):
     if t["user_id"] != user["id"] or t["status"] not in ("submitted", "approved"):
         raise PermissionError("This request cannot be changed.")
     vals = _clean({**t, **b}, user)
-    changed = (vals["start_date"], vals["end_date"], vals["destination"].lower()) != (t["start_date"], t["end_date"], (t["destination"] or "").lower())
+    changed = (vals["start_date"], vals["end_date"], vals["destination"].lower(), vals["travel_start"], vals["travel_end"]) != \
+        (t["start_date"], t["end_date"], (t["destination"] or "").lower(), t.get("travel_start"), t.get("travel_end"))
     higher = vals["est_total"] > t["est_total"] * (1 + CHANGE_TOLERANCE)
     again = t["status"] == "approved" and (changed or higher)
     cols = dict(vals, updated_at=db.now_s())
@@ -180,8 +196,8 @@ def start_report(t, user):
     title = f"{t['destination']} — {t['purpose']}"[:120]
     return services.new_report(user_id=user["id"], department_id=user["department_id"], title=title,
                      purpose=t["purpose"], destination=t["destination"], overseas=t["overseas"], start_date=t["start_date"],
-                     end_date=t["end_date"], cost_center=t["cost_center"], preapproval=t["code"], meals_provided=0, status="draft",
-                     created_at=db.now_s(), seen=1)
+                     end_date=t["end_date"], travel_start=t.get("travel_start"), travel_end=t.get("travel_end"),
+                     cost_center=t["cost_center"], preapproval=t["code"], meals_provided=0, status="draft", created_at=db.now_s(), seen=1)
 
 
 def budget_vs_actual(t, report, expenses, per_diem_total):

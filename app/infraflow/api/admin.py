@@ -49,7 +49,7 @@ async def admin_ai_test(request, user):
 
 @api(*auth.SETTINGS)
 async def admin_users(request, user):
-    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,u.corporate_card,
+    return db.q("""SELECT u.id,u.name,u.email,u.role,u.title,u.pilot,u.active,u.department_id,d.name AS department,u.corporate_card,u.car_allowance,
                           u.away_until,u.totp_enabled,(SELECT name FROM users x WHERE x.id=u.delegate_id) AS delegate,
                           (SELECT MAX(created_at) FROM audit a WHERE a.user_id=u.id AND a.action='login') AS last_login
                    FROM users u LEFT JOIN departments d ON d.id=u.department_id ORDER BY u.active DESC, d.id, u.role, u.name""")
@@ -93,6 +93,8 @@ async def admin_update_user(request, user):
         cols["role"] = b["role"]
     if "corporate_card" in b:                                       # §13.1: issued at the Department Head's request
         cols["corporate_card"] = 1 if b["corporate_card"] else 0
+    if "car_allowance" in b:                                        # §7.3: the monthly car allowance (자가운전보조금) from payroll
+        cols["car_allowance"] = 1 if b["car_allowance"] else 0
     if b.get("reset_2fa"):                       # lost phone: the person sets two-step sign-in up again at the next sign-in
         if not target["totp_enabled"]:
             raise HTTPError(400, "Two-step sign-in is not on for this person.")
@@ -107,7 +109,8 @@ async def admin_update_user(request, user):
     if cols.get("active") == 0:
         auth.end_all_sessions(target["id"])
     db.audit(user["id"], "deactivate" if cols.get("active") == 0 else "reactivate" if cols.get("active") == 1 else
-             "corporate_card" if "corporate_card" in cols and len(cols) == 1 else "role",
+             "corporate_card" if "corporate_card" in cols and len(cols) == 1 else
+             "car_allowance" if "car_allowance" in cols and len(cols) == 1 else "role",
              "user", target["id"], {**cols, "email": target["email"]})
     return {"ok": True}
 

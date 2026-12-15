@@ -26,6 +26,8 @@ PARAMS = [
     ("ent_per_person", 50000, "KRW", "§8", "Client entertainment — maximum per person", r"8\.2 Maximum\s*\**\s*([\d,]+)\s*KRW per person"),
     ("ent_card_min", 30000, "KRW", "§8", "Client entertainment on the corporate card — above", r"Client entertainment over\s*([\d,]+)\s*KRW must be paid with the corporate card"),
     ("receipt_min", 30000, "KRW", "§9", "Itemized receipt required — from", r"every expense line of\s*([\d,]+)\s*KRW or more"),
+    ("simple_receipt_max", 30000, "KRW", "§9", "Simple receipt (간이영수증) accepted — up to", r"accepted only for amounts of\s*([\d,]+)\s*KRW or less"),
+    ("car_km_rate", 185, "KRW", "§7", "Personal car — fuel per km (Finance updates it monthly)", r"about\s*([\d,]+)\s*KRW per km"),
     ("pa_domestic", 1000000, "KRW", "§2", "Domestic trip needs pre-approval — above", r"estimated total exceeds\s*\**\s*([\d,]+)\s*KRW"),
     ("chain_head", 1000000, "KRW", "§3", "Department Head approves claims — above", r"Up to\s*([\d,]+)\s*\|\s*Direct Manager"),
     ("chain_fd", 5000000, "KRW", "§3", "Finance Director approves claims — above", r"Over\s*([\d,]+)\s*\|\s*Direct Manager → Department Head → Finance Director"),

@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
 import { useState } from "react";
-import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp } from "react-icons/lu";
+import { LuBot, LuCloud, LuServer, LuLock, LuRotateCcw, LuUsers, LuPlugZap, LuUserPlus, LuBuilding2, LuUserX, LuUserCheck, LuKeyRound, LuCreditCard, LuSmartphone, LuFileUp, LuCarFront } from "react-icons/lu";
 import { api, ago, duty, ROLE_LABEL, toast, useApi, useApp } from "../lib.jsx";
 import { Btn, Card, ErrorBox, Field, Modal, PageHead, Pill, Spinner } from "../ui.jsx";
 import { BackupsCard, HttpsCard, JobsCard, LimitsCard, NotificationsCard, PlanCard, RatesCard, SecurityCard } from "./settings/SystemCards.jsx";
@@ -138,6 +138,10 @@ function PeopleTab() {
     try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { corporate_card: on } }); users.reload(); toast(t(on ? "Corporate card registered for {name}" : "Corporate card removed for {name}", { name: u.name })); }
     catch (e) { toast(e.message, "bad"); }
   };
+  const setCar = async (u, on) => {
+    try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { car_allowance: on } }); users.reload(); toast(t(on ? "Car allowance noted for {name}" : "Car allowance removed for {name}", { name: u.name })); }
+    catch (e) { toast(e.message, "bad"); }
+  };
   const setRole = async (u, role) => {
     try { await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { role } }); users.reload(); toast(t("Role updated")); }
     catch (e) { toast(e.message, "bad"); }
@@ -164,6 +168,7 @@ function PeopleTab() {
             <tbody>{users.data.map((u) => (
               <tr key={u.id} className={u.active ? "" : "inactive"}>
                 <td><b>{u.name}</b> {!u.active && <Pill kind="bad">{t("deactivated")}</Pill>} {u.corporate_card ? <Pill><LuCreditCard /> {t("card")}</Pill> : null}
+                  {u.car_allowance ? <Pill title={t("Receives the monthly car allowance (자가운전보조금) — no fuel claims in the own city (§7.3)")}><LuCarFront /> {t("car allowance")}</Pill> : null}
                   {u.totp_enabled ? <Pill kind="ok" title={t("Two-step sign-in")}><LuSmartphone /> {t("2-step")}</Pill> : null}
                   {u.delegate && <Pill kind="info">{t("away · {name} approves", { name: u.delegate })}</Pill>}
                   <div className="muted small">{u.email}{u.pilot ? " · " + t("pilot user") : ""}</div></td>
@@ -175,6 +180,7 @@ function PeopleTab() {
                 {admin && <td className="r nowrap">{u.id !== me.user.id && (
                   <span className="row gap">
                     <button className={`icon-btn ${u.corporate_card ? "on" : ""}`} title={t(u.corporate_card ? "Remove corporate card" : "Register corporate card (§13.1)")} aria-label={t("Corporate card")} onClick={() => setCard(u, !u.corporate_card)}><LuCreditCard /></button>
+                    <button className={`icon-btn ${u.car_allowance ? "on" : ""}`} title={t(u.car_allowance ? "Remove car allowance" : "Receives the monthly car allowance (§7.3)")} aria-label={t("Car allowance")} onClick={() => setCar(u, !u.car_allowance)}><LuCarFront /></button>
                     <button className="icon-btn" title={t("Reset password")} aria-label={t("Reset password")} onClick={() => resetPw(u)}><LuKeyRound /></button>
                     {u.totp_enabled ? <button className="icon-btn" title={t("Reset two-step sign-in (lost phone)")} aria-label={t("Reset two-step sign-in (lost phone)")} onClick={() => reset2fa(u)}><LuSmartphone /></button> : null}
                     {u.active
